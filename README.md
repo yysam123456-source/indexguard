@@ -7,6 +7,7 @@
 [![Version](https://img.shields.io/badge/version-1.2.0-blue)](https://github.com/yysam123456-source/indexguard)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/yysam123456-source/indexguard)
 [![Userscript](https://img.shields.io/badge/userscript-Tampermonkey%20%2F%20ScriptCat-orange)](https://greasyfork.org/en/scripts/613776)
+[![Launched on Fazier](https://fazier.com/api/v1//public/badges/launch_badges.svg?badge_type=launched&theme=light)](https://fazier.com/)
 
 ## 安装
 
