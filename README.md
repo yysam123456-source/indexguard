@@ -1,6 +1,8 @@
-# IndexGuard Lite · 页面索引体检
+# IndexGuard Lite · 页面索引体检 / On-page index audit
 
 > 在任意网页右下角一键体检：**56 条普适规则 · 43 项可调阈值 · A–D 评分 · 门户准入预检（G-DIR）**，全程在浏览器本地完成，不上传页面内容。
+>
+> One-click on-page index & technical SEO audit in your browser: **56 universal rules · 43 editable thresholds · A–D score · directory admission verdict (G-DIR)**, running locally with no upload.
 
 [![GreasyFork](https://img.shields.io/badge/GreasyFork-IndexGuard%20Lite-ff6b35)](https://greasyfork.org/en/scripts/613776)
 [![OpenUserJS](https://img.shields.io/badge/OpenUserJS-IndexGuard%20Lite-1f6feb)](https://openuserjs.org/scripts/IndexGuard/IndexGuard_Lite_·_页面索引体检)
@@ -65,10 +67,42 @@ IndexGuard 是一套「网站上架前体检 / 普适性索引监控」规则引
 
 ## English
 
-**IndexGuard Lite** is a userscript that runs a 56-rule, on-page index & technical SEO check on any web page: title/meta/H1/canonical/robots, sitemap & dead-link sampling, JSON-LD, mixed content, TTFB/caching, and a directory-submission admission verdict (ADMIT / REVIEW / REJECT). 43 thresholds are editable; every finding shows measured values, the rule condition, a fix checklist and a verification step. Export HTML, Markdown or JSON reports. Everything runs locally in your browser — no account, no upload, no tracking. Install via GreasyFork or OpenUserJS with Tampermonkey, Violentmonkey or ScriptCat.
+**IndexGuard Lite** is a userscript that runs a **56-rule, local-only** on-page index & technical SEO audit on any web page. Click the IndexGuard bubble in the bottom-right corner and get an **A–D score**, a **G-DIR** directory-admission verdict (**ADMIT / REVIEW / REJECT**), and an evidence-backed report.
+
+### What it checks (56 universal rules)
+
+- **Indexability**: HTTP status, redirect hops, canonical self-reference, robots meta / noindex, title & description length (language-aware thresholds), H1, image alt coverage, thin pages
+- **Site-level**: robots.txt full-site disallow, whether robots blocks sitemap URLs, sitemap cross-host URLs / 3xx redirects / sampled dead links / lastmod
+- **Structured data**: JSON-LD presence, parse errors, key fields
+- **Performance & security**: TTFB, redirects, compression, cache headers, single-file size, TLS expiry, HTTPS mixed content
+- **Content quality**: thin content, title/domain collision, temporary free-host characteristics
+- **Directory admission (G-DIR)**: 10 checks with ADMIT / REVIEW / REJECT; items that cannot be measured are explicitly marked as needing manual review
+
+### Evidence, not just a verdict
+
+Every finding includes **measured value, rule condition, current threshold, fix checklist and verification method**. The panel has five tabs — **Issues / Passed / Unmeasured / Thresholds / Report** — and G-DIR checks are expandable one by one.
+
+### 43 editable thresholds
+
+Every threshold ships with a default and can be overridden, searched, reset individually or all at once, and imported/exported. Changing a threshold recalculates the report from the current page metrics **without rescanning**. Settings stay in your browser only.
+
+### Reports you can take away
+
+Export **HTML / Markdown / JSON** reports. The same URL keeps a previous snapshot so you can see score changes, fixed issues and newly introduced issues.
+
+### Privacy
+
+All probes run inside the current browser tab. Page content and reports stay in memory and are never uploaded. No account, no login, no tracking.
+
+### Install
+
+1. Install Tampermonkey, Violentmonkey or ScriptCat.
+2. Open GreasyFork or OpenUserJS and click Install.
 
 - GreasyFork: https://greasyfork.org/en/scripts/613776
 - OpenUserJS: https://openuserjs.org/scripts/IndexGuard/IndexGuard_Lite_·_页面索引体检
+- GitHub Pages (bilingual): https://yysam123456-source.github.io/indexguard/
+- Source & issues: https://github.com/yysam123456-source/indexguard
 
 ## License
 
