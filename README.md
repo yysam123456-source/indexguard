@@ -4,7 +4,7 @@
 
 [![GreasyFork](https://img.shields.io/badge/GreasyFork-IndexGuard%20Lite-ff6b35)](https://greasyfork.org/en/scripts/613776)
 [![OpenUserJS](https://img.shields.io/badge/OpenUserJS-IndexGuard%20Lite-1f6feb)](https://openuserjs.org/scripts/IndexGuard/IndexGuard_Lite_·_页面索引体检)
-[![Version](https://img.shields.io/badge/version-1.2.0-blue)](https://github.com/yysam123456-source/indexguard)
+[![Version](https://img.shields.io/badge/version-1.3.0-blue)](https://github.com/yysam123456-source/indexguard)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/yysam123456-source/indexguard)
 [![Userscript](https://img.shields.io/badge/userscript-Tampermonkey%20%2F%20ScriptCat-orange)](https://greasyfork.org/en/scripts/613776)
 [![Launched on Fazier](https://fazier.com/api/v1//public/badges/launch_badges.svg?badge_type=launched&theme=light)](https://fazier.com/)
@@ -42,27 +42,30 @@
 - **性能与安全**：TTFB、压缩、缓存头、单文件体积、混合内容（HTTPS 下引用 http 资源）
 - **门户准入（G-DIR）**：10 条准入项，输出 ADMIT / REVIEW / REJECT，人工项显式标注「需人工复核」
 
-> Lite 口径：单页快检，不含低配矩阵、首帧真测与付费桌面版的批量站点级能力。
+### 可核验的报告，而不是只有结论
+
+每条问题都包含：**实测值、判定条件、当前阈值、修复建议、复测方法**；面板分为「问题 / 通过 / 未测 / 阈值 / 报告」五页，G-DIR 准入逐项可见。支持导出 HTML、Markdown、JSON 报告，并对同一 URL 做前后两次扫描对比。
+
+> Lite 口径：单页快检，本地运行，不包含批量站点扫描等重型能力。
 
 ## 43 项阈值可调
 
-没有公开标准的数值（标题长度、TTFB、薄页字数、图片占比、sitemap 死链容忍、缓存时长……）全部给默认值，也可以在面板里手填覆盖。改完阈值会按新口径**就地重算**，不需要重新扫描；有公开标准的项会标明 `grade=standard`，自己拍的阈值标明可调。
+所有阈值默认给出值，也可以在面板里手填覆盖、单项或全部恢复默认、导入导出配置。改完阈值会按新口径**就地重算**，不需要重新扫描；配置仅保存在本机浏览器。有公开标准的项会标明 `grade=standard`，经验值标明可调。
 
 ## 隐私
 
 - 所有探针在当前浏览器标签页内运行，页面内容与报告只在本地内存处理，不上传服务器。
-- 无账号、无登录、无埋点；扫描结果可一键「复制 JSON」带走。
+- 无账号、无登录、无埋点；扫描结果可导出 HTML / Markdown / JSON 报告，阈值配置和上次扫描摘要仅保存在本机浏览器。
 
 ## 关于 IndexGuard
 
-IndexGuard 是一套「网站上架前体检 / 普适性索引监控」工具：同一套规则引擎还提供 Chrome/Edge 扩展、命令行 CLI（`scan` / `batch` / `site` / `pdf` / `review` / `license`）、白标 PDF 报告与 Electron 桌面版（低配设备矩阵、首帧真测、批量站点扫描）。
+IndexGuard 是一套「网站上架前体检 / 普适性索引监控」规则引擎，规则全部为通用判据，可配置阈值，不绑定任何特定站点。Lite 版本聚焦**单页、本地、无账号、无上传**：把规则证据、阈值调节和可读报告直接交给用户，不在检查流程里放升级提示或跨产品推销。
 
 - 项目主页 / 反馈：https://tcnhnahz8w8j.doubao.link/app/app_17mxbyp5w2s
-- 规则全部为通用判据，可配置阈值，不绑定任何特定站点。
 
 ## English
 
-**IndexGuard Lite** is a userscript that runs a 56-rule, on-page index & technical SEO check on any web page: title/meta/H1/canonical/robots, sitemap & dead-link sampling, JSON-LD, mixed content, TTFB/caching, and a directory-submission admission verdict (ADMIT / REVIEW / REJECT). 43 thresholds are configurable; everything runs locally in your browser — no data leaves the page. Install via GreasyFork or OpenUserJS with Tampermonkey, Violentmonkey or ScriptCat.
+**IndexGuard Lite** is a userscript that runs a 56-rule, on-page index & technical SEO check on any web page: title/meta/H1/canonical/robots, sitemap & dead-link sampling, JSON-LD, mixed content, TTFB/caching, and a directory-submission admission verdict (ADMIT / REVIEW / REJECT). 43 thresholds are editable; every finding shows measured values, the rule condition, a fix checklist and a verification step. Export HTML, Markdown or JSON reports. Everything runs locally in your browser — no account, no upload, no tracking. Install via GreasyFork or OpenUserJS with Tampermonkey, Violentmonkey or ScriptCat.
 
 - GreasyFork: https://greasyfork.org/en/scripts/613776
 - OpenUserJS: https://openuserjs.org/scripts/IndexGuard/IndexGuard_Lite_·_页面索引体检

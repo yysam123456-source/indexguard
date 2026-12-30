@@ -1,11 +1,12 @@
 // ==UserScript==
 // @name         IndexGuard Lite · 页面索引体检
 // @namespace    https://indexguard.app/
-// @version      1.2.0
-// @description  在任意网页右下角一键体检：标题/描述/H1/Canonical/Robots/Sitemap/结构化数据/混合内容等 56 条普适规则，给出 A–D 评分与问题清单。Lite 口径：不含低配矩阵、首帧真测与批量站点级规则。
+// @version      1.3.0
+// @description  在任意网页一键完成单页索引体检：56 条普适规则、43 项可调阈值、证据与修复建议、A–D 评分、G-DIR 准入预检，并可导出 HTML / Markdown / JSON 报告。全部本地运行，无账号、无上传。
 // @author       IndexGuard
 // @match        *://*/*
-// @grant        none
+// @grant        GM_getValue
+// @grant        GM_setValue
 // @run-at       document-idle
 // @noframes
 // @license      MIT
@@ -15,7 +16,7 @@
 (function () {
 'use strict';
 const __RULES__ = {"schema":"indexguard.rules/v1","rulesVersion":"1.1.0","generatedBy":"tools/build-rules.mjs","counts":{"total":56,"single":51,"batch":5,"byTier":{"T0":33,"T1":7,"T2":11,"batch":5},"coverage":{"T0":"33/56","T1":"40/56","T2":"51/56","batch":"56/56"}},"scoring":{"dimensions":{"runtime":{"weight":45,"layers":["L2"]},"perfNet":{"weight":20,"layers":["L1","L3"]},"indexable":{"weight":25,"layers":["L5","L7"]},"stability":{"weight":10,"layers":["L6"]}},"gradeBands":{"A":80,"B":65,"C":50,"D":0}},"rules":[{"id":"R-NET-001","layer":"L1","minTier":"T0","scope":"single","name":"HTTP 非 2xx","when":"http.status < 200 || http.status >= 300","severity":"P0","impact":10,"effort":1,"fixTemplateId":"T-DEPLOY-FIX","appliesTo":"all","status":"verified","verify":"复测 status 在 200–299"},{"id":"R-NET-002","layer":"L1","minTier":"T0","scope":"single","name":"软 404 命中（返回 200 但内容是错误页）","when":"content.soft404 == true","severity":"P0","impact":9,"effort":2,"fixTemplateId":"T-DEPLOY-FIX","appliesTo":"all","status":"pilot","verify":"复测 soft404 == false"},{"id":"R-NET-003","layer":"L1","minTier":"T0","scope":"single","name":"重定向超过阈值跳","when":"http.redirectHops > T['net.redirectMaxHops']","severity":"P1","impact":5,"effort":2,"fixTemplateId":"T-REDIRECT","appliesTo":"all","status":"verified","verify":"复测 redirectHops <= T[redirectMaxHops]"},{"id":"R-NET-004","layer":"L1","minTier":"T0","scope":"single","name":"TTFB 超阈","when":"http.ttfbMs > T['net.ttfbMs']","severity":"P2","impact":5,"effort":1,"fixTemplateId":"T-CDN","appliesTo":"all","status":"verified","verify":"复测 ttfbMs <= T[ttfbMs]"},{"id":"R-NET-005","layer":"L1","minTier":"T0","scope":"single","name":"单个静态文件超过体积阈值","when":"http.singleFileMaxMB > T['net.singleFileMaxMB']","severity":"P2","impact":4,"effort":2,"fixTemplateId":"T-SPLIT","appliesTo":"all","status":"verified","verify":"复测 singleFileMaxMB <= T[singleFileMaxMB]"},{"id":"R-NET-006","layer":"L1","minTier":"T0","scope":"single","name":"零素材工具页出现外部请求","when":"meta.pageType == 'tool' && http.externalRequests > T['net.externalRequestsMax']","severity":"P2","impact":4,"effort":2,"fixTemplateId":"T-INLINE","appliesTo":["tool"],"status":"verified","verify":"复测 externalRequests <= T[externalRequestsMax]"},{"id":"R-NET-007","layer":"L1","minTier":"T0","scope":"single","name":"TLS 证书剩余天数不足","when":"http.tlsExpiryDays < T['net.tlsExpiryDays']","severity":"P1","impact":6,"effort":1,"fixTemplateId":"T-TLS","appliesTo":"all","status":"verified","verify":"复测 tlsExpiryDays >= T[tlsExpiryDays]"},{"id":"R-RUN-001","layer":"L2","minTier":"T2","scope":"single","name":"WebGPU 不可用且无 WebGL2 回退","when":"runtime.webgpuAvailable == false && runtime.webgl2Available == false","severity":"P0","impact":10,"effort":3,"fixTemplateId":"T-WEBGL-FALLBACK","appliesTo":["game"],"status":"verified","verify":"复测 webgpuAvailable 或 webgl2Available 为真"},{"id":"R-RUN-002","layer":"L2","minTier":"T1","scope":"single","name":"无 canvas 元素或尺寸为 0","when":"runtime.canvasCount == 0 || runtime.canvasVisible == false","severity":"P0","impact":10,"effort":2,"fixTemplateId":"T-CANVAS","appliesTo":["game","tool"],"status":"verified","verify":"复测 canvasCount > 0 且 canvasVisible == true"},{"id":"R-RUN-003","layer":"L2","minTier":"T2","scope":"single","name":"首帧空白","when":"runtime.firstFrameBlank == true","severity":"P0","impact":10,"effort":4,"fixTemplateId":"T-FIRST-FRAME","appliesTo":"all","status":"verified","verify":"复测 firstFrameBlank == false"},{"id":"R-RUN-004","layer":"L2","minTier":"T2","scope":"single","name":"首帧超过失败阈值","when":"runtime.firstFrameMs > T['run.firstFrameFailMs'] && runtime.firstFrameBlank == false","severity":"P1","impact":7,"effort":3,"fixTemplateId":"T-DYNAMIC-RESOLUTION","appliesTo":"all","status":"verified","verify":"复测 firstFrameMs <= T[firstFrameWarnMs]"},{"id":"R-RUN-005","layer":"L2","minTier":"T2","scope":"single","name":"首帧处于警告区间","when":"runtime.firstFrameMs > T['run.firstFrameWarnMs'] && runtime.firstFrameMs <= T['run.firstFrameFailMs'] && runtime.firstFrameBlank == false","severity":"P2","impact":4,"effort":2,"fixTemplateId":"T-PREWARM","appliesTo":"all","status":"verified","verify":"复测 firstFrameMs <= T[firstFrameWarnMs]"},{"id":"R-RUN-006","layer":"L2","minTier":"T1","scope":"single","name":"存在未捕获页面错误","when":"runtime.pageErrors > T['run.pageErrorMax']","severity":"P0","impact":9,"effort":2,"fixTemplateId":"T-ERROR-TRACE","appliesTo":"all","status":"verified","verify":"复测 pageErrors <= T[pageErrorMax]"},{"id":"R-RUN-007","layer":"L2","minTier":"T1","scope":"single","name":"控制台错误数超阈","when":"runtime.consoleErrors >= T['run.consoleErrorMax']","severity":"P1","impact":6,"effort":2,"fixTemplateId":"T-ERROR-TRACE","appliesTo":"all","status":"verified","verify":"复测 consoleErrors < T[consoleErrorMax]"},{"id":"R-RUN-008","layer":"L2","minTier":"T1","scope":"single","name":"页面崩溃或无响应","when":"runtime.crashed == true || runtime.interactiveMs > T['net.timeoutMs']","severity":"P0","impact":10,"effort":3,"fixTemplateId":"T-RECOVER","appliesTo":"all","status":"verified","verify":"复测 crashed == false 且 interactiveMs <= T[timeoutMs]"},{"id":"R-PERF-001","layer":"L3","minTier":"T2","scope":"single","name":"桌面档帧率低于下限","when":"perf.fpsDesktop < T['run.fpsDesktopMin']","severity":"P2","impact":5,"effort":3,"fixTemplateId":"T-DYNAMIC-RESOLUTION","appliesTo":["game"],"status":"verified","verify":"复测 fpsDesktop >= T[fpsDesktopMin]"},{"id":"R-PERF-002","layer":"L3","minTier":"T2","scope":"single","name":"低配档帧率低于下限","when":"perf.fpsLowTier < T['run.fpsLowTierMin']","severity":"P1","impact":8,"effort":4,"fixTemplateId":"T-LOW-TIER","appliesTo":["game"],"status":"verified","verify":"复测 fpsLowTier >= T[fpsLowTierMin]"},{"id":"R-PERF-003","layer":"L3","minTier":"T2","scope":"single","name":"长任务次数超阈","when":"perf.longTasks >= T['run.longTaskCountMax']","severity":"P2","impact":4,"effort":2,"fixTemplateId":"T-WORKER","appliesTo":"all","status":"verified","verify":"复测 longTasks < T[longTaskCountMax]"},{"id":"R-PERF-004","layer":"L3","minTier":"T2","scope":"single","name":"无加载期预热","when":"runtime.loadingPreheat == false","severity":"P3","impact":2,"effort":1,"fixTemplateId":"T-PREWARM","appliesTo":["game"],"status":"verified","verify":"复测 loadingPreheat == true"},{"id":"R-PERF-005","layer":"L3","minTier":"T0","scope":"single","name":"静态资源无 s-maxage","when":"T['perf.requireSMaxAge'] == true && perf.assetSMaxAgeSec < T['perf.cacheMinSMaxAgeSec']","severity":"P2","impact":4,"effort":2,"fixTemplateId":"T-CACHE-HEADERS","appliesTo":"all","status":"verified","verify":"两次采样后复测 assetSMaxAgeSec >= T[cacheMinSMaxAgeSec]"},{"id":"R-PERF-006","layer":"L3","minTier":"T0","scope":"single","name":"未启用 gzip/brotli 压缩","when":"T['perf.requireCompression'] == true && perf.assetsCompressed == false","severity":"P3","impact":2,"effort":1,"fixTemplateId":"T-COMPRESS","appliesTo":"all","status":"verified","verify":"复测 assetsCompressed == true"},{"id":"R-CMP-001","layer":"L4","minTier":"T1","scope":"single","name":"无画质降级路径","when":"perf.hasDowngradePath == false","severity":"P1","impact":7,"effort":3,"fixTemplateId":"T-TIER-SYSTEM","appliesTo":["game"],"status":"verified","verify":"复测 hasDowngradePath == true"},{"id":"R-CMP-002","layer":"L4","minTier":"T2","scope":"single","name":"禁用 WebGPU 后白屏","when":"perf.webgpuDegradedBlank == true","severity":"P0","impact":10,"effort":4,"fixTemplateId":"T-WEBGL-FALLBACK","appliesTo":["game"],"status":"verified","verify":"复测 webgpuDegradedBlank == false"},{"id":"R-CMP-003","layer":"L4","minTier":"T2","scope":"single","name":"低配注入后不降档直接崩溃","when":"perf.lowTierCrashes == true","severity":"P1","impact":8,"effort":4,"fixTemplateId":"T-RECOVER","appliesTo":["game"],"status":"verified","verify":"复测 lowTierCrashes == false"},{"id":"R-CMP-004","layer":"L4","minTier":"T1","scope":"single","name":"触屏无响应","when":"runtime.touchResponds == false","severity":"P1","impact":6,"effort":3,"fixTemplateId":"T-TOUCH","appliesTo":["game","tool"],"status":"verified","verify":"复测 touchResponds == true"},{"id":"R-CMP-005","layer":"L4","minTier":"T2","scope":"single","name":"强制横竖屏切换异常","when":"runtime.orientationOk == false","severity":"P2","impact":4,"effort":3,"fixTemplateId":"T-ORIENTATION","appliesTo":["game","tool"],"status":"verified","verify":"复测 orientationOk == true"},{"id":"R-CMP-007","layer":"L4","minTier":"T1","scope":"single","name":"AudioContext 处于 suspended","when":"runtime.audioContextSuspended == true","severity":"P2","impact":3,"effort":2,"fixTemplateId":"T-AUDIO-SESSION","appliesTo":"all","status":"verified","verify":"用户手势后复测 audioContextSuspended == false"},{"id":"R-SEO-001","layer":"L5","minTier":"T0","scope":"single","name":"缺少 JSON-LD 结构化数据","when":"content.jsonLdCount == 0","severity":"P2","impact":4,"effort":2,"fixTemplateId":"T-JSONLD","appliesTo":"all","status":"verified","verify":"复测 jsonLdCount > 0"},{"id":"R-SEO-002","layer":"L5","minTier":"T0","scope":"single","name":"JSON-LD 语法错误","when":"content.jsonLdParseErrors > 0","severity":"P1","impact":6,"effort":2,"fixTemplateId":"T-JSONLD","appliesTo":"all","status":"verified","verify":"复测 jsonLdParseErrors == 0"},{"id":"R-SEO-003","layer":"L5","minTier":"T0","scope":"single","name":"hydration 前后 DOM 空壳","when":"content.hydrationShell == true","severity":"P1","impact":6,"effort":3,"fixTemplateId":"T-SSG","appliesTo":"all","status":"pilot","verify":"复测 hydrationShell == false"},{"id":"R-SEO-004","layer":"L5","minTier":"T0","scope":"single","name":"缺少 title 或 description","when":"(content.titleLenLatin + content.titleLenCjk) == 0 || content.descriptionLen == 0","severity":"P2","impact":5,"effort":1,"fixTemplateId":"T-META","appliesTo":"all","status":"verified","verify":"复测 title 与 description 均非空"},{"id":"R-SEO-005","layer":"L5","minTier":"T0","scope":"single","name":"缺少 canonical","when":"content.canonicalPresent == false","severity":"P3","impact":3,"effort":1,"fixTemplateId":"T-META","appliesTo":"all","status":"verified","verify":"复测 canonicalPresent == true"},{"id":"R-SEO-006","layer":"L5","minTier":"T0","scope":"single","name":"robots.txt 或 sitemap 取不到","when":"seo.robotsStatus >= 400 || seo.sitemapStatus >= 400","severity":"P2","impact":5,"effort":2,"fixTemplateId":"T-SITEMAP","appliesTo":"all","status":"verified","verify":"复测 robotsStatus 与 sitemapStatus 均为 200"},{"id":"R-SEO-007","layer":"L5","minTier":"T0","scope":"single","name":"动态 chunk 404","when":"content.dynamicChunk404 > 0","severity":"P1","impact":7,"effort":3,"fixTemplateId":"T-CHECK-CF","appliesTo":"all","status":"verified","verify":"复测 dynamicChunk404 == 0"},{"id":"R-STB-001","layer":"L6","minTier":"T0","scope":"single","name":"复扫连续 2 次失败","when":"stability.consecutiveFailures >= 2","severity":"P0","impact":10,"effort":1,"fixTemplateId":"T-DEPLOY-FIX","appliesTo":"all","status":"verified","verify":"复测 consecutiveFailures == 0"},{"id":"R-STB-002","layer":"L6","minTier":"T0","scope":"single","name":"使用临时免费托管域特征","when":"stability.tempFreeHost == true","severity":"P2","impact":3,"effort":2,"fixTemplateId":"T-STABLE-HOST","appliesTo":"all","status":"verified","verify":"迁到自有域名后复测 tempFreeHost == false"},{"id":"R-STB-003","layer":"L6","minTier":"T0","scope":"single","name":"标题与域名精确撞名","when":"stability.titleDomainCollision == true","severity":"P2","impact":2,"effort":1,"fixTemplateId":"T-NAMING","appliesTo":"all","status":"verified","verify":"调整标题后复测 titleDomainCollision == false"},{"id":"R-SEC-001","layer":"L7","minTier":"T0","scope":"single","name":"HTTPS 页面混合加载 HTTP 资源","when":"content.mixedContent > 0","severity":"P1","impact":7,"effort":1,"fixTemplateId":"T-MIXED-CONTENT","appliesTo":"all","status":"verified","verify":"复测 mixedContent == 0"},{"id":"R-SEO-008","layer":"L5","minTier":"T0","scope":"single","name":"页面被 noindex","when":"content.noindex == true","severity":"P0","impact":10,"effort":1,"fixTemplateId":"T-META","appliesTo":"all","status":"verified","verify":"移除 noindex 后复测 noindex == false"},{"id":"R-SEO-009","layer":"L5","minTier":"T0","scope":"single","name":"H1 数量不等于期望值","when":"content.h1Count != T['seo.h1Expected']","severity":"P2","impact":4,"effort":1,"fixTemplateId":"T-META","appliesTo":["website","landing"],"status":"verified","verify":"复测 h1Count == T[h1Expected]"},{"id":"R-SEO-010","layer":"L5","minTier":"T0","scope":"single","name":"title 超长（按语言阈值）","when":"(meta.lang == 'cjk' && content.titleLenCjk > T['seo.titleMaxLenCJK']) || (meta.lang != 'cjk' && content.titleLenLatin > T['seo.titleMaxLenLatin'])","severity":"P3","impact":3,"effort":1,"fixTemplateId":"T-META","appliesTo":"all","status":"verified","verify":"复测 title 长度不超阈"},{"id":"R-SEO-011","layer":"L5","minTier":"T0","scope":"single","name":"description 超长","when":"content.descriptionLen > T['seo.descMaxLen']","severity":"P3","impact":2,"effort":1,"fixTemplateId":"T-META","appliesTo":"all","status":"verified","verify":"复测 descriptionLen <= T[descMaxLen]"},{"id":"R-SEO-012","layer":"L5","minTier":"T0","scope":"single","name":"图片缺 alt 比例过高","when":"content.imagesTotal >= T['seo.altMinImages'] && (content.imagesMissingAlt / content.imagesTotal) > T['seo.altMissingShare']","severity":"P3","impact":3,"effort":2,"fixTemplateId":"T-ALT","appliesTo":"all","status":"verified","verify":"补 alt 后复测比例 <= T[altMissingShare]"},{"id":"R-SEO-013","layer":"L5","minTier":"T0","scope":"single","name":"薄页（正文词数低于阈值）","when":"(meta.lang == 'cjk' && content.wordsCjk < T['seo.thinWordsCJK']) || (meta.lang != 'cjk' && content.wordsLatin < T['seo.thinWordsLatin'])","severity":"P2","impact":5,"effort":3,"fixTemplateId":"T-CONTENT","appliesTo":["website","landing"],"status":"verified","verify":"补正文后复测词数 >= 阈值"},{"id":"R-SEO-014","layer":"L5","minTier":"T0","scope":"single","name":"canonical 指向他址","when":"content.canonicalPresent == true && content.canonicalSelf == false && (T['seo.canonicalOffMode'] == 'non-self' || (T['seo.canonicalOffMode'] == 'cross-origin' && content.canonicalSameOrigin == false))","severity":"P1","impact":7,"effort":1,"fixTemplateId":"T-META","appliesTo":"all","status":"verified","verify":"改回自指后复测 canonicalSelf == true"},{"id":"R-SEO-015","layer":"L5","minTier":"T0","scope":"single","name":"robots.txt 全站封锁（仅认 User-agent: * 组）","when":"seo.robotsDisallowAll == true","severity":"P0","impact":10,"effort":1,"fixTemplateId":"T-SITEMAP","appliesTo":"all","status":"verified","verify":"放开 robots 后复测 robotsDisallowAll == false"},{"id":"R-SEO-016","layer":"L5","minTier":"T0","scope":"single","name":"robots.txt 挡住了 sitemap 里的 URL","when":"seo.sitemapDisallowed > 0","severity":"P0","impact":9,"effort":2,"fixTemplateId":"T-SITEMAP","appliesTo":"all","status":"verified","verify":"放开 Disallow 后复测 sitemapDisallowed == 0"},{"id":"R-SEO-017","layer":"L5","minTier":"T0","scope":"single","name":"sitemap 是 sitemapindex 且未展开","when":"seo.sitemapStatus == 200 && seo.sitemapIsIndex == true && seo.sitemapExpanded == false","severity":"P2","impact":4,"effort":2,"fixTemplateId":"T-SITEMAP","appliesTo":"all","status":"verified","verify":"展开子 sitemap 后复测 sitemapExpanded == true"},{"id":"R-SEO-018","layer":"L5","minTier":"T0","scope":"single","name":"sitemap 含跨站 URL","when":"seo.sitemapCrossHost > 0","severity":"P2","impact":4,"effort":1,"fixTemplateId":"T-SITEMAP","appliesTo":"all","status":"verified","verify":"剔除跨站 URL 后复测 sitemapCrossHost == 0"},{"id":"R-SEO-019","layer":"L5","minTier":"T0","scope":"single","name":"sitemap 列了 3xx 跳转 URL","when":"seo.sitemap3xx > 0","severity":"P2","impact":3,"effort":2,"fixTemplateId":"T-SITEMAP","appliesTo":"all","status":"verified","verify":"改用终点 URL 后复测 sitemap3xx == 0"},{"id":"R-SEO-020","layer":"L5","minTier":"T0","scope":"single","name":"sitemap 抽样到死链","when":"seo.sitemapSampled > 0 && seo.sitemapDead > T['seo.sitemapDeadTolerance']","severity":"P1","impact":6,"effort":2,"fixTemplateId":"T-SITEMAP","appliesTo":"all","status":"verified","verify":"清理 sitemap 死链后复测 sitemapDead <= T[sitemapDeadTolerance]"},{"id":"R-SEO-021","layer":"L5","minTier":"batch","scope":"batch","name":"sitemap 无 lastmod","when":"seo.sitemapUrlCount > T['seo.sitemapMinUrlsForLastmod'] && seo.sitemapLastmodCount == 0","severity":"P3","impact":3,"effort":2,"fixTemplateId":"T-SITEMAP","appliesTo":"all","status":"verified","verify":"补 lastmod 后复测 sitemapLastmodCount > 0"},{"id":"R-SEO-022","layer":"L6","minTier":"batch","scope":"batch","name":"孤儿页占比过高","when":"site.orphanShare > T['seo.orphanShareMax']","severity":"P2","impact":5,"effort":3,"fixTemplateId":"T-LINKGRAPH","appliesTo":"all","status":"verified","verify":"补站内链后复测 orphanShare <= T[orphanShareMax]"},{"id":"R-SEO-023","layer":"L6","minTier":"batch","scope":"batch","name":"点击深度超过阈值","when":"site.maxDepth > T['seo.crawlDepthMax']","severity":"P2","impact":4,"effort":3,"fixTemplateId":"T-LINKGRAPH","appliesTo":"all","status":"verified","verify":"缩短入口路径后复测 maxDepth <= T[crawlDepthMax]"},{"id":"R-SEO-024","layer":"L5","minTier":"batch","scope":"batch","name":"站内重复标题","when":"site.maxDupTitlePages >= T['seo.dupTitleMinCount']","severity":"P2","impact":4,"effort":2,"fixTemplateId":"T-META","appliesTo":"all","status":"verified","verify":"去重标题后复测 maxDupTitlePages < T[dupTitleMinCount]"},{"id":"R-SEO-025","layer":"L5","minTier":"batch","scope":"batch","name":"站点薄页占比过高","when":"site.thinShare > T['seo.thinShareMax']","severity":"P2","impact":5,"effort":3,"fixTemplateId":"T-CONTENT","appliesTo":"all","status":"verified","verify":"补正文后复测 thinShare <= T[thinShareMax]"}],"gdir":[{"id":"G-DIR-00a","name":"主链接不可用（404/5xx/非预期码）","minTier":"T0","when":"http.status != 200 && http.status != 403 && http.status != 405 && http.status != 429","onTrue":"reject","note":"404/5xx 判拒"},{"id":"G-DIR-00b","name":"主链接需人工确认（403/405/429）","minTier":"T0","when":"http.status == 403 || http.status == 405 || http.status == 429","onTrue":"review","note":"429 限流等不算死链"},{"id":"G-DIR-01a","name":"直链判定：首屏 canvas 占比不足","minTier":"T1","when":"gdir.canvasRatio < T['gdir.canvasRatioMin']","onTrue":"review","note":"启发式，标置信度低"},{"id":"G-DIR-01b","name":"直链判定：命中门户页/菜单/商店页特征","minTier":"T1","when":"gdir.isPortalPage == true","onTrue":"review","note":"启发式"},{"id":"G-DIR-02","name":"iframe 不可嵌入","minTier":"T0","when":"gdir.iframeEmbeddable == false","onTrue":"reject","note":"X-Frame-Options DENY/SAMEORIGIN 或 frame-ancestors 自限"},{"id":"G-DIR-03","name":"未全站 HTTPS / 含混合内容","minTier":"T0","when":"gdir.allHttps == false","onTrue":"reject","note":""},{"id":"G-DIR-04","name":"零门槛门禁：登录墙/付费墙/年龄门","minTier":"T1","when":"gdir.loginGate == true","onTrue":"reject","note":"DOM 特征 + 首帧交互探测"},{"id":"G-DIR-05","name":"触屏不可用","minTier":"T1","when":"gdir.touchReady == false","onTrue":"review","note":"启发式"},{"id":"G-DIR-06","name":"英文可玩（弱信号）","minTier":"T0","when":"gdir.englishCopy == false","onTrue":"review","note":"标「需人工确认」"},{"id":"G-DIR-07","name":"完成度/复访/版权/合规","minTier":"manual","when":null,"onTrue":"manual","note":"不机测，报告显式列「无法机测，需人工复核」"}],"pageTypes":["website","landing","game","tool"],"forbiddenPatterns":["craftisle","game.craftisle","craftTrack","hreflang_missing_hosts","SEEDS","HOSTS","bucket"]};
-const __THRESHOLDS__ = {"schema":"indexguard.thresholds/v1","rulesVersion":"1.1.0","notes":"所有阈值默认给值、用户可手填；grade=standard 表示有公开标准，empirical 表示经验值/惯例。min/max 为硬校验范围。已锁决策：gdir 全量开放；longTaskMs 默认 200（50 为标准定义）；canonicalOffMode 默认 cross-origin；thin 默认 150/300；h1 对 game/tool 页面类型豁免（见 rules.json appliesTo）。","items":{"net.redirectMaxHops":{"default":3,"min":1,"max":10,"unit":"hops","grade":"empirical","label":"重定向上限跳数","note":"无官方上限，通行 3 跳内"},"net.ttfbMs":{"default":1500,"min":200,"max":5000,"unit":"ms","grade":"standard","label":"TTFB 判定线","note":"web.dev: good ≤800ms / poor >1800ms；判定线取中间 1500ms"},"net.singleFileMaxMB":{"default":3,"min":0.5,"max":20,"unit":"MB","grade":"empirical","label":"单文件体积上限","note":"首屏资源经验线"},"net.externalRequestsMax":{"default":0,"min":0,"max":50,"unit":"count","grade":"empirical","label":"外部请求上限（仅零素材工具页）","note":"仅 pageType=tool 生效"},"net.tlsExpiryDays":{"default":14,"min":1,"max":90,"unit":"days","grade":"empirical","label":"TLS 剩余天数下限","note":""},"net.timeoutMs":{"default":45000,"min":15000,"max":120000,"unit":"ms","grade":"empirical","label":"单页扫描超时","note":"结构参数"},"run.firstFrameFailMs":{"default":8000,"min":1000,"max":30000,"unit":"ms","grade":"empirical","label":"首帧失败线","note":""},"run.firstFrameWarnMs":{"default":5000,"min":500,"max":15000,"unit":"ms","grade":"empirical","label":"首帧警告线","note":""},"run.consoleErrorMax":{"default":3,"min":1,"max":50,"unit":"count","grade":"empirical","label":"console error 上限","note":""},"run.pageErrorMax":{"default":0,"min":0,"max":10,"unit":"count","grade":"empirical","label":"未捕获页面错误上限","note":"0 = 有错即报"},"run.fpsDesktopMin":{"default":30,"min":15,"max":60,"unit":"fps","grade":"empirical","label":"桌面档帧率下限","note":""},"run.fpsLowTierMin":{"default":15,"min":5,"max":60,"unit":"fps","grade":"empirical","label":"低配档帧率下限","note":""},"run.longTaskMs":{"default":200,"min":50,"max":1000,"unit":"ms","grade":"standard","label":"长任务判定线","note":"标准定义 >50ms；判定线取 200ms（已锁决策 D2）"},"run.longTaskCountMax":{"default":3,"min":1,"max":30,"unit":"count","grade":"empirical","label":"长任务次数上限","note":""},"perf.requireSMaxAge":{"default":true,"type":"boolean","grade":"empirical","label":"是否检查 s-maxage","note":""},"perf.cacheMinSMaxAgeSec":{"default":3600,"min":60,"max":86400,"unit":"s","grade":"empirical","label":"s-maxage 最低秒数","note":""},"perf.lcpMs":{"default":2500,"min":1000,"max":6000,"unit":"ms","grade":"standard","label":"LCP 上限","note":"web.dev Core Web Vitals"},"perf.clsMax":{"default":0.1,"min":0.01,"max":0.5,"unit":"score","grade":"standard","label":"CLS 上限","note":"web.dev Core Web Vitals"},"perf.requireCompression":{"default":true,"type":"boolean","grade":"empirical","label":"是否检查压缩","note":""},"seo.titleMaxLenLatin":{"default":60,"min":30,"max":120,"unit":"char","grade":"empirical","label":"title 上限（拉丁）","note":""},"seo.titleMaxLenCJK":{"default":30,"min":15,"max":60,"unit":"char","grade":"empirical","label":"title 上限（CJK）","note":""},"seo.descMaxLen":{"default":160,"min":70,"max":320,"unit":"char","grade":"empirical","label":"description 上限","note":""},"seo.h1Expected":{"default":1,"min":0,"max":3,"unit":"count","grade":"empirical","label":"期望 H1 数量","note":"game/tool 页面类型豁免"},"seo.thinWordsLatin":{"default":150,"min":50,"max":1000,"unit":"words","grade":"empirical","label":"薄页词数（拉丁）","note":"已锁决策 D4"},"seo.thinWordsCJK":{"default":300,"min":100,"max":2000,"unit":"chars","grade":"empirical","label":"薄页字数（CJK）","note":"已锁决策 D4"},"seo.altMissingShare":{"default":0.5,"min":0.1,"max":1,"unit":"ratio","grade":"empirical","label":"缺 alt 图片占比阈值","note":""},"seo.altMinImages":{"default":3,"min":1,"max":20,"unit":"count","grade":"empirical","label":"触发检查的最少图片数","note":""},"seo.canonicalOffMode":{"default":"cross-origin","enum":["cross-origin","non-self","off"],"grade":"empirical","label":"canonical 他指判定口径","note":"已锁决策 D3"},"seo.sitemapSampleSize":{"default":12,"min":3,"max":50,"unit":"count","grade":"empirical","label":"sitemap 抽样条数","note":""},"seo.sitemapDeadTolerance":{"default":0,"min":0,"max":5,"unit":"count","grade":"empirical","label":"sitemap 抽样死链容忍数","note":""},"seo.sitemapMinUrlsForLastmod":{"default":50,"min":1,"max":1000,"unit":"count","grade":"empirical","label":"检查 lastmod 的最少 URL 数","note":""},"seo.crawlDepthMax":{"default":3,"min":1,"max":6,"unit":"depth","grade":"empirical","label":"最大点击深度","note":""},"seo.orphanShareMax":{"default":0.1,"min":0,"max":1,"unit":"ratio","grade":"empirical","label":"孤儿页占比上限","note":""},"seo.dupTitleMinCount":{"default":2,"min":2,"max":10,"unit":"count","grade":"empirical","label":"重复标题最少页数","note":""},"seo.thinShareMax":{"default":0.1,"min":0,"max":1,"unit":"ratio","grade":"empirical","label":"薄页占比上限","note":""},"gdir.canvasRatioMin":{"default":0.4,"min":0,"max":1,"unit":"ratio","grade":"empirical","label":"首屏 canvas 占比下限","note":"已锁决策 D1：全量开放"},"gdir.firstInteractionMs":{"default":5000,"min":1000,"max":15000,"unit":"ms","grade":"empirical","label":"首屏可交互时限","note":""},"scan.batchMax":{"default":50,"min":1,"max":500,"unit":"count","grade":"empirical","label":"批量队列上限","note":"计划值：Free/Pro 50 · Studio 200 · Team 500"},"scan.lowTierCpuThrottle":{"default":4,"min":1,"max":20,"unit":"x","grade":"empirical","label":"低配 CPU 降速倍数","note":""},"scan.lowTierNetwork":{"default":"Slow 4G","enum":["Slow 4G","Fast 4G","3G"],"grade":"empirical","label":"低配网络档","note":"","type":"string"},"scan.desktopViewport":{"default":"1280x900","min":640,"max":4096,"grade":"empirical","label":"桌面视口","note":"","type":"string"},"scan.mobileViewport":{"default":"390x844","min":640,"max":4096,"grade":"empirical","label":"移动视口","note":"","type":"string"},"scan.freeDailyLimit":{"default":10,"min":1,"max":100,"unit":"count","grade":"empirical","label":"免费版每日扫描次数","note":"远端可调"}}};
+const __THRESHOLDS__ = {"schema":"indexguard.thresholds/v1","rulesVersion":"1.1.0","notes":"所有阈值默认给值、用户可手填；grade=standard 表示有公开标准，empirical 表示经验值/惯例。min/max 为硬校验范围。已锁决策：gdir 全量开放；longTaskMs 默认 200（50 为标准定义）；canonicalOffMode 默认 cross-origin；thin 默认 150/300；h1 对 game/tool 页面类型豁免（见 rules.json appliesTo）。","items":{"net.redirectMaxHops":{"default":3,"min":1,"max":10,"unit":"hops","grade":"empirical","label":"重定向上限跳数","note":"无官方上限，通行 3 跳内"},"net.ttfbMs":{"default":1500,"min":200,"max":5000,"unit":"ms","grade":"standard","label":"TTFB 判定线","note":"web.dev: good ≤800ms / poor >1800ms；判定线取中间 1500ms"},"net.singleFileMaxMB":{"default":3,"min":0.5,"max":20,"unit":"MB","grade":"empirical","label":"单文件体积上限","note":"首屏资源经验线"},"net.externalRequestsMax":{"default":0,"min":0,"max":50,"unit":"count","grade":"empirical","label":"外部请求上限（仅零素材工具页）","note":"仅 pageType=tool 生效"},"net.tlsExpiryDays":{"default":14,"min":1,"max":90,"unit":"days","grade":"empirical","label":"TLS 剩余天数下限","note":""},"net.timeoutMs":{"default":45000,"min":15000,"max":120000,"unit":"ms","grade":"empirical","label":"单页扫描超时","note":"结构参数"},"run.firstFrameFailMs":{"default":8000,"min":1000,"max":30000,"unit":"ms","grade":"empirical","label":"首帧失败线","note":""},"run.firstFrameWarnMs":{"default":5000,"min":500,"max":15000,"unit":"ms","grade":"empirical","label":"首帧警告线","note":""},"run.consoleErrorMax":{"default":3,"min":1,"max":50,"unit":"count","grade":"empirical","label":"console error 上限","note":""},"run.pageErrorMax":{"default":0,"min":0,"max":10,"unit":"count","grade":"empirical","label":"未捕获页面错误上限","note":"0 = 有错即报"},"run.fpsDesktopMin":{"default":30,"min":15,"max":60,"unit":"fps","grade":"empirical","label":"桌面档帧率下限","note":""},"run.fpsLowTierMin":{"default":15,"min":5,"max":60,"unit":"fps","grade":"empirical","label":"低配档帧率下限","note":""},"run.longTaskMs":{"default":200,"min":50,"max":1000,"unit":"ms","grade":"standard","label":"长任务判定线","note":"标准定义 >50ms；判定线取 200ms（已锁决策 D2）"},"run.longTaskCountMax":{"default":3,"min":1,"max":30,"unit":"count","grade":"empirical","label":"长任务次数上限","note":""},"perf.requireSMaxAge":{"default":true,"type":"boolean","grade":"empirical","label":"是否检查 s-maxage","note":""},"perf.cacheMinSMaxAgeSec":{"default":3600,"min":60,"max":86400,"unit":"s","grade":"empirical","label":"s-maxage 最低秒数","note":""},"perf.lcpMs":{"default":2500,"min":1000,"max":6000,"unit":"ms","grade":"standard","label":"LCP 上限","note":"web.dev Core Web Vitals"},"perf.clsMax":{"default":0.1,"min":0.01,"max":0.5,"unit":"score","grade":"standard","label":"CLS 上限","note":"web.dev Core Web Vitals"},"perf.requireCompression":{"default":true,"type":"boolean","grade":"empirical","label":"是否检查压缩","note":""},"seo.titleMaxLenLatin":{"default":60,"min":30,"max":120,"unit":"char","grade":"empirical","label":"title 上限（拉丁）","note":""},"seo.titleMaxLenCJK":{"default":30,"min":15,"max":60,"unit":"char","grade":"empirical","label":"title 上限（CJK）","note":""},"seo.descMaxLen":{"default":160,"min":70,"max":320,"unit":"char","grade":"empirical","label":"description 上限","note":""},"seo.h1Expected":{"default":1,"min":0,"max":3,"unit":"count","grade":"empirical","label":"期望 H1 数量","note":"game/tool 页面类型豁免"},"seo.thinWordsLatin":{"default":150,"min":50,"max":1000,"unit":"words","grade":"empirical","label":"薄页词数（拉丁）","note":"已锁决策 D4"},"seo.thinWordsCJK":{"default":300,"min":100,"max":2000,"unit":"chars","grade":"empirical","label":"薄页字数（CJK）","note":"已锁决策 D4"},"seo.altMissingShare":{"default":0.5,"min":0.1,"max":1,"unit":"ratio","grade":"empirical","label":"缺 alt 图片占比阈值","note":""},"seo.altMinImages":{"default":3,"min":1,"max":20,"unit":"count","grade":"empirical","label":"触发检查的最少图片数","note":""},"seo.canonicalOffMode":{"default":"cross-origin","enum":["cross-origin","non-self","off"],"grade":"empirical","label":"canonical 他指判定口径","note":"已锁决策 D3"},"seo.sitemapSampleSize":{"default":12,"min":3,"max":50,"unit":"count","grade":"empirical","label":"sitemap 抽样条数","note":""},"seo.sitemapDeadTolerance":{"default":0,"min":0,"max":5,"unit":"count","grade":"empirical","label":"sitemap 抽样死链容忍数","note":""},"seo.sitemapMinUrlsForLastmod":{"default":50,"min":1,"max":1000,"unit":"count","grade":"empirical","label":"检查 lastmod 的最少 URL 数","note":""},"seo.crawlDepthMax":{"default":3,"min":1,"max":6,"unit":"depth","grade":"empirical","label":"最大点击深度","note":""},"seo.orphanShareMax":{"default":0.1,"min":0,"max":1,"unit":"ratio","grade":"empirical","label":"孤儿页占比上限","note":""},"seo.dupTitleMinCount":{"default":2,"min":2,"max":10,"unit":"count","grade":"empirical","label":"重复标题最少页数","note":""},"seo.thinShareMax":{"default":0.1,"min":0,"max":1,"unit":"ratio","grade":"empirical","label":"薄页占比上限","note":""},"gdir.canvasRatioMin":{"default":0.4,"min":0,"max":1,"unit":"ratio","grade":"empirical","label":"首屏 canvas 占比下限","note":"已锁决策 D1：全量开放"},"gdir.firstInteractionMs":{"default":5000,"min":1000,"max":15000,"unit":"ms","grade":"empirical","label":"首屏可交互时限","note":""},"scan.batchMax":{"default":50,"min":1,"max":500,"unit":"count","grade":"empirical","label":"批量队列上限（预设）","note":"Lite 单页不使用此参数"},"scan.lowTierCpuThrottle":{"default":4,"min":1,"max":20,"unit":"x","grade":"empirical","label":"低配 CPU 降速倍数","note":""},"scan.lowTierNetwork":{"default":"Slow 4G","enum":["Slow 4G","Fast 4G","3G"],"grade":"empirical","label":"低配网络档","note":"","type":"string"},"scan.desktopViewport":{"default":"1280x900","min":640,"max":4096,"grade":"empirical","label":"桌面视口","note":"","type":"string"},"scan.mobileViewport":{"default":"390x844","min":640,"max":4096,"grade":"empirical","label":"移动视口","note":"","type":"string"},"scan.freeDailyLimit":{"default":10,"min":1,"max":100,"unit":"count","grade":"empirical","label":"每日扫描次数上限（预设）","note":"Lite 本地运行，不启用远端限额"}}};
 // ---- engine/src/thresholds.js ----
 // 阈值配置：默认值 + 用户覆盖（手填）校验 + 指纹 + 差异清单
 function fnv1a(str) {
@@ -357,14 +358,15 @@ function evaluate(metrics, rulesDoc, thresholdsDoc, options = {}) {
   const rules = rulesDoc.rules;
 
   const issues = [];
+  const passed = [];
   const notMeasured = [];
   const notApplicable = [];
   let evaluated = 0;
 
   for (const rule of rules) {
     const r = applyOneRuleCached(rule, metrics, thresholds, pageType, mode, deviceTier);
-    if (r.status === 'not_applicable') { notApplicable.push({ ruleId: rule.id, why: r.why }); continue; }
-    if (r.status === 'not_measured') { notMeasured.push({ ruleId: rule.id, missing: r.missing, why: r.why }); continue; }
+    if (r.status === 'not_applicable') { notApplicable.push({ ruleId: rule.id, name: rule.name, why: r.why }); continue; }
+    if (r.status === 'not_measured') { notMeasured.push({ ruleId: rule.id, name: rule.name, layer: rule.layer, missing: r.missing, why: r.why }); continue; }
     evaluated += 1;
     if (r.status === 'fail') {
       issues.push({
@@ -379,6 +381,15 @@ function evaluate(metrics, rulesDoc, thresholdsDoc, options = {}) {
         pilot: rule.status === 'pilot',
         verify: rule.verify,
         when: rule.when,
+        evidence: liteEvidence(rule, metrics, thresholds, thresholdsDoc),
+      });
+    } else if (r.status === 'pass') {
+      passed.push({
+        ruleId: rule.id,
+        name: rule.name,
+        layer: rule.layer,
+        severity: rule.severity,
+        pilot: rule.status === 'pilot',
       });
     }
   }
@@ -424,6 +435,7 @@ function evaluate(metrics, rulesDoc, thresholdsDoc, options = {}) {
     isDefaultThresholds: thresholds.isDefault,
     thresholdDiff: thresholds.diff,
     issues,
+    passed,
     notMeasured,
     notApplicableCount: notApplicable.length,
     counts: { totalRules: rules.length, evaluated, failed: issues.length, passed: evaluated - issues.length, notMeasured: notMeasured.length, notApplicable: notApplicable.length },
@@ -1017,42 +1029,419 @@ async function liteScan(pageType) {
   };
 }
 
+// ---------- Lite 报告层（v1.3） ----------
+const LITE_STORE_KEYS = {
+  overrides: 'indexguard.lite.overrides.v1',
+  history: 'indexguard.lite.history.v1',
+};
+
+const LITE_FIELD_LABELS = {
+  'http.status': 'HTTP 状态码',
+  'http.ttfbMs': 'TTFB（ms）',
+  'http.singleFileMaxMB': '最大单文件体积（MB）',
+  'http.externalRequests': '外部请求数',
+  'http.redirectHops': '重定向跳数',
+  'http.tlsExpiryDays': 'TLS 证书剩余天数',
+  'content.titleLenLatin': 'title 拉丁字符数',
+  'content.titleLenCjk': 'title 中文字符数',
+  'content.descriptionLen': 'description 长度',
+  'content.h1Count': 'H1 数量',
+  'content.canonicalPresent': 'canonical 是否存在',
+  'content.canonicalSelf': 'canonical 是否自指',
+  'content.canonicalSameOrigin': 'canonical 是否同源',
+  'content.noindex': 'noindex',
+  'content.imagesTotal': '图片总数',
+  'content.imagesMissingAlt': '缺 alt 图片数',
+  'content.wordsLatin': '正文词数（拉丁）',
+  'content.wordsCjk': '正文字数（中文）',
+  'content.jsonLdCount': 'JSON-LD 数量',
+  'content.jsonLdParseErrors': 'JSON-LD 解析错误数',
+  'content.dynamicChunk404': '动态 chunk 404 数',
+  'content.mixedContent': '混合内容数',
+  'content.soft404': '软 404',
+  'content.hydrationShell': 'hydration 前 DOM 空壳',
+  'runtime.canvasCount': 'canvas 数量',
+  'runtime.canvasVisible': 'canvas 可见',
+  'runtime.webgpuAvailable': 'WebGPU 可用',
+  'runtime.webgl2Available': 'WebGL2 可用',
+  'runtime.firstFrameMs': '首帧耗时（ms）',
+  'runtime.firstFrameBlank': '首帧空白',
+  'runtime.interactiveMs': '可交互耗时（ms）',
+  'runtime.consoleErrors': 'console error 数',
+  'runtime.pageErrors': '未捕获页面错误数',
+  'runtime.crashed': '页面崩溃/无响应',
+  'runtime.orientationOk': '横竖屏切换正常',
+  'runtime.audioContextSuspended': 'AudioContext 挂起',
+  'runtime.touchResponds': '触屏响应',
+  'runtime.loadingPreheat': '加载期预热',
+  'perf.fpsDesktop': '桌面帧率（FPS）',
+  'perf.fpsLowTier': '低配帧率（FPS）',
+  'perf.assetSMaxAgeSec': '静态资源 s-maxage（s）',
+  'perf.assetsCompressed': '资源已压缩',
+  'perf.hasDowngradePath': '存在画质降级路径',
+  'perf.longTasks': '长任务次数',
+  'perf.webgpuDegradedBlank': '禁用 WebGPU 后白屏',
+  'perf.lowTierCrashes': '低配注入后崩溃',
+  'seo.robotsStatus': 'robots.txt 状态码',
+  'seo.sitemapStatus': 'sitemap 状态码',
+  'seo.robotsDisallowAll': 'robots 全站封锁',
+  'seo.sitemapIsIndex': 'sitemap 为索引文件',
+  'seo.sitemapExpanded': 'sitemap 已展开',
+  'seo.sitemapUrlCount': 'sitemap URL 数',
+  'seo.sitemapLastmodCount': 'sitemap 含 lastmod 数',
+  'seo.sitemapCrossHost': 'sitemap 跨站 URL 数',
+  'seo.sitemapSampled': 'sitemap 抽样数',
+  'seo.sitemapDead': 'sitemap 抽样死链数',
+  'seo.sitemap3xx': 'sitemap 中 3xx URL 数',
+  'seo.sitemapDisallowed': 'robots 拦截的 sitemap URL 数',
+  'gdir.canvasRatio': '首屏 canvas 占比',
+  'gdir.isPortalPage': '命中门户页特征',
+  'gdir.iframeEmbeddable': '可 iframe 嵌入',
+  'gdir.allHttps': '全站 HTTPS 且无混合内容',
+  'gdir.loginGate': '命中登录墙/付费墙/年龄门',
+  'gdir.touchReady': '触屏可用',
+  'gdir.englishCopy': '英文文案（弱信号）',
+  'meta.lang': '页面语言',
+  'meta.pageType': '页面类型',
+  'stability.consecutiveFailures': '连续扫描失败次数',
+  'stability.tempFreeHost': '临时免费托管域',
+  'stability.titleDomainCollision': '标题与域名精确撞名',
+};
+
+const LITE_FIX_TEMPLATES = {
+  'T-DEPLOY-FIX': ['检查部署环境与发布记录，确认主链接返回 200。', '如源站异常先回滚或修复部署，再重新发布。', '重新部署后复测状态码与首屏内容。'],
+  'T-REDIRECT': ['把站内入口、分享链接和 sitemap 改成最终 URL。', '减少不必要的跳转链，确保一次跳转内到达终点。'],
+  'T-CDN': ['为页面接入 CDN 或边缘缓存，优先缓存 HTML 和静态资源。', '检查源站响应时间，必要时优化后端或数据库查询。'],
+  'T-SPLIT': ['拆分首屏 JS/CSS，把非关键资源改为延迟加载。', '压缩并移除未使用代码，让单个静态文件低于阈值。'],
+  'T-INLINE': ['零素材工具页避免加载第三方外部脚本和样式。', '把必要代码内联或自托管，减少外部请求。'],
+  'T-TLS': ['检查 TLS 证书有效期并开启自动续期。', '续期后确认证书链完整、剩余天数高于阈值。'],
+  'T-WEBGL-FALLBACK': ['检测到 WebGPU 不可用时回退到 WebGL2 或 2D 渲染。', '无 GPU 环境提供静态/低特效回退页面。'],
+  'T-CANVAS': ['确认主交互脚本已执行并创建可见 canvas。', '检查 canvas 尺寸与 CSS，确保没有被隐藏或压成 0 高。'],
+  'T-FIRST-FRAME': ['首屏先输出可见内容，避免长时间白屏。', '延迟非首屏脚本、字体和重资源，优先渲染首屏。'],
+  'T-DYNAMIC-RESOLUTION': ['根据设备能力与实时帧率动态降低分辨率或特效。', '提供高/中/低档位，并默认使用保守档。'],
+  'T-PREWARM': ['在加载阶段预热关键资源、字体和着色器。', '把重初始化移出首屏关键路径，减少首次交互阻塞。'],
+  'T-ERROR-TRACE': ['打开控制台定位未捕获错误与脚本异常。', '修复异常后复测错误数，必要时增加全局兜底捕获。'],
+  'T-RECOVER': ['增加页面超时或崩溃后的恢复与重试机制。', '检查长任务与死循环，避免页面无响应。'],
+  'T-LOW-TIER': ['提供低配档或关闭高开销特效的降级模式。', '在低配设备上默认启用降级并复测帧率。'],
+  'T-WORKER': ['把长任务拆分为小块或移入 Web Worker。', '降低主线程阻塞，复测长任务次数。'],
+  'T-CACHE-HEADERS': ['为静态资源配置 Cache-Control: s-maxage。', '确认 CDN 生效并返回预期的缓存头。'],
+  'T-COMPRESS': ['在服务器或 CDN 开启 gzip/brotli 压缩。', '确认响应头包含 Content-Encoding，复测静态资源体积。'],
+  'T-TIER-SYSTEM': ['建立高/中/低设备档位与特效开关。', '默认使用保守档，并在运行时检测降级条件。'],
+  'T-TOUCH': ['检查触屏事件绑定和可点击区域大小。', '在手机或触屏模拟环境验证点击、滑动和输入。'],
+  'T-ORIENTATION': ['监听横竖屏变化并重新布局、重绘。', '验证旋转后没有错位、遮挡或画布尺寸异常。'],
+  'T-AUDIO-SESSION': ['在用户首次手势后调用 resume() 恢复 AudioContext。', '确认音频会话不再停留在 suspended 状态。'],
+  'T-JSONLD': ['添加或修正 JSON-LD 结构化数据。', '用 JSON 校验工具确认语法有效，并复测解析错误为 0。'],
+  'T-SSG': ['使用预渲染、静态生成或服务端渲染首屏内容。', '确保 hydration 前页面已包含可索引的正文与标题。'],
+  'T-META': ['补齐或修正 title、description、canonical、H1 和 noindex。', '确保标题/描述长度合理、每个页面唯一，canonical 指向期望 URL。', '修改后重新扫描确认对应指标恢复正常。'],
+  'T-SITEMAP': ['检查 robots.txt 与 sitemap 均可公开访问并返回 200。', '清理死链、跨站 URL、3xx 跳转以及被 robots 拦截的 sitemap URL。', '重新提交 sitemap 并复测。'],
+  'T-CHECK-CF': ['检查构建产物与部署配置，定位返回 404 的动态 chunk。', '修复后确认构建文件完整，复测 chunk 404 为 0。'],
+  'T-STABLE-HOST': ['迁移到自有域名或稳定托管服务。', '更新 canonical、sitemap 和站内链接后复测。'],
+  'T-NAMING': ['调整页面标题，使其与域名语义一致。', '避免标题与域名精确撞名或产生误导。'],
+  'T-MIXED-CONTENT': ['把 HTTP 资源全部改为 HTTPS 或同源可信任地址。', '复测混合内容数为 0。'],
+  'T-ALT': ['给内容图片补充有意义的 alt 描述。', '装饰图片使用空 alt，复测缺 alt 比例。'],
+  'T-CONTENT': ['给薄页补充有价值正文，或合并到更完整的页面。', '复测正文词数与薄页占比。'],
+  'T-LINKGRAPH': ['增加站内入口与相关链接，降低点击深度。', '检查孤儿页并从主导航或内容页链接到它们。'],
+};
+
+function liteEvidence(rule, metrics, thresholds, thresholdsDoc) {
+  let refs = [];
+  try { refs = compiled(rule).refs || []; } catch (e) { refs = []; }
+  const metricItems = [];
+  const thresholdItems = [];
+  for (const ref of refs) {
+    if (ref.startsWith('T:')) {
+      const key = ref.slice(2);
+      const meta = (thresholdsDoc && thresholdsDoc.items && thresholdsDoc.items[key]) || {};
+      thresholdItems.push({
+        key,
+        label: meta.label || key,
+        used: thresholds.values[key],
+        def: meta.default,
+        unit: meta.unit || '',
+        grade: meta.grade || '',
+        note: meta.note || '',
+      });
+    } else {
+      let v;
+      try { v = getPath(metrics, ref); } catch (e) { v = undefined; }
+      metricItems.push({ path: ref, value: v });
+    }
+  }
+  const fix = LITE_FIX_TEMPLATES[rule.fixTemplateId] || [];
+  return { metrics: metricItems, thresholds: thresholdItems, fix };
+}
+
+function liteStoreGet(key, fallback) {
+  try {
+    if (typeof GM_getValue === 'function') {
+      const v = GM_getValue(key, null);
+      if (v != null) {
+        if (typeof v === 'string') { try { return JSON.parse(v); } catch (e) { return v; } }
+        return v;
+      }
+    }
+  } catch (e) {}
+  try {
+    const raw = localStorage.getItem(key);
+    return raw == null ? fallback : JSON.parse(raw);
+  } catch (e) { return fallback; }
+}
+
+function liteStoreSet(key, value) {
+  try {
+    if (typeof GM_setValue === 'function') { GM_setValue(key, value); return; }
+  } catch (e) {}
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {}
+}
+
+function liteLoadOverrides() {
+  const raw = liteStoreGet(LITE_STORE_KEYS.overrides, {});
+  const built = buildThresholds(__THRESHOLDS__, raw && typeof raw === 'object' ? raw : {});
+  return built.overrides || {};
+}
+
+function liteSaveOverrides(overrides) {
+  liteStoreSet(LITE_STORE_KEYS.overrides, overrides || {});
+}
+
+function liteSnap(r) {
+  return {
+    score: r.score,
+    grade: r.grade,
+    verdict: r.admission && r.admission.verdict,
+    issueIds: r.issues.map((i) => i.ruleId),
+    scannedAt: r.meta && r.meta.scannedAt,
+  };
+}
+
+function liteSaveHistory(url, r) {
+  const hist = liteStoreGet(LITE_STORE_KEYS.history, {}) || {};
+  hist[url] = liteSnap(r);
+  const entries = Object.entries(hist)
+    .sort((a, b) => String((b[1] && b[1].scannedAt) || '').localeCompare(String((a[1] && a[1].scannedAt) || '')))
+    .slice(0, 30);
+  const next = {};
+  for (const [k, v] of entries) next[k] = v;
+  liteStoreSet(LITE_STORE_KEYS.history, next);
+}
+
+function liteFmt(v) {
+  if (v === undefined || v === null) return '未读取';
+  if (v === true) return '是';
+  if (v === false) return '否';
+  if (typeof v === 'number') return Number.isInteger(v) ? String(v) : String(Math.round(v * 1000) / 1000);
+  if (typeof v === 'object') return JSON.stringify(v);
+  return String(v);
+}
+
+function liteFieldLabel(path) {
+  if (LITE_FIELD_LABELS[path]) return LITE_FIELD_LABELS[path];
+  if (path.startsWith('T:')) {
+    const meta = __THRESHOLDS__.items[path.slice(2)];
+    return meta ? meta.label : path;
+  }
+  return path;
+}
+
 // ---------- UI（Shadow DOM，不影响宿主页样式） ----------
 const LITE_CSS = `
 :host{all:initial}
 .ig-bubble{position:fixed;right:18px;bottom:18px;z-index:2147483646;width:46px;height:46px;border-radius:50%;border:none;cursor:pointer;
   background:linear-gradient(135deg,#2563eb,#0ea5e9);color:#fff;font:700 14px/1 system-ui,-apple-system,"PingFang SC",sans-serif;box-shadow:0 6px 18px rgba(0,0,0,.28)}
 .ig-bubble:hover{transform:scale(1.06)}
-.ig-panel{position:fixed;right:18px;bottom:74px;z-index:2147483647;width:372px;max-width:calc(100vw - 24px);max-height:78vh;overflow:auto;box-sizing:border-box;
-  background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:14px;padding:14px 16px;font:13px/1.55 system-ui,-apple-system,"PingFang SC",sans-serif;box-shadow:0 16px 44px rgba(0,0,0,.45)}
-.ig-panel h3{margin:0 0 2px;font-size:15px;color:#fff;display:flex;align-items:center;justify-content:space-between}
-.ig-close{cursor:pointer;background:none;border:none;color:#94a3b8;font-size:18px;line-height:1}
-.ig-sub{color:#94a3b8;font-size:11.5px;margin-bottom:10px}
-.ig-head{display:flex;gap:12px;align-items:center;margin-bottom:10px}
-.ig-score{font:800 36px/1 system-ui,sans-serif;color:#fff;min-width:74px;text-align:center}
-.ig-grade{display:inline-block;padding:1px 8px;border-radius:6px;font-weight:700;margin-left:6px}
+.ig-panel{position:fixed;right:18px;bottom:74px;z-index:2147483647;width:500px;max-width:calc(100vw - 24px);max-height:88vh;display:flex;flex-direction:column;box-sizing:border-box;
+  background:#0b1220;color:#e2e8f0;border:1px solid #334155;border-radius:16px;font:13px/1.55 system-ui,-apple-system,"PingFang SC",sans-serif;box-shadow:0 18px 48px rgba(0,0,0,.5);overflow:hidden}
+.ig-top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:14px 16px 10px;border-bottom:1px solid #1e293b}
+.ig-top h3{margin:0;font-size:15px;color:#fff;line-height:1.3}
+.ig-ver{font-size:10px;font-weight:500;color:#93c5fd;background:#1e3a8a;border-radius:999px;padding:1px 6px;margin-left:4px;vertical-align:middle}
+.ig-sub{color:#94a3b8;font-size:11px;margin-top:3px}
+.ig-close{cursor:pointer;background:none;border:none;color:#94a3b8;font-size:20px;line-height:1;padding:0 2px}
+.ig-close:hover{color:#fff}
+.ig-scroll{overflow:auto;padding:12px 16px 14px;box-sizing:border-box}
+.ig-start{padding:8px 0 4px}
+.ig-lead{margin:0 0 10px;color:#cbd5e1;font-size:12.5px}
+.ig-formrow{display:flex;align-items:center;gap:8px;margin:8px 0 10px}
+.ig-formrow label{color:#94a3b8;font-size:12px;white-space:nowrap}
+.ig-input,select.ig-input,input.ig-input{background:#111c2e;color:#e2e8f0;border:1px solid #475569;border-radius:7px;padding:5px 7px;font-size:12px;box-sizing:border-box}
+.ig-primary{border:none;border-radius:9px;padding:9px 13px;background:linear-gradient(135deg,#2563eb,#0284c7);color:#fff;font-weight:700;cursor:pointer;font-size:13px}
+.ig-primary:hover{filter:brightness(1.1)}
+.ig-btn{border:1px solid #475569;border-radius:8px;background:#111c2e;color:#e2e8f0;padding:5px 8px;font-size:11.5px;cursor:pointer}
+.ig-btn:hover{background:#1e293b}
+.ig-btn.primary{border-color:#2563eb;background:#1d4ed8;color:#fff}
+.ig-btn:disabled{opacity:.45;cursor:not-allowed}
+.ig-hint{color:#64748b;font-size:11px;margin:8px 0 0}
+.ig-summary{display:grid;grid-template-columns:auto 1fr;gap:12px;align-items:center;background:#111c2e;border:1px solid #263449;border-radius:12px;padding:11px 12px;margin-bottom:10px}
+.ig-scorebox{text-align:center;min-width:78px}
+.ig-score{font:800 38px/1 system-ui,sans-serif;color:#fff}
+.ig-grade{display:inline-block;padding:1px 8px;border-radius:7px;font-weight:700;margin-top:3px;font-size:12px}
 .ig-g-A{background:#065f46;color:#a7f3d0}.ig-g-B{background:#1e3a8a;color:#bfdbfe}.ig-g-C{background:#78350f;color:#fde68a}.ig-g-D{background:#7f1d1d;color:#fecaca}
-.ig-verdict{font-size:12px;color:#cbd5e1;padding:2px 8px;border-radius:6px;display:inline-block;margin-top:4px;background:#1e293b}
-.ig-row{display:flex;align-items:center;gap:8px;margin-bottom:6px}
-.ig-row label{color:#94a3b8;font-size:12px}
-.ig-row select{background:#1e293b;color:#e2e8f0;border:1px solid #475569;border-radius:6px;padding:2px 6px;font-size:12px}
-.ig-issues{list-style:none;padding:0;margin:8px 0 6px;display:flex;flex-direction:column;gap:5px}
-.ig-issues li{background:#1e293b;border-radius:8px;padding:6px 8px;display:flex;gap:6px;align-items:flex-start}
-.ig-sev{font-size:10.5px;padding:0 5px;border-radius:4px;font-weight:700;white-space:nowrap;margin-top:1px}
-.ig-sev-P0{background:#7f1d1d;color:#fecaca}.ig-sev-P1{background:#78350f;color:#fde68a}.ig-sev-P2{background:#334155;color:#cbd5e1}
-.ig-id{color:#94a3b8;font:11px ui-monospace,monospace;white-space:nowrap}
+.ig-sline{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:4px}
+.ig-verdict{font-size:11.5px;padding:2px 7px;border-radius:6px;display:inline-block;background:#1e293b;color:#cbd5e1}
+.ig-v-ADMIT{background:#064e3b;color:#a7f3d0}.ig-v-REVIEW{background:#78350f;color:#fde68a}.ig-v-REJECT{background:#7f1d1d;color:#fecaca}
+.ig-dims{display:flex;flex-wrap:wrap;gap:5px;margin:5px 0}
+.ig-dim{font-size:10.5px;color:#cbd5e1;background:#1e293b;border-radius:5px;padding:1px 5px}
+.ig-summary .ig-muted{font-size:11px}
+.ig-tabs{display:flex;gap:4px;border-bottom:1px solid #1e293b;margin-bottom:10px;overflow:auto}
+.ig-tab{border:none;background:none;color:#94a3b8;padding:7px 8px;font-size:12px;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap}
+.ig-tab:hover{color:#e2e8f0}
+.ig-tab.active{color:#93c5fd;border-bottom-color:#3b82f6;font-weight:700}
+.ig-muted{color:#94a3b8;font-size:11.5px}
+.ig-notice{background:#172554;border:1px solid #1d4ed8;border-radius:8px;padding:7px 9px;color:#dbeafe;font-size:11.5px;margin-bottom:10px}
+.ig-filters{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px}
+.ig-chip{border:1px solid #334155;border-radius:999px;background:#111c2e;color:#cbd5e1;padding:3px 8px;font-size:11px;cursor:pointer}
+.ig-chip.active{border-color:#3b82f6;background:#1d4ed8;color:#fff}
+.ig-issue{background:#111c2e;border:1px solid #263449;border-radius:10px;margin-bottom:8px;padding:8px 10px}
+.ig-issue summary{cursor:pointer;list-style:none;display:flex;gap:7px;align-items:flex-start}
+.ig-issue summary::-webkit-details-marker{display:none}
+.ig-issue summary:before{content:'▸';color:#64748b;font-size:11px;margin-top:2px}
+.ig-issue[open] summary:before{content:'▾'}
+.ig-issue-title{font-size:12.5px;color:#f1f5f9;font-weight:600}
+.ig-sev{font-size:10px;padding:0 5px;border-radius:4px;font-weight:700;white-space:nowrap;margin-top:2px;flex:none}
+.ig-sev-P0{background:#7f1d1d;color:#fecaca}.ig-sev-P1{background:#78350f;color:#fde68a}.ig-sev-P2{background:#334155;color:#cbd5e1}.ig-sev-P3{background:#1e293b;color:#94a3b8}
+.ig-id{color:#93c5fd;font:10.5px ui-monospace,monospace;white-space:nowrap}
 .ig-pilot{font-size:10px;color:#fcd34d;margin-left:4px}
-.ig-muted{color:#94a3b8;font-size:12px}
-.ig-details{margin-top:6px;border-top:1px dashed #334155;padding-top:6px}
-.ig-details summary{cursor:pointer;color:#94a3b8;font-size:12px}
-.ig-actions{display:flex;gap:8px;margin-top:10px}
-.ig-btn{flex:1;padding:6px 8px;border-radius:8px;border:1px solid #475569;background:#1e293b;color:#e2e8f0;cursor:pointer;font-size:12px}
-.ig-btn:hover{background:#334155}
-.ig-ok{color:#a7f3d0;font-size:12.5px;margin:6px 0}
-.ig-banner{background:#1e3a8a;color:#dbeafe;font-size:11.5px;padding:4px 8px;border-radius:6px;margin-bottom:8px}
+.ig-issue-body{border-top:1px dashed #334155;margin-top:8px;padding-top:8px}
+.ig-sec-title{font-size:11px;color:#93c5fd;font-weight:700;margin:8px 0 4px;letter-spacing:.02em}
+.ig-sec-title:first-child{margin-top:0}
+.ig-kv{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:3px}
+.ig-kv li{font-size:11.5px;color:#cbd5e1}
+.ig-kv code,.ig-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;color:#bfdbfe;background:#0f172a;border-radius:4px;padding:1px 4px;word-break:break-all}
+.ig-ev-table{width:100%;border-collapse:collapse;font-size:11px}
+.ig-ev-table th,.ig-ev-table td{border-bottom:1px solid #1e293b;text-align:left;padding:3px 4px;vertical-align:top;color:#cbd5e1}
+.ig-ev-table th{color:#94a3b8;font-weight:500}
+.ig-fix{margin:0;padding-left:18px;color:#e2e8f0;font-size:11.5px;line-height:1.6}
+.ig-verify{font-size:11.5px;color:#cbd5e1}
+.ig-rowitem{background:#111c2e;border:1px solid #1e293b;border-radius:8px;padding:6px 8px;margin-bottom:5px;display:flex;gap:7px;align-items:flex-start;font-size:11.5px}
+.ig-rowitem .ig-id{flex:none}
+.ig-rowitem .ig-grow{flex:1;color:#cbd5e1}
+.ig-th-toolbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px}
+.ig-search{flex:1;min-width:150px;background:#111c2e;color:#e2e8f0;border:1px solid #475569;border-radius:7px;padding:5px 7px;font-size:11.5px}
+.ig-th-group{margin:10px 0 4px;font-size:11.5px;color:#93c5fd;font-weight:700}
+.ig-th-item{background:#111c2e;border:1px solid #1e293b;border-radius:8px;padding:7px 8px;margin-bottom:6px}
+.ig-th-item.hidden{display:none}
+.ig-th-head{display:flex;gap:7px;align-items:center;justify-content:space-between;margin-bottom:3px}
+.ig-th-label{font-size:11.5px;color:#e2e8f0;font-weight:600}
+.ig-th-note{font-size:10.5px;color:#64748b;line-height:1.45}
+.ig-th-controls{display:flex;gap:5px;align-items:center;margin-top:5px;flex-wrap:wrap}
+.ig-th-controls input.ig-input,.ig-th-controls select.ig-input{max-width:110px;padding:3px 5px;font-size:11px}
+.ig-tag{display:inline-block;font-size:10px;border-radius:4px;padding:0 4px;margin-left:4px;vertical-align:middle}
+.ig-tag-std{background:#064e3b;color:#a7f3d0}.ig-tag-emp{background:#334155;color:#cbd5e1}.ig-tag-mod{background:#78350f;color:#fde68a}
+.ig-error{background:#7f1d1d;color:#fecaca;border-radius:7px;padding:6px 8px;font-size:11.5px;margin-bottom:8px}
+.ig-report-actions{display:flex;flex-direction:column;gap:8px}
+.ig-report-card{background:#111c2e;border:1px solid #263449;border-radius:10px;padding:10px}
+.ig-report-card h4{margin:0 0 3px;font-size:12.5px;color:#f1f5f9}
+.ig-report-card p{margin:0 0 7px;font-size:11.5px;color:#94a3b8}
+.ig-gdir-table{width:100%;border-collapse:collapse;font-size:10.5px;margin-top:5px}
+.ig-gdir-table th,.ig-gdir-table td{border-bottom:1px solid #1e293b;text-align:left;padding:3px 4px;color:#cbd5e1;vertical-align:top}
+.ig-gdir-table th{color:#94a3b8;font-weight:500}
+.ig-gpass{color:#a7f3d0}.ig-greject{color:#fecaca}.ig-greview{color:#fde68a}
+.ig-footer{color:#475569;font-size:10px;margin-top:10px;text-align:center}
 `;
 
-function liteEsc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function liteEsc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+function liteDownload(filename, text, mime) {
+  try {
+    const blob = new Blob([text], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename; a.style.display = 'none';
+    (document.body || document.documentElement).appendChild(a);
+    a.click();
+    setTimeout(() => { try { a.remove(); URL.revokeObjectURL(url); } catch (e) {} }, 800);
+  } catch (e) {}
+}
+
+function liteBuildHtmlReport(r, state) {
+  const rows = r.issues.map((i) => {
+    const ev = i.evidence || { metrics: [], thresholds: [], fix: [] };
+    const metrics = ev.metrics.length ? `<table class="t"><tr><th>字段</th><th>实测值</th></tr>${ev.metrics.map((m) => `<tr><td>${liteEsc(liteFieldLabel(m.path))}<br><code>${liteEsc(m.path)}</code></td><td>${liteEsc(liteFmt(m.value))}</td></tr>`).join('')}</table>` : '<p class="muted">按判定表达式直接评估</p>';
+    const ths = ev.thresholds.length ? `<table class="t"><tr><th>阈值项</th><th>当前值</th><th>默认值</th></tr>${ev.thresholds.map((t) => `<tr><td>${liteEsc(t.label)}<br><code>${liteEsc(t.key)}</code></td><td>${liteEsc(liteFmt(t.used))} ${liteEsc(t.unit)}</td><td>${liteEsc(liteFmt(t.def))} ${liteEsc(t.unit)}</td></tr>`).join('')}</table>` : '';
+    const fix = ev.fix && ev.fix.length ? `<ol>${ev.fix.map((x) => `<li>${liteEsc(x)}</li>`).join('')}</ol>` : '<p class="muted">请按判定条件修复对应页面字段。</p>';
+    return `<section class="issue"><h3><span class="sev ${liteEsc(i.severity)}">${liteEsc(i.severity)}</span> ${liteEsc(i.name)} <small>${liteEsc(i.ruleId)} · ${liteEsc(i.layer)}</small></h3>
+      <h4>实测值</h4>${metrics}
+      <h4>判定条件</h4><pre>${liteEsc(i.when)}</pre>${ths}
+      <h4>修复建议</h4>${fix}
+      <h4>复测方法</h4><p>${liteEsc(i.verify || '修复后重新扫描，确认该规则通过。')}</p></section>`;
+  }).join('');
+  const passed = (r.passed || []).map((p) => `<li><code>${liteEsc(p.ruleId)}</code> ${liteEsc(p.name)}</li>`).join('');
+  const unmeasured = r.notMeasured.map((u) => `<li><code>${liteEsc(u.ruleId)}</code> ${liteEsc(u.name || '')} <span class="muted">${liteEsc(liteNotMeasuredReason(u))}</span></li>`).join('');
+  const diff = r.thresholdDiff && r.thresholdDiff.length ? `<h2>阈值调整记录</h2><table class="t"><tr><th>阈值项</th><th>默认值</th><th>本次使用值</th></tr>${r.thresholdDiff.map((d) => `<tr><td>${liteEsc(d.label || d.key)}</td><td>${liteEsc(liteFmt(d.def))}</td><td>${liteEsc(liteFmt(d.used))}</td></tr>`).join('')}</table>` : '<p class="muted">本次使用默认阈值。</p>';
+  const gdir = r.admission && r.admission.checks ? `<table class="t"><tr><th>检查项</th><th>结果</th><th>说明</th></tr>${r.admission.checks.map((c) => `<tr><td>${liteEsc(c.id)} ${liteEsc(c.name)}</td><td>${liteEsc(gdirLabel(c.status))}</td><td>${liteEsc(c.note || '')}</td></tr>`).join('')}</table>` : '';
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IndexGuard Lite 报告 - ${liteEsc(r.meta.url)}</title>
+<style>body{font-family:system-ui,-apple-system,"PingFang SC",sans-serif;max-width:920px;margin:32px auto;padding:0 20px;line-height:1.65;color:#111}h1{font-size:24px;margin:0 0 4px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid #ddd;padding-bottom:5px}h3{font-size:15px;margin:0 0 8px}h4{font-size:12.5px;margin:12px 0 4px;color:#334155}.muted{color:#64748b;font-size:12px}.meta{color:#475569;font-size:12px;margin-bottom:16px}.score{font-size:34px;font-weight:800}.badge{display:inline-block;border-radius:6px;padding:1px 8px;font-weight:700}.sev{display:inline-block;border-radius:5px;padding:1px 6px;font-size:11px;background:#fee2e2;color:#991b1b}.issue{border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;margin:12px 0}pre{background:#f8fafc;border:1px solid #e2e8f0;border-radius:5px;padding:7px;overflow:auto;font-size:12px;white-space:pre-wrap;word-break:break-all}code{background:#f1f5f9;padding:1px 4px;border-radius:3px;font-size:12px}table.t{border-collapse:collapse;width:100%;font-size:12px;margin:6px 0}table.t th,table.t td{border-bottom:1px solid #e2e8f0;text-align:left;padding:5px 6px;vertical-align:top}table.t th{color:#475569;font-weight:500}.k{display:flex;gap:18px;flex-wrap:wrap;margin:8px 0}.k div{background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:6px 10px;font-size:12px}ol{padding-left:20px;margin:4px 0}</style></head><body>
+<h1>IndexGuard Lite 页面索引体检报告</h1><div class="meta">URL: ${liteEsc(r.meta.url)}<br>扫描时间: ${liteEsc(r.meta.scannedAt)} · 页面类型: ${liteEsc(r.meta.pageType)} · 规则版本: ${liteEsc(r.rulesVersion)} · 阈值指纹: ${liteEsc(r.thresholdsHash)}</div>
+<div class="k"><div>评分：<span class="score">${liteEsc(r.score)}</span> / 100（${liteEsc(r.grade)} 级）</div><div>G-DIR 准入：${liteEsc(r.admission ? r.admission.verdict : '')}</div><div>已评估：${r.counts.evaluated}/${r.counts.totalRules}（${r.coveragePct}%）</div><div>问题：${r.issues.length} · 通过：${r.counts.passed} · 未测：${r.counts.notMeasured}</div></div>
+${r.thresholdDiff && r.thresholdDiff.length ? `<p class="muted">已调整 ${r.thresholdDiff.length} 项阈值；默认口径评分 ${liteEsc(r.scoreDefault)}（${liteEsc(r.gradeDefault)} 级）。</p>` : ''}
+<h2>G-DIR 门户准入逐项</h2>${gdir}
+<h2>问题清单（${r.issues.length}）</h2>${rows || '<p class="muted">没有发现问题项。</p>'}
+<h2>通过项（${r.counts.passed}）</h2><ul>${passed || '<li class="muted">无</li>'}</ul>
+<h2>未测项（${r.notMeasured.length}）</h2><p class="muted">未测项不计入分数和失败。</p><ul>${unmeasured || '<li class="muted">无</li>'}</ul>
+<h2>阈值与口径</h2>${diff}
+<p class="muted">由 IndexGuard Lite v1.3.0 在浏览器本地生成，无账号、无上传、无埋点。</p></body></html>`;
+}
+
+function liteBuildMarkdown(r) {
+  const lines = [];
+  lines.push('# IndexGuard Lite 页面索引体检报告', '');
+  lines.push(`- URL: ${r.meta.url}`);
+  lines.push(`- 扫描时间: ${r.meta.scannedAt}`);
+  lines.push(`- 页面类型: ${r.meta.pageType}`);
+  lines.push(`- 规则版本: ${r.rulesVersion}`);
+  lines.push(`- 评分: **${r.score} / 100（${r.grade} 级）**`);
+  lines.push(`- G-DIR 准入: **${r.admission ? r.admission.verdict : ''}**`);
+  lines.push(`- 已评估: ${r.counts.evaluated}/${r.counts.totalRules}（${r.coveragePct}%）`);
+  lines.push(`- 问题: ${r.issues.length} · 通过: ${r.counts.passed} · 未测: ${r.counts.notMeasured}`, '');
+  if (r.thresholdDiff && r.thresholdDiff.length) lines.push(`> 已调整 ${r.thresholdDiff.length} 项阈值；默认口径评分 ${r.scoreDefault}（${r.gradeDefault} 级）`, '');
+  lines.push('## G-DIR 门户准入逐项', '');
+  if (r.admission && r.admission.checks) {
+    lines.push('| 检查项 | 结果 | 说明 |', '|---|---|---|');
+    for (const c of r.admission.checks) lines.push(`| ${c.id} ${c.name} | ${gdirLabel(c.status)} | ${(c.note || '').replace(/\|/g, '/')} |`);
+    lines.push('');
+  }
+  lines.push('## 问题清单', '');
+  if (!r.issues.length) lines.push('没有发现问题项。', '');
+  for (const i of r.issues) {
+    const ev = i.evidence || { metrics: [], thresholds: [], fix: [] };
+    lines.push(`### [${i.severity}] ${i.ruleId} ${i.name}`, '');
+    if (ev.metrics.length) {
+      lines.push('**实测值**', '');
+      for (const m of ev.metrics) lines.push(`- ${liteFieldLabel(m.path)} (\`${m.path}\`): \`${liteFmt(m.value)}\``);
+      lines.push('');
+    }
+    if (ev.thresholds.length) {
+      lines.push('**阈值**', '');
+      for (const t of ev.thresholds) lines.push(`- ${t.label} (\`${t.key}\`): 当前 \`${liteFmt(t.used)} ${t.unit}\`，默认 \`${liteFmt(t.def)} ${t.unit}\``);
+      lines.push('');
+    }
+    lines.push(`**判定条件**: \`${i.when}\``, '');
+    if (ev.fix && ev.fix.length) { lines.push('**修复建议**:'); ev.fix.forEach((x, n) => lines.push(`${n + 1}. ${x}`)); lines.push(''); }
+    if (i.verify) lines.push(`**复测方法**: ${i.verify}`, '');
+  }
+  lines.push('## 通过项', '');
+  for (const p of (r.passed || [])) lines.push(`- ${p.ruleId} ${p.name}`);
+  lines.push('', '## 未测项', '');
+  for (const u of r.notMeasured) lines.push(`- ${u.ruleId} ${u.name || ''}（${liteNotMeasuredReason(u)}）`);
+  lines.push('', '## 阈值调整记录', '');
+  if (r.thresholdDiff && r.thresholdDiff.length) {
+    for (const d of r.thresholdDiff) lines.push(`- ${d.label || d.key}: 默认 ${liteFmt(d.def)} → 本次 ${liteFmt(d.used)}`);
+  } else lines.push('本次使用默认阈值。');
+  lines.push('', '---', '由 IndexGuard Lite v1.3.0 在浏览器本地生成，无账号、无上传、无埋点。', '');
+  return lines.join('\n');
+}
+
+function gdirLabel(status) {
+  return ({ pass: '通过', reject: '拒绝', review: '转人工复核', manual: '人工项', unmeasured: '未测', needs_tier: '需更高设备档' }[status]) || String(status || '');
+}
+
+function liteNotMeasuredReason(u) {
+  if (!u) return '';
+  if (u.why === 'scope') return '站点级批量项，Lite 单页不包含';
+  if (u.why && String(u.why).startsWith('needs ')) return '需要 ' + String(u.why).slice(6) + ' 档设备';
+  const miss = (u.missing || []).map((x) => liteFieldLabel(x));
+  if (miss.length) return '缺少指标：' + miss.join('、');
+  return u.why === 'scope' ? '站点级批量项，Lite 单页不包含' : '当前页面缺少可测指标';
+}
 
 function liteBoot() {
   if (window.top !== window) return;
@@ -1062,74 +1451,362 @@ function liteBoot() {
   (document.body || document.documentElement).appendChild(host);
   const sr = host.attachShadow({ mode: 'open' });
   sr.innerHTML = `<style>${LITE_CSS}</style><button class="ig-bubble" title="IndexGuard Lite · 页面索引体检">IG</button>`;
-  let panel = null; let lastReport = null; let busy = false;
 
+  const state = {
+    panel: null,
+    tab: 'issues',
+    report: null,
+    metrics: null,
+    pageType: 'website',
+    overrides: liteLoadOverrides(),
+    severityFilter: 'all',
+    thresholdSearch: '',
+    thresholdError: '',
+    busy: false,
+    prevSnapshot: null,
+  };
   const bubble = sr.querySelector('.ig-bubble');
-  bubble.addEventListener('click', () => { if (panel) { panel.remove(); panel = null; return; } openPanel(); });
+  bubble.addEventListener('click', () => { if (state.panel) closePanel(); else openPanel(); });
+
+  function closePanel() { if (state.panel) { state.panel.remove(); state.panel = null; } }
 
   function openPanel() {
-    panel = document.createElement('div');
-    panel.className = 'ig-panel';
-    panel.innerHTML = `<h3>IndexGuard Lite<button class="ig-close" title="关闭">×</button></h3>
-      <div class="ig-sub">单页快检 · 规则库 ${(__RULES__.rulesVersion || 'v2.4')} · 阈值默认口径</div>
-      <div class="ig-body"><div class="ig-muted">点击「开始扫描」检查当前页面。</div></div>`;
-    sr.appendChild(panel);
-    panel.querySelector('.ig-close').addEventListener('click', () => { panel.remove(); panel = null; });
-    const body = panel.querySelector('.ig-body');
-    body.innerHTML = `<div class="ig-row"><label>页面类型</label><select class="ig-pageType">
-        <option value="website">website 通用站点</option>
-        <option value="landing">landing 落地页</option>
-        <option value="tool">tool 在线工具</option>
-        <option value="game">game 游戏</option></select>
-      </div><div class="ig-actions"><button class="ig-btn ig-run">开始扫描</button></div>`;
-    body.querySelector('.ig-run').addEventListener('click', () => runScan(panel));
+    state.panel = document.createElement('section');
+    state.panel.className = 'ig-panel';
+    state.panel.setAttribute('role', 'dialog');
+    state.panel.setAttribute('aria-label', 'IndexGuard Lite');
+    sr.appendChild(state.panel);
+    state.panel.addEventListener('click', onPanelClick);
+    state.panel.addEventListener('change', onPanelChange);
+    state.panel.addEventListener('input', onPanelInput);
+    render();
   }
 
-  async function runScan(panelEl) {
-    if (busy) return;
-    busy = true;
-    const body = panelEl.querySelector('.ig-body');
-    const pageType = panelEl.querySelector('.ig-pageType') ? panelEl.querySelector('.ig-pageType').value : 'website';
-    body.innerHTML = `<div class="ig-muted">扫描中：页面探针 → 文档头 → robots/sitemap …</div>`;
-    let report = null; let err = null;
+  function onPanelClick(e) {
+    const el = e.target.closest('[data-act]');
+    if (!el) return;
+    const act = el.getAttribute('data-act');
+    if (act === 'close') { closePanel(); return; }
+    if (act === 'run-scan') { runScan(); return; }
+    if (act === 'set-tab') { state.tab = el.getAttribute('data-tab') || 'issues'; render(); return; }
+    if (act === 'filter-sev') { state.severityFilter = el.getAttribute('data-sev') || 'all'; render(); return; }
+    if (act === 'reset-threshold') { resetThreshold(el.getAttribute('data-key')); return; }
+    if (act === 'reset-all-thresholds') { state.overrides = {}; liteSaveOverrides({}); state.thresholdError = ''; recomputeFromMetrics(); render(); return; }
+    if (act === 'export-thresholds') { liteDownload('indexguard-thresholds.json', JSON.stringify({ schema: 'indexguard.thresholds.overrides/v1', exportedAt: new Date().toISOString(), overrides: state.overrides }, null, 2), 'application/json'); return; }
+    if (act === 'import-thresholds') { const inp = state.panel && state.panel.querySelector('[data-th-import]'); if (inp) inp.click(); return; }
+    if (act === 'export-report') { exportReport(el.getAttribute('data-format')); return; }
+  }
+
+  function onPanelInput(e) {
+    if (e.target.matches('[data-search-thresholds]')) {
+      const q = String(e.target.value || '').trim().toLowerCase();
+      state.thresholdSearch = q;
+      for (const row of state.panel.querySelectorAll('.ig-th-item')) {
+        const hay = (row.getAttribute('data-search') || '').toLowerCase();
+        row.classList.toggle('hidden', q && !hay.includes(q));
+      }
+    }
+  }
+
+  function onPanelChange(e) {
+    const el = e.target;
+    if (el.matches('[data-page-type]')) {
+      state.pageType = el.value || 'website';
+      if (state.metrics) {
+        state.metrics.meta.pageType = state.pageType;
+        recomputeFromMetrics();
+        render();
+      }
+      return;
+    }
+    if (el.matches('[data-th-key]')) {
+      applyThresholdInput(el.getAttribute('data-th-key'), el.value, el.getAttribute('data-th-type'));
+      return;
+    }
+    if (el.matches('[data-th-import]')) {
+      const file = el.files && el.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const data = JSON.parse(String(reader.result || '{}'));
+          const raw = data && data.overrides ? data.overrides : data;
+          const bt = buildThresholds(__THRESHOLDS__, raw && typeof raw === 'object' ? raw : {});
+          if (bt.errors && bt.errors.length) throw new Error(bt.errors.map((x) => x.key + ': ' + x.msg).join('；'));
+          state.overrides = bt.overrides || {};
+          liteSaveOverrides(state.overrides);
+          state.thresholdError = '';
+          recomputeFromMetrics();
+          state.tab = 'thresholds';
+          render();
+        } catch (err) {
+          state.thresholdError = '导入失败：' + (err && err.message ? err.message : String(err));
+          render();
+        }
+      };
+      reader.readAsText(file);
+      el.value = '';
+    }
+  }
+
+  function applyThresholdInput(key, raw, type) {
+    const item = __THRESHOLDS__.items[key];
+    if (!item) return;
+    let v = raw;
+    if (type === 'boolean') v = raw === 'true';
+    else if (type === 'number') v = raw === '' ? NaN : Number(raw);
+    const next = Object.assign({}, state.overrides);
+    if (v === item.default) delete next[key]; else next[key] = v;
+    const bt = buildThresholds(__THRESHOLDS__, next);
+    if (bt.errors && bt.errors.length) {
+      state.thresholdError = bt.errors.map((x) => x.key + '：' + x.msg).join('；');
+      render();
+      return;
+    }
+    state.overrides = bt.overrides || {};
+    liteSaveOverrides(state.overrides);
+    state.thresholdError = '';
+    recomputeFromMetrics();
+    render();
+  }
+
+  function resetThreshold(key) {
+    const next = Object.assign({}, state.overrides);
+    delete next[key];
+    state.overrides = next;
+    liteSaveOverrides(state.overrides);
+    state.thresholdError = '';
+    recomputeFromMetrics();
+    render();
+  }
+
+  function recomputeFromMetrics() {
+    if (!state.metrics) return;
     try {
-      const metrics = await liteScan(pageType);
-      report = evaluate(metrics, __RULES__, __THRESHOLDS__, { mode: 'single', deviceTier: 'T2' });
-    } catch (e) { err = e && e.message ? e.message : String(e); }
-    busy = false;
-    if (!panelEl.isConnected) return;
-    if (err) { body.innerHTML = `<div class="ig-ok" style="color:#fecaca">扫描失败：${liteEsc(err)}</div>`; return; }
-    lastReport = report;
-    render(panelEl, report);
+      state.report = evaluate(state.metrics, __RULES__, __THRESHOLDS__, { mode: 'single', deviceTier: 'T2', overrides: state.overrides });
+    } catch (e) {
+      state.thresholdError = '重算失败：' + (e && e.message ? e.message : String(e));
+    }
   }
 
-  function render(panelEl, r) {
-    const body = panelEl.querySelector('.ig-body');
-    const gc = `ig-g-${r.grade}`;
-    const issuesHtml = r.issues.length
-      ? `<ul class="ig-issues">${r.issues.map((i) => `<li><span class="ig-sev ig-sev-${liteEsc(i.severity)}">${liteEsc(i.severity)}</span><div><span class="ig-id">${liteEsc(i.ruleId)}</span> ${liteEsc(i.name)}${i.pilot ? '<span class="ig-pilot">试点·只警告</span>' : ''}</div></li>`).join('')}</ul>`
-      : `<div class="ig-ok">✓ 已评估规则全部通过，无问题项</div>`;
-    const nm = r.notMeasured || [];
-    const nmHtml = nm.length
-      ? `<details class="ig-details"><summary>未测 ${nm.length} 条（Lite 口径不含：低配矩阵 / 首帧真测 / 站点级批量等）</summary><div class="ig-muted" style="margin-top:4px">${nm.map((x) => `${liteEsc(x.ruleId)}${x.why ? '（' + liteEsc(x.why) + '）' : ''}`).join('、')}</div></details>`
-      : '';
-    const byDim = r.byDimension ? Object.entries(r.byDimension).filter(([, v]) => v != null).map(([k, v]) => `${k} ${v}`).join(' · ') : '';
-    body.innerHTML = `
-      <div class="ig-banner">Lite 口径：单页基础探针 ${r.counts.evaluated}/${r.counts.totalRules} 条已评估（覆盖 ${r.coveragePct}%）；低配矩阵/首帧真测/批量站点级需桌面版</div>
-      <div class="ig-head"><div class="ig-score">${r.score}</div><div>
-        <span class="ig-grade ${gc}">${r.grade} 级</span>
-        <div class="ig-verdict">门户准入 G-DIR：${liteEsc(r.admission.verdict)}${r.vetoed ? ' · P0 一票否决' : ''}</div>
-        <div class="ig-muted" style="margin-top:4px">${byDim}</div></div></div>
-      <div class="ig-muted">问题 ${r.issues.length} 条 · 通过 ${r.counts.passed} 条 · 未测 ${r.counts.notMeasured} 条</div>
-      ${issuesHtml}${nmHtml}
-      <div class="ig-actions"><button class="ig-btn ig-rescan">重新扫描</button><button class="ig-btn ig-copy">复制 JSON</button></div>
-      <div class="ig-muted" style="margin-top:8px;font-size:11px">要测首帧/低配掉帧/批量站点审计？用 Chrome 扩展完整版或桌面版。</div>`;
-    body.querySelector('.ig-rescan').addEventListener('click', () => runScan(panelEl));
-    body.querySelector('.ig-copy').addEventListener('click', async () => {
-      const txt = JSON.stringify(lastReport, null, 2);
-      try { await navigator.clipboard.writeText(txt); body.querySelector('.ig-copy').textContent = '已复制'; }
-      catch (e) { body.querySelector('.ig-copy').textContent = '复制失败'; }
-    });
+  async function runScan() {
+    if (state.busy) return;
+    state.busy = true;
+    state.tab = 'issues';
+    state.severityFilter = 'all';
+    state.thresholdError = '';
+    render();
+    let report = null; let metrics = null; let err = null;
+    try {
+      metrics = await liteScan(state.pageType || 'website');
+      report = evaluate(metrics, __RULES__, __THRESHOLDS__, { mode: 'single', deviceTier: 'T2', overrides: state.overrides });
+    } catch (e) { err = e && e.message ? e.message : String(e); }
+    state.busy = false;
+    if (err) { state.report = null; state.metrics = null; state.error = err; render(); return; }
+    state.error = '';
+    state.metrics = metrics;
+    state.report = report;
+    const url = report.meta.url;
+    const hist = liteStoreGet(LITE_STORE_KEYS.history, {}) || {};
+    state.prevSnapshot = hist[url] || null;
+    liteSaveHistory(url, report);
+    render();
+  }
+
+  function currentDelta() {
+    if (!state.report || !state.prevSnapshot) return null;
+    const prev = state.prevSnapshot;
+    const nowIds = state.report.issues.map((i) => i.ruleId);
+    const prevIds = prev.issueIds || [];
+    return {
+      prev,
+      scoreDelta: Math.round((state.report.score - prev.score) * 10) / 10,
+      fixed: prevIds.filter((id) => !nowIds.includes(id)),
+      added: nowIds.filter((id) => !prevIds.includes(id)),
+    };
+  }
+
+  function render() {
+    if (!state.panel) return;
+    const p = state.panel;
+    const rulesVer = (__RULES__ && __RULES__.rulesVersion) || '';
+    const header = `<div class="ig-top"><div><h3>IndexGuard Lite <span class="ig-ver">v1.3.0</span></h3><div class="ig-sub">单页索引体检 · 规则库 ${liteEsc(rulesVer)} · 本地运行</div></div><button class="ig-close" data-act="close" title="关闭">×</button></div>`;
+    if (state.busy) {
+      p.innerHTML = `${header}<div class="ig-scroll"><div class="ig-start"><div class="ig-lead">正在扫描：页面探针 → 文档头 → robots / sitemap → 规则计算…</div><div class="ig-muted">扫描过程全部在当前浏览器本地完成，不上传任何数据。</div></div></div>`;
+      return;
+    }
+    if (state.error) {
+      p.innerHTML = `${header}<div class="ig-scroll"><div class="ig-error">扫描失败：${liteEsc(state.error)}</div><button class="ig-primary" data-act="run-scan">重试扫描</button></div>`;
+      return;
+    }
+    if (!state.report) {
+      p.innerHTML = `${header}<div class="ig-scroll"><div class="ig-start">
+        <p class="ig-lead">对当前页面做一次可核验的单页索引体检。每条问题都给出实测值、判定条件、修复建议和复测方法；阈值可自行调整。</p>
+        <div class="ig-formrow"><label>页面类型</label><select class="ig-input" data-page-type>
+          <option value="website"${state.pageType === 'website' ? ' selected' : ''}>website 通用站点</option>
+          <option value="landing"${state.pageType === 'landing' ? ' selected' : ''}>landing 落地页</option>
+          <option value="tool"${state.pageType === 'tool' ? ' selected' : ''}>tool 在线工具</option>
+          <option value="game"${state.pageType === 'game' ? ' selected' : ''}>game 游戏</option>
+        </select></div>
+        <button class="ig-primary" data-act="run-scan">开始扫描</button>
+        <p class="ig-hint">规则版本 ${liteEsc(rulesVer)} · ${Object.keys(__THRESHOLDS__.items).length} 项阈值 · 无账号 / 无上传 / 无埋点</p>
+      </div></div>`;
+      return;
+    }
+    p.innerHTML = `${header}<div class="ig-scroll">${renderSummary()}<div class="ig-tabs">${renderTabs()}</div>${renderTabContent()}<input type="file" data-th-import accept="application/json,.json" style="display:none"><div class="ig-footer">IndexGuard Lite v1.3.0 · 全部在本地运行 · 无账号 / 无上传 / 无埋点</div></div>`;
+  }
+
+  function renderSummary() {
+    const r = state.report;
+    const dimNames = { runtime: '运行时', perfNet: '性能网络', indexable: '索引', stability: '稳定性' };
+    const dims = r.byDimension ? Object.entries(r.byDimension).filter(([, v]) => v != null).map(([k, v]) => `<span class="ig-dim">${liteEsc(dimNames[k] || k)} ${liteEsc(v)}</span>`).join('') : '';
+    const diff = r.thresholdDiff || [];
+    const mod = diff.length ? `<button class="ig-btn" data-act="set-tab" data-tab="thresholds" style="padding:1px 6px;font-size:10.5px">已调整 ${diff.length} 项阈值</button> <span class="ig-muted">默认口径 ${liteEsc(r.scoreDefault)} 分（${liteEsc(r.gradeDefault)} 级）</span>` : '<span class="ig-muted">使用默认阈值 · 可到「阈值」页调整</span>';
+    const delta = currentDelta();
+    let deltaHtml = '';
+    if (delta) {
+      const sign = delta.scoreDelta > 0 ? '+' : '';
+      deltaHtml = `<div class="ig-notice" style="margin:8px 0 0;background:#0f2a24;border-color:#047857;color:#a7f3d0">同一 URL 上次扫描：${liteEsc(delta.prev.score)} 分 → ${liteEsc(r.score)} 分（${sign}${delta.scoreDelta}） · 已修复 ${delta.fixed.length} 项 · 新增 ${delta.added.length} 项</div>`;
+    }
+    const gdirChecks = r.admission && r.admission.checks ? r.admission.checks : [];
+    const gdirHtml = gdirChecks.length ? `<details class="ig-details" style="margin-top:6px"><summary class="ig-muted" style="cursor:pointer">查看 G-DIR 逐项（${gdirChecks.length} 项）▾</summary><table class="ig-gdir-table"><tr><th>检查项</th><th>结果</th><th>说明</th></tr>${gdirChecks.map((c) => `<tr><td>${liteEsc(c.id)} ${liteEsc(c.name)}</td><td>${gitGdirClass(c.status)}${liteEsc(gdirLabel(c.status))}</span></td><td>${liteEsc(c.note || '')}</td></tr>`).join('')}</table></details>` : '';
+    return `<div class="ig-summary">
+      <div class="ig-scorebox"><div class="ig-score">${liteEsc(r.score)}</div><span class="ig-grade ig-g-${liteEsc(r.grade)}">${liteEsc(r.grade)} 级</span></div>
+      <div>
+        <div class="ig-sline"><span class="ig-verdict ig-v-${liteEsc(r.admission ? r.admission.verdict : '')}">G-DIR：${liteEsc(r.admission ? r.admission.verdict : '')}${r.vetoed ? ' · P0 一票否决' : ''}</span><span class="ig-muted">已评估 ${r.counts.evaluated}/${r.counts.totalRules}（${r.coveragePct}%）</span></div>
+        <div class="ig-dims">${dims}</div>
+        <div class="ig-muted">问题 ${r.issues.length} · 通过 ${r.counts.passed} · 未测 ${r.counts.notMeasured}</div>
+        <div class="ig-muted" style="margin-top:4px">${mod}</div>
+      </div>
+      ${gdirHtml ? `<div style="grid-column:1 / -1">${gdirHtml}</div>` : ''}
+      ${deltaHtml ? `<div style="grid-column:1 / -1">${deltaHtml}</div>` : ''}
+    </div>`;
+  }
+
+  function gitGdirClass(status) {
+    if (status === 'pass') return '<span class="ig-gpass">';
+    if (status === 'reject') return '<span class="ig-greject">';
+    if (status === 'review' || status === 'unmeasured') return '<span class="ig-greview">';
+    return '<span class="ig-muted">';
+  }
+
+  function renderTabs() {
+    const r = state.report;
+    const tabs = [
+      ['issues', `问题 ${r.issues.length}`],
+      ['passed', `通过 ${r.passed ? r.passed.length : r.counts.passed}`],
+      ['unmeasured', `未测 ${r.notMeasured.length}`],
+      ['thresholds', `阈值 ${Object.keys(__THRESHOLDS__.items).length}`],
+      ['report', '报告'],
+    ];
+    return tabs.map(([id, label]) => `<button class="ig-tab${state.tab === id ? ' active' : ''}" data-act="set-tab" data-tab="${id}">${liteEsc(label)}</button>`).join('');
+  }
+
+  function renderTabContent() {
+    if (state.tab === 'passed') return renderPassed();
+    if (state.tab === 'unmeasured') return renderUnmeasured();
+    if (state.tab === 'thresholds') return renderThresholds();
+    if (state.tab === 'report') return renderReportTab();
+    return renderIssues();
+  }
+
+  function renderIssues() {
+    const r = state.report;
+    if (!r.issues.length) return '<div class="ig-notice" style="background:#0f2a24;border-color:#047857;color:#a7f3d0">没有发现问题项。可以查看「通过」了解已检查的规则。</div>';
+    const counts = { all: r.issues.length, P0: 0, P1: 0, P2: 0, P3: 0 };
+    for (const i of r.issues) if (counts[i.severity] != null) counts[i.severity] += 1;
+    const filters = '<div class="ig-filters">' + ['all', 'P0', 'P1', 'P2', 'P3'].map((s) => `<button class="ig-chip${state.severityFilter === s ? ' active' : ''}" data-act="filter-sev" data-sev="${s}">${s === 'all' ? '全部' : s} ${counts[s] || 0}</button>`).join('') + '</div>';
+    const list = r.issues.filter((i) => state.severityFilter === 'all' || i.severity === state.severityFilter);
+    if (!list.length) return filters + '<div class="ig-muted">该严重级别下没有问题项。</div>';
+    return filters + list.map((i) => renderIssue(i)).join('');
+  }
+
+  function renderIssue(i) {
+    const ev = i.evidence || { metrics: [], thresholds: [], fix: [] };
+    const metrics = ev.metrics && ev.metrics.length ? `<ul class="ig-kv">${ev.metrics.map((m) => `<li>${liteEsc(liteFieldLabel(m.path))}：<strong>${liteEsc(liteFmt(m.value))}</strong> <code>${liteEsc(m.path)}</code></li>`).join('')}</ul>` : '<div class="ig-muted">按判定表达式直接评估，无额外指标。</div>';
+    const ths = ev.thresholds && ev.thresholds.length ? `<table class="ig-ev-table"><tr><th>阈值项</th><th>当前值</th><th>默认值</th></tr>${ev.thresholds.map((t) => `<tr><td>${liteEsc(t.label)}<br><code>${liteEsc(t.key)}</code></td><td>${liteEsc(liteFmt(t.used))} ${liteEsc(t.unit)}${t.def !== t.used ? ' <span class="ig-tag ig-tag-mod">已调整</span>' : ''}</td><td>${liteEsc(liteFmt(t.def))} ${liteEsc(t.unit)}</td></tr>`).join('')}</table>` : '';
+    const fix = ev.fix && ev.fix.length ? `<ol class="ig-fix">${ev.fix.map((x) => `<li>${liteEsc(x)}</li>`).join('')}</ol>` : '<div class="ig-muted">请按判定条件修复对应页面字段。</div>';
+    return `<details class="ig-issue" open><summary><span class="ig-sev ig-sev-${liteEsc(i.severity)}">${liteEsc(i.severity)}</span><div><div class="ig-issue-title">${liteEsc(i.name)}${i.pilot ? '<span class="ig-pilot">试点·只警告</span>' : ''}</div><div><span class="ig-id">${liteEsc(i.ruleId)}</span> <span class="ig-muted">· ${liteEsc(i.layer)} · 影响 ${liteEsc(i.impact)}/10 · 修复成本 ${liteEsc(i.effort)}/3</span></div></div></summary>
+      <div class="ig-issue-body">
+        <div class="ig-sec-title">实测值</div>${metrics}
+        <div class="ig-sec-title">判定条件</div><code class="ig-code">${liteEsc(i.when)}</code>${ths}
+        <div class="ig-sec-title">修复建议</div>${fix}
+        <div class="ig-sec-title">复测方法</div><div class="ig-verify">${liteEsc(i.verify || '修复后重新扫描，确认该规则通过。')}</div>
+      </div></details>`;
+  }
+
+  function renderPassed() {
+    const r = state.report;
+    const list = r.passed || [];
+    if (!list.length) return '<div class="ig-muted">没有已通过项。</div>';
+    return `<div class="ig-notice">已评估且通过的规则 ${list.length} 条；每条都参与了评分或明确判定。</div>` + list.map((p) => `<div class="ig-rowitem"><span class="ig-id">${liteEsc(p.ruleId)}</span><span class="ig-grow">${liteEsc(p.name)} <span class="ig-muted">· ${liteEsc(p.layer)}${p.pilot ? ' · 试点' : ''}</span></span></div>`).join('');
+  }
+
+  function renderUnmeasured() {
+    const r = state.report;
+    if (!r.notMeasured.length) return '<div class="ig-notice">所有规则都已评估，没有未测项。</div>';
+    return `<div class="ig-notice">未测项不计入分数和失败；可能是 Lite 单页口径不包含，也可能当前页面缺少探测数据。</div>` + r.notMeasured.map((u) => `<div class="ig-rowitem"><span class="ig-id">${liteEsc(u.ruleId)}</span><span class="ig-grow">${liteEsc(u.name || '')} <span class="ig-muted">· ${liteEsc(liteNotMeasuredReason(u))}</span></span></div>`).join('');
+  }
+
+  function thresholdGroups() {
+    const items = __THRESHOLDS__.items;
+    const groups = [
+      ['SEO 与内容', (k) => k.startsWith('seo.')],
+      ['网络与性能', (k) => k.startsWith('net.') || k.startsWith('perf.')],
+      ['运行时', (k) => k.startsWith('run.')],
+      ['G-DIR 准入', (k) => k.startsWith('gdir.')],
+      ['扫描与批量参数', (k) => k.startsWith('scan.')],
+    ];
+    return groups.map(([title, test]) => [title, Object.keys(items).filter((k) => test(k) && items[k])]);
+  }
+
+  function renderThresholds() {
+    const bt = buildThresholds(__THRESHOLDS__, state.overrides);
+    state.overrides = bt.overrides || {};
+    const modCount = (bt.diff || []).length;
+    let html = `<div class="ig-notice">修改后立即用当前页指标重算，不会重新抓取页面；配置仅保存在本机浏览器。</div>`;
+    if (state.thresholdError) html += `<div class="ig-error">${liteEsc(state.thresholdError)}</div>`;
+    html += `<div class="ig-th-toolbar"><input class="ig-search" data-search-thresholds placeholder="搜索阈值名称 / key…" value="${liteEsc(state.thresholdSearch)}"><button class="ig-btn" data-act="reset-all-thresholds" ${modCount ? '' : 'disabled'}>全部恢复默认 (${modCount})</button><button class="ig-btn" data-act="export-thresholds">导出</button><button class="ig-btn" data-act="import-thresholds">导入</button></div>`;
+    for (const [title, keys] of thresholdGroups()) {
+      if (!keys.length) continue;
+      html += `<div class="ig-th-group">${liteEsc(title)}（${keys.length}）</div>`;
+      for (const key of keys) {
+        const item = __THRESHOLDS__.items[key];
+        const used = bt.values[key];
+        const modified = used !== item.default;
+        const search = `${key} ${item.label || ''} ${item.note || ''}`.toLowerCase();
+        let control = '';
+        if (item.type === 'boolean') {
+          control = `<select class="ig-input" data-th-key="${liteEsc(key)}" data-th-type="boolean"><option value="true"${used === true ? ' selected' : ''}>是 / true</option><option value="false"${used === false ? ' selected' : ''}>否 / false</option></select>`;
+        } else if (item.enum) {
+          control = `<select class="ig-input" data-th-key="${liteEsc(key)}" data-th-type="enum">${item.enum.map((v) => `<option value="${liteEsc(v)}"${used === v ? ' selected' : ''}>${liteEsc(v)}</option>`).join('')}</select>`;
+        } else {
+          control = `<input class="ig-input" type="number" step="any" value="${liteEsc(used)}"${item.min !== undefined ? ` min="${liteEsc(item.min)}"` : ''}${item.max !== undefined ? ` max="${liteEsc(item.max)}"` : ''} data-th-key="${liteEsc(key)}" data-th-type="number">`;
+        }
+        const grade = item.grade === 'standard' ? '<span class="ig-tag ig-tag-std">标准</span>' : '<span class="ig-tag ig-tag-emp">经验值</span>';
+        const range = item.min !== undefined || item.max !== undefined ? `范围 ${item.min !== undefined ? item.min : '—'}–${item.max !== undefined ? item.max : '—'}` : '';
+        html += `<div class="ig-th-item" data-search="${liteEsc(search)}"><div class="ig-th-head"><div class="ig-th-label">${liteEsc(item.label || key)}${grade}${modified ? '<span class="ig-tag ig-tag-mod">已修改</span>' : ''}</div></div><div class="ig-th-note">${liteEsc(key)} · 默认 ${liteEsc(liteFmt(item.default))}${item.unit ? ' ' + liteEsc(item.unit) : ''}${range ? ' · ' + liteEsc(range) : ''}${item.note ? ' · ' + liteEsc(item.note) : ''}</div><div class="ig-th-controls">${control}<button class="ig-btn" data-act="reset-threshold" data-key="${liteEsc(key)}" ${modified ? '' : 'disabled'}>恢复默认</button></div></div>`;
+      }
+    }
+    return html;
+  }
+
+  function renderReportTab() {
+    return `<div class="ig-report-actions">
+      <div class="ig-report-card"><h4>HTML 报告</h4><p>单文件、自包含样式，可直接打开打印成 PDF 或发给同事。</p><button class="ig-btn primary" data-act="export-report" data-format="html">下载 HTML 报告</button></div>
+      <div class="ig-report-card"><h4>Markdown 报告</h4><p>适合贴到 issue、文档、博客或社区回复。</p><button class="ig-btn primary" data-act="export-report" data-format="md">下载 Markdown 报告</button></div>
+      <div class="ig-report-card"><h4>JSON 数据</h4><p>完整结构化报告，包含规则、证据、阈值和 G-DIR 明细。</p><button class="ig-btn primary" data-act="export-report" data-format="json">下载 JSON 报告</button></div>
+    </div>`;
+  }
+
+  function exportReport(format) {
+    const r = state.report;
+    if (!r) return;
+    const stamp = String(r.meta.scannedAt || new Date().toISOString()).replace(/[:.]/g, '-');
+    const base = `indexguard-report-${stamp}`;
+    if (format === 'html') liteDownload(base + '.html', liteBuildHtmlReport(r, state), 'text/html;charset=utf-8');
+    else if (format === 'md') liteDownload(base + '.md', liteBuildMarkdown(r), 'text/markdown;charset=utf-8');
+    else liteDownload(base + '.json', JSON.stringify(r, null, 2), 'application/json;charset=utf-8');
   }
 }
 
