@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         IndexGuard Lite · 页面索引体检
 // @namespace    https://indexguard.app/
-// @version      1.3.0
+// @version      1.3.1
 // @description  在任意网页一键完成单页索引体检：56 条普适规则、43 项可调阈值、证据与修复建议、A–D 评分、G-DIR 准入预检，并可导出 HTML / Markdown / JSON 报告。全部本地运行，无账号、无上传。
 // @author       IndexGuard
 // @match        *://*/*
@@ -852,6 +852,13 @@ function domProbe() {
   const langEn = langAttr.startsWith('en');
   const enWords = countCjk(document.body ? document.body.innerText || '' : '') === 0;
   out.gdirEnglishCopy = langEn || (out.wordsLatin > 30 && enWords);
+  // 门户页/目录/商店特征：站内链接数量 + 导航/收录/商店等关键词（启发式，低置信度）
+  try {
+    const links = document.querySelectorAll('a[href]').length;
+    const sample = (title + ' ' + (document.querySelector('meta[name="description"]')?.getAttribute('content') || '') + ' ' + (document.body ? String(document.body.innerText || '').slice(0, 3000) : '')).toLowerCase();
+    const portalRe = /(directory|listing|submit (a )?(tool|site|product)|browse (tools|sites|apps)|marketplace|app store|store|pricing|sign in|log in|add listing|submit website|目录|导航站|收录|提交工具|提交网址|商城|商店|登录)/i;
+    out.gdirIsPortalPage = links >= 8 && portalRe.test(sample);
+  } catch (e) { out.gdirIsPortalPage = false; }
 
   return out;
 }
@@ -985,6 +992,7 @@ async function liteScan(pageType) {
     },
     http: {
       status: docStatus || undefined,
+      redirectHops: (finalUrl === url && typeof dom.navRedirectCount === 'number') ? dom.navRedirectCount : undefined,
       ttfbMs,
       singleFileMaxMB: main.singleFileMaxMB,
       externalRequests: main.externalRequests,
@@ -1004,8 +1012,10 @@ async function liteScan(pageType) {
       wordsCjk: dom.wordsCjk,
       jsonLdCount: dom.jsonLdCount,
       jsonLdParseErrors: dom.jsonLdParseErrors,
+      hydrationShell: dom.hydrationShell,
       dynamicChunk404: main.dynamicChunk404,
       mixedContent: mixed,
+      soft404: dom.soft404,
     },
     runtime: {
       canvasCount: main.canvasCount,
@@ -1014,12 +1024,14 @@ async function liteScan(pageType) {
       webgl2Available: main.webgl2Available,
       firstFrameMs: main.firstFrameMs,
       interactiveMs: main.interactiveMs,
+      loadingPreheat: dom.loadingPreheat,
     },
     perf: { fpsDesktop: main.fpsDesktop, assetSMaxAgeSec, assetsCompressed },
     seo: site,
+    stability: hostHeuristics(finalUrl || url, dom.titleText || ''),
     gdir: {
       canvasRatio: main.canvasRatio,
-      isPortalPage: undefined,
+      isPortalPage: dom.gdirIsPortalPage,
       iframeEmbeddable: docStatus ? isIframeEmbeddable(headers) : undefined,
       allHttps: isHttps ? mixed === 0 : false,
       loginGate: dom.gdirLoginGate,
@@ -1378,7 +1390,7 @@ ${r.thresholdDiff && r.thresholdDiff.length ? `<p class="muted">已调整 ${r.th
 <h2>通过项（${r.counts.passed}）</h2><ul>${passed || '<li class="muted">无</li>'}</ul>
 <h2>未测项（${r.notMeasured.length}）</h2><p class="muted">未测项不计入分数和失败。</p><ul>${unmeasured || '<li class="muted">无</li>'}</ul>
 <h2>阈值与口径</h2>${diff}
-<p class="muted">由 IndexGuard Lite v1.3.0 在浏览器本地生成，无账号、无上传、无埋点。</p></body></html>`;
+<p class="muted">由 IndexGuard Lite v1.3.1 在浏览器本地生成，无账号、无上传、无埋点。</p></body></html>`;
 }
 
 function liteBuildMarkdown(r) {
@@ -1426,7 +1438,7 @@ function liteBuildMarkdown(r) {
   if (r.thresholdDiff && r.thresholdDiff.length) {
     for (const d of r.thresholdDiff) lines.push(`- ${d.label || d.key}: 默认 ${liteFmt(d.def)} → 本次 ${liteFmt(d.used)}`);
   } else lines.push('本次使用默认阈值。');
-  lines.push('', '---', '由 IndexGuard Lite v1.3.0 在浏览器本地生成，无账号、无上传、无埋点。', '');
+  lines.push('', '---', '由 IndexGuard Lite v1.3.1 在浏览器本地生成，无账号、无上传、无埋点。', '');
   return lines.join('\n');
 }
 
@@ -1630,7 +1642,8 @@ function liteBoot() {
     if (!state.panel) return;
     const p = state.panel;
     const rulesVer = (__RULES__ && __RULES__.rulesVersion) || '';
-    const header = `<div class="ig-top"><div><h3>IndexGuard Lite <span class="ig-ver">v1.3.0</span></h3><div class="ig-sub">单页索引体检 · 规则库 ${liteEsc(rulesVer)} · 本地运行</div></div><button class="ig-close" data-act="close" title="关闭">×</button></div>`;
+    const rescan = (state.report && !state.busy) ? `<button class="ig-close" data-act="run-scan" title="重新扫描当前页面" style="width:auto;padding:0 8px;font-size:11px">重扫</button>` : '';
+    const header = `<div class="ig-top"><div><h3>IndexGuard Lite <span class="ig-ver">v1.3.1</span></h3><div class="ig-sub">单页索引体检 · 规则库 ${liteEsc(rulesVer)} · 本地运行</div></div><div style="display:flex;gap:6px;align-items:center">${rescan}<button class="ig-close" data-act="close" title="关闭">×</button></div></div>`;
     if (state.busy) {
       p.innerHTML = `${header}<div class="ig-scroll"><div class="ig-start"><div class="ig-lead">正在扫描：页面探针 → 文档头 → robots / sitemap → 规则计算…</div><div class="ig-muted">扫描过程全部在当前浏览器本地完成，不上传任何数据。</div></div></div>`;
       return;
@@ -1653,7 +1666,7 @@ function liteBoot() {
       </div></div>`;
       return;
     }
-    p.innerHTML = `${header}<div class="ig-scroll">${renderSummary()}<div class="ig-tabs">${renderTabs()}</div>${renderTabContent()}<input type="file" data-th-import accept="application/json,.json" style="display:none"><div class="ig-footer">IndexGuard Lite v1.3.0 · 全部在本地运行 · 无账号 / 无上传 / 无埋点</div></div>`;
+    p.innerHTML = `${header}<div class="ig-scroll">${renderSummary()}<div class="ig-tabs">${renderTabs()}</div>${renderTabContent()}<input type="file" data-th-import accept="application/json,.json" style="display:none"><div class="ig-footer">IndexGuard Lite v1.3.1 · 全部在本地运行 · 无账号 / 无上传 / 无埋点</div></div>`;
   }
 
   function renderSummary() {
