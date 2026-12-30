@@ -2,10 +2,11 @@
 
 > 在任意网页右下角一键体检：**56 条普适规则 · 43 项可调阈值 · A–D 评分 · 门户准入预检（G-DIR）**，全程在浏览器本地完成，不上传页面内容。
 
+[![GreasyFork](https://img.shields.io/badge/GreasyFork-IndexGuard%20Lite-ff6b35)](https://greasyfork.org/en/scripts/613776)
 [![OpenUserJS](https://img.shields.io/badge/OpenUserJS-IndexGuard%20Lite-1f6feb)](https://openuserjs.org/scripts/IndexGuard/IndexGuard_Lite_·_页面索引体检)
 [![Version](https://img.shields.io/badge/version-1.2.0-blue)](https://github.com/yysam123456-source/indexguard)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/yysam123456-source/indexguard)
-[![Userscript](https://img.shields.io/badge/userscript-Tampermonkey%20%2F%20ScriptCat-orange)](https://openuserjs.org/install/IndexGuard/IndexGuard_Lite_%C2%B7_%E9%A1%B5%E9%9D%A2%E7%B4%A2%E5%BC%95%E4%BD%93%E6%A3%80.user.js)
+[![Userscript](https://img.shields.io/badge/userscript-Tampermonkey%20%2F%20ScriptCat-orange)](https://greasyfork.org/en/scripts/613776)
 
 ## 安装
 
@@ -14,7 +15,9 @@
 
 | 通道 | 链接 |
 |---|---|
-| **OpenUserJS（推荐）** | https://openuserjs.org/install/IndexGuard/IndexGuard_Lite_%C2%B7_%E9%A1%B5%E9%9D%A2%E7%B4%A2%E5%BC%95%E4%BD%93%E6%A3%80.user.js |
+| **GreasyFork（最大脚本商店）** | https://update.greasyfork.org/scripts/613776/IndexGuard%20Lite%20%C2%B7%20%E9%A1%B5%E9%9D%A2%E7%B4%A2%E5%BC%95%E4%BD%93%E6%A3%80.user.js |
+| GreasyFork 脚本页 | https://greasyfork.org/zh-CN/scripts/613776-indexguard-lite-%E9%A1%B5%E9%9D%A2%E7%B4%A2%E5%BC%95%E4%BD%93%E6%A3%80 |
+| **OpenUserJS（备用）** | https://openuserjs.org/install/IndexGuard/IndexGuard_Lite_%C2%B7_%E9%A1%B5%E9%9D%A2%E7%B4%A2%E5%BC%95%E4%BD%93%E6%A3%80.user.js |
 | OpenUserJS 脚本页 | https://openuserjs.org/scripts/IndexGuard/IndexGuard_Lite_·_页面索引体检 |
 | jsDelivr 备用 | https://cdn.jsdelivr.net/gh/yysam123456-source/indexguard@main/indexguard-lite.user.js |
 | GitHub 源码 | https://github.com/yysam123456-source/indexguard/blob/main/indexguard-lite.user.js |
@@ -58,7 +61,10 @@ IndexGuard 是一套「网站上架前体检 / 普适性索引监控」工具：
 
 ## English
 
-**IndexGuard Lite** is a userscript that runs a 56-rule, on-page index & technical SEO check on any web page: title/meta/H1/canonical/robots, sitemap & dead-link sampling, JSON-LD, mixed content, TTFB/caching, and a directory-submission admission verdict (ADMIT / REVIEW / REJECT). 43 thresholds are configurable; everything runs locally in your browser — no data leaves the page. Install via OpenUserJS with Tampermonkey, Violentmonkey or ScriptCat.
+**IndexGuard Lite** is a userscript that runs a 56-rule, on-page index & technical SEO check on any web page: title/meta/H1/canonical/robots, sitemap & dead-link sampling, JSON-LD, mixed content, TTFB/caching, and a directory-submission admission verdict (ADMIT / REVIEW / REJECT). 43 thresholds are configurable; everything runs locally in your browser — no data leaves the page. Install via GreasyFork or OpenUserJS with Tampermonkey, Violentmonkey or ScriptCat.
+
+- GreasyFork: https://greasyfork.org/en/scripts/613776
+- OpenUserJS: https://openuserjs.org/scripts/IndexGuard/IndexGuard_Lite_·_页面索引体检
 
 ## License
 
