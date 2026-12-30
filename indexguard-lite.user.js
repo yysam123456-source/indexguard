@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         IndexGuard Lite · 页面索引体检
 // @namespace    https://indexguard.app/
-// @version      1.3.1
-// @description  在任意网页一键完成单页索引体检：56 条普适规则、43 项可调阈值、证据与修复建议、A–D 评分、G-DIR 准入预检，并可导出 HTML / Markdown / JSON 报告。全部本地运行，无账号、无上传。
+// @version      1.4.0
+// @description  在任意网页一键完成单页索引体检：56 条普适规则、43 项可调阈值、证据与修复建议、A–D 评分、G-DIR 准入预检，并可导出 HTML / Markdown / JSON 报告。全部本地运行，默认不上传任何数据；可选匿名使用统计默认关闭。
 // @author       IndexGuard
 // @match        *://*/*
 // @grant        GM_getValue
@@ -1042,9 +1042,12 @@ async function liteScan(pageType) {
 }
 
 // ---------- Lite 报告层（v1.3） ----------
+const LITE_VERSION = '1.4.0';
+const LITE_TELEMETRY_ENDPOINT = 'https://indexguard-telemetry.yysam123456.workers.dev/event';
 const LITE_STORE_KEYS = {
   overrides: 'indexguard.lite.overrides.v1',
   history: 'indexguard.lite.history.v1',
+  telemetry: 'indexguard.lite.telemetry.v1',
 };
 
 const LITE_FIELD_LABELS = {
@@ -1237,6 +1240,108 @@ function liteSaveHistory(url, r) {
   liteStoreSet(LITE_STORE_KEYS.history, next);
 }
 
+// ---------- 可选匿名使用统计（默认关闭 / opt-in only） ----------
+// 仅上报匿名汇总字段；不上报 URL、页面内容、账号、设备标识或 IP 原始值。
+function liteTelemetryEnabled() {
+  return liteStoreGet(LITE_STORE_KEYS.telemetry, false) === true;
+}
+
+function liteSetTelemetryEnabled(on) {
+  liteStoreSet(LITE_STORE_KEYS.telemetry, on === true);
+}
+
+function liteScoreBand(score) {
+  const n = Number(score);
+  if (!Number.isFinite(n)) return 'unknown';
+  if (n >= 80) return '80-100';
+  if (n >= 65) return '65-79';
+  if (n >= 50) return '50-64';
+  return '0-49';
+}
+
+function liteDurationBucket(ms) {
+  const n = Number(ms);
+  if (!Number.isFinite(n) || n < 0) return 'unknown';
+  if (n < 1000) return '<1s';
+  if (n < 3000) return '1-3s';
+  if (n < 10000) return '3-10s';
+  return '>10s';
+}
+
+function liteOverrideBucket(count) {
+  const n = Number(count) || 0;
+  if (n <= 0) return '0';
+  if (n <= 3) return '1-3';
+  if (n <= 10) return '4-10';
+  return '>10';
+}
+
+function liteSendTelemetry(payload) {
+  if (!liteTelemetryEnabled()) return false;
+  try {
+    const body = JSON.stringify(payload);
+    if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+      try {
+        const blob = new Blob([body], { type: 'text/plain' });
+        if (navigator.sendBeacon(LITE_TELEMETRY_ENDPOINT, blob)) return true;
+      } catch (e) {}
+    }
+    if (typeof fetch === 'function') {
+      try {
+        const p = fetch(LITE_TELEMETRY_ENDPOINT, {
+          method: 'POST',
+          mode: 'no-cors',
+          credentials: 'omit',
+          keepalive: true,
+          headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+          body,
+        });
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+        return true;
+      } catch (e) {}
+    }
+  } catch (e) {}
+  return false;
+}
+
+function liteTelemetryRulesVersion() {
+  return (__RULES__ && __RULES__.rulesVersion) || 'unknown';
+}
+
+function liteTrackOptIn() {
+  return liteSendTelemetry({ v: 1, event: 'opt_in', scriptVersion: LITE_VERSION, rulesVersion: liteTelemetryRulesVersion() });
+}
+
+function liteTrackExport(format) {
+  return liteSendTelemetry({ v: 1, event: 'export', scriptVersion: LITE_VERSION, rulesVersion: liteTelemetryRulesVersion(), format: format || 'unknown' });
+}
+
+function liteTrackScan(report, durationMs, ok) {
+  const r = ok ? report : null;
+  const ruleIds = r && r.issues ? r.issues.map((i) => i.ruleId).filter(Boolean) : [];
+  const severeCount = r && r.issues ? r.issues.filter((i) => i.severity === 'P0' || i.severity === 'P1').length : 0;
+  const diffCount = r && r.thresholdDiff ? r.thresholdDiff.length : 0;
+  return liteSendTelemetry({
+    v: 1,
+    event: 'scan',
+    scriptVersion: LITE_VERSION,
+    rulesVersion: liteTelemetryRulesVersion(),
+    ok: !!ok,
+    pageType: r && r.meta ? (r.meta.pageType || 'website') : 'unknown',
+    grade: r ? (r.grade || '') : '',
+    verdict: r && r.admission ? (r.admission.verdict || '') : '',
+    scoreBand: r ? liteScoreBand(r.score) : 'unknown',
+    durationBucket: liteDurationBucket(durationMs),
+    issueCount: r && r.issues ? r.issues.length : 0,
+    severeCount,
+    passedCount: r && r.counts ? (r.counts.passed || 0) : 0,
+    unmeasuredCount: r && r.counts ? (r.counts.notMeasured || 0) : 0,
+    thresholdOverrides: liteOverrideBucket(diffCount),
+    hasCustomThresholds: diffCount > 0,
+    ruleIds: [...new Set(ruleIds)].slice(0, 80),
+  });
+}
+
 function liteFmt(v) {
   if (v === undefined || v === null) return '未读取';
   if (v === true) return '是';
@@ -1390,7 +1495,7 @@ ${r.thresholdDiff && r.thresholdDiff.length ? `<p class="muted">已调整 ${r.th
 <h2>通过项（${r.counts.passed}）</h2><ul>${passed || '<li class="muted">无</li>'}</ul>
 <h2>未测项（${r.notMeasured.length}）</h2><p class="muted">未测项不计入分数和失败。</p><ul>${unmeasured || '<li class="muted">无</li>'}</ul>
 <h2>阈值与口径</h2>${diff}
-<p class="muted">由 IndexGuard Lite v1.3.1 在浏览器本地生成，无账号、无上传、无埋点。</p></body></html>`;
+<p class="muted">由 IndexGuard Lite v1.4.0 在浏览器本地生成；默认不上传任何数据，可选匿名使用统计默认关闭。</p></body></html>`;
 }
 
 function liteBuildMarkdown(r) {
@@ -1438,7 +1543,7 @@ function liteBuildMarkdown(r) {
   if (r.thresholdDiff && r.thresholdDiff.length) {
     for (const d of r.thresholdDiff) lines.push(`- ${d.label || d.key}: 默认 ${liteFmt(d.def)} → 本次 ${liteFmt(d.used)}`);
   } else lines.push('本次使用默认阈值。');
-  lines.push('', '---', '由 IndexGuard Lite v1.3.1 在浏览器本地生成，无账号、无上传、无埋点。', '');
+  lines.push('', '---', '由 IndexGuard Lite v1.4.0 在浏览器本地生成；默认不上传任何数据，可选匿名使用统计默认关闭。', '');
   return lines.join('\n');
 }
 
@@ -1471,6 +1576,7 @@ function liteBoot() {
     metrics: null,
     pageType: 'website',
     overrides: liteLoadOverrides(),
+    telemetryEnabled: liteTelemetryEnabled(),
     severityFilter: 'all',
     thresholdSearch: '',
     thresholdError: '',
@@ -1522,6 +1628,14 @@ function liteBoot() {
 
   function onPanelChange(e) {
     const el = e.target;
+    if (el.matches('[data-telemetry-toggle]')) {
+      const on = el.checked === true;
+      liteSetTelemetryEnabled(on);
+      state.telemetryEnabled = on;
+      if (on) liteTrackOptIn();
+      render();
+      return;
+    }
     if (el.matches('[data-page-type]')) {
       state.pageType = el.value || 'website';
       if (state.metrics) {
@@ -1603,6 +1717,7 @@ function liteBoot() {
 
   async function runScan() {
     if (state.busy) return;
+    const startedAt = Date.now();
     state.busy = true;
     state.tab = 'issues';
     state.severityFilter = 'all';
@@ -1614,7 +1729,12 @@ function liteBoot() {
       report = evaluate(metrics, __RULES__, __THRESHOLDS__, { mode: 'single', deviceTier: 'T2', overrides: state.overrides });
     } catch (e) { err = e && e.message ? e.message : String(e); }
     state.busy = false;
-    if (err) { state.report = null; state.metrics = null; state.error = err; render(); return; }
+    if (err) {
+      state.report = null; state.metrics = null; state.error = err;
+      liteTrackScan(null, Date.now() - startedAt, false);
+      render();
+      return;
+    }
     state.error = '';
     state.metrics = metrics;
     state.report = report;
@@ -1622,6 +1742,7 @@ function liteBoot() {
     const hist = liteStoreGet(LITE_STORE_KEYS.history, {}) || {};
     state.prevSnapshot = hist[url] || null;
     liteSaveHistory(url, report);
+    liteTrackScan(report, Date.now() - startedAt, true);
     render();
   }
 
@@ -1643,9 +1764,9 @@ function liteBoot() {
     const p = state.panel;
     const rulesVer = (__RULES__ && __RULES__.rulesVersion) || '';
     const rescan = (state.report && !state.busy) ? `<button class="ig-close" data-act="run-scan" title="重新扫描当前页面" style="width:auto;padding:0 8px;font-size:11px">重扫</button>` : '';
-    const header = `<div class="ig-top"><div><h3>IndexGuard Lite <span class="ig-ver">v1.3.1</span></h3><div class="ig-sub">单页索引体检 · 规则库 ${liteEsc(rulesVer)} · 本地运行</div></div><div style="display:flex;gap:6px;align-items:center">${rescan}<button class="ig-close" data-act="close" title="关闭">×</button></div></div>`;
+    const header = `<div class="ig-top"><div><h3>IndexGuard Lite <span class="ig-ver">v1.4.0</span></h3><div class="ig-sub">单页索引体检 · 规则库 ${liteEsc(rulesVer)} · 本地运行</div></div><div style="display:flex;gap:6px;align-items:center">${rescan}<button class="ig-close" data-act="close" title="关闭">×</button></div></div>`;
     if (state.busy) {
-      p.innerHTML = `${header}<div class="ig-scroll"><div class="ig-start"><div class="ig-lead">正在扫描：页面探针 → 文档头 → robots / sitemap → 规则计算…</div><div class="ig-muted">扫描过程全部在当前浏览器本地完成，不上传任何数据。</div></div></div>`;
+      p.innerHTML = `${header}<div class="ig-scroll"><div class="ig-start"><div class="ig-lead">正在扫描：页面探针 → 文档头 → robots / sitemap → 规则计算…</div><div class="ig-muted">扫描探针在当前浏览器本地运行；仅在你主动开启匿名统计时，完成后发送匿名汇总事件。</div></div></div>`;
       return;
     }
     if (state.error) {
@@ -1662,11 +1783,11 @@ function liteBoot() {
           <option value="game"${state.pageType === 'game' ? ' selected' : ''}>game 游戏</option>
         </select></div>
         <button class="ig-primary" data-act="run-scan">开始扫描</button>
-        <p class="ig-hint">规则版本 ${liteEsc(rulesVer)} · ${Object.keys(__THRESHOLDS__.items).length} 项阈值 · 无账号 / 无上传 / 无埋点</p>
+        <p class="ig-hint">规则版本 ${liteEsc(rulesVer)} · ${Object.keys(__THRESHOLDS__.items).length} 项阈值 · 无账号 / 页面内容不上传 / 匿名统计默认关闭</p>
       </div></div>`;
       return;
     }
-    p.innerHTML = `${header}<div class="ig-scroll">${renderSummary()}<div class="ig-tabs">${renderTabs()}</div>${renderTabContent()}<input type="file" data-th-import accept="application/json,.json" style="display:none"><div class="ig-footer">IndexGuard Lite v1.3.1 · 全部在本地运行 · 无账号 / 无上传 / 无埋点</div></div>`;
+    p.innerHTML = `${header}<div class="ig-scroll">${renderSummary()}<div class="ig-tabs">${renderTabs()}</div>${renderTabContent()}<input type="file" data-th-import accept="application/json,.json" style="display:none"><div class="ig-footer">IndexGuard Lite v1.4.0 · 本地运行 · 匿名统计默认关闭，仅开启后上报匿名汇总</div></div>`;
   }
 
   function renderSummary() {
@@ -1711,6 +1832,7 @@ function liteBoot() {
       ['unmeasured', `未测 ${r.notMeasured.length}`],
       ['thresholds', `阈值 ${Object.keys(__THRESHOLDS__.items).length}`],
       ['report', '报告'],
+      ['settings', '设置'],
     ];
     return tabs.map(([id, label]) => `<button class="ig-tab${state.tab === id ? ' active' : ''}" data-act="set-tab" data-tab="${id}">${liteEsc(label)}</button>`).join('');
   }
@@ -1720,6 +1842,7 @@ function liteBoot() {
     if (state.tab === 'unmeasured') return renderUnmeasured();
     if (state.tab === 'thresholds') return renderThresholds();
     if (state.tab === 'report') return renderReportTab();
+    if (state.tab === 'settings') return renderSettings();
     return renderIssues();
   }
 
@@ -1812,6 +1935,30 @@ function liteBoot() {
     </div>`;
   }
 
+  function renderSettings() {
+    const on = state.telemetryEnabled === true;
+    return `<div class="ig-notice" style="background:#0f172a;border-color:#334155;color:#e2e8f0">
+      <div style="display:flex;gap:12px;align-items:flex-start;justify-content:space-between">
+        <div><div style="font-weight:700;color:#f1f5f9">匿名使用统计（默认关闭）</div><div class="ig-muted" style="margin-top:3px">只有在你自己勾选开启后，IndexGuard Lite 才会在扫描完成或导出报告时发送一条匿名汇总事件；关闭后立即停止发送。</div></div>
+        <label style="display:flex;gap:6px;align-items:center;cursor:pointer;white-space:nowrap;font-weight:700;color:${on ? '#a7f3d0' : '#fde68a'}"><input type="checkbox" data-telemetry-toggle ${on ? 'checked' : ''}> ${on ? '已开启' : '未开启'}</label>
+      </div>
+    </div>
+    <div class="ig-report-card" style="margin-top:8px">
+      <h4>开启后会上报什么</h4>
+      <ul class="ig-fix" style="margin:4px 0 8px">
+        <li>脚本版本、规则库版本</li>
+        <li>扫描成功 / 失败、耗时区间（&lt;1s / 1-3s / 3-10s / &gt;10s）</li>
+        <li>页面类型、评分档位、G-DIR 结论</li>
+        <li>问题 / 严重 / 通过 / 未测数量，是否调整阈值及调整档位</li>
+        <li>本次触发的问题规则 ID 列表</li>
+        <li>开启统计事件和报告导出格式（HTML / Markdown / JSON）</li>
+      </ul>
+      <h4>不会上报什么</h4>
+      <p style="margin:0 0 6px">不包含 URL、页面内容、账号、设备标识或 IP 原始值；服务端只保存按天聚合的计数，不保存原始事件日志。</p>
+      <p class="ig-muted" style="margin:0">当前状态：<strong>${on ? '已开启' : '未开启（默认）'}</strong>。开启后立即发送一次 opt_in 事件，之后每次扫描完成或导出报告各发送一条事件；不做重试。</p>
+    </div>`;
+  }
+
   function exportReport(format) {
     const r = state.report;
     if (!r) return;
@@ -1820,6 +1967,7 @@ function liteBoot() {
     if (format === 'html') liteDownload(base + '.html', liteBuildHtmlReport(r, state), 'text/html;charset=utf-8');
     else if (format === 'md') liteDownload(base + '.md', liteBuildMarkdown(r), 'text/markdown;charset=utf-8');
     else liteDownload(base + '.json', JSON.stringify(r, null, 2), 'application/json;charset=utf-8');
+    liteTrackExport(format);
   }
 }
 

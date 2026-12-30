@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>IndexGuard Lite — 56 条普适规则页面索引体检 / 56-rule on-page SEO audit userscript</title>
-<meta name="description" content="IndexGuard Lite：任意网页一键完成 56 条普适规则索引体检，43 项可调阈值，逐条实测值/修复建议/复测方法，A–D 评分，G-DIR 准入预检，可导出 HTML / Markdown / JSON 报告。全部本地运行，无账号、无上传。 | IndexGuard Lite: a 56-rule, local-only on-page index and technical SEO audit userscript with 43 editable thresholds, evidence and fix steps, A–D score, G-DIR admission verdict, and HTML / Markdown / JSON reports.">
+<meta name="description" content="IndexGuard Lite：任意网页一键完成 56 条普适规则索引体检，43 项可调阈值，逐条实测值/修复建议/复测方法，A–D 评分，G-DIR 准入预检，可导出 HTML / Markdown / JSON 报告。默认本地运行，不上传页面内容；可选匿名使用统计默认关闭。 | IndexGuard Lite: a 56-rule, local-first on-page index and technical SEO audit userscript with 43 editable thresholds, evidence and fix steps, A–D score, G-DIR admission verdict, and HTML / Markdown / JSON reports. Optional anonymous usage stats are opt-in and off by default.">
 <style>
 :root{--bg:#f8fafc;--card:#fff;--ink:#0f172a;--muted:#475569;--line:#e2e8f0;--accent:#047857;--accent2:#0f766e}
 *{box-sizing:border-box}body{font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",Segoe UI,sans-serif;max-width:980px;margin:0 auto;padding:36px 20px 56px;line-height:1.7;color:var(--ink);background:var(--bg)}
@@ -23,7 +23,7 @@ ul{margin:8px 0 0;padding-left:20px}li{margin:4px 0}.divider{height:1px;backgrou
 </head>
 <body>
 <header>
-  <div class="brand">IndexGuard Lite <span class="muted">v1.3.1</span></div>
+  <div class="brand">IndexGuard Lite <span class="muted">v1.4.0</span></div>
   <nav class="langs" aria-label="Language">
     <a href="#zh">中文</a><a href="#en">English</a>
     <a href="https://github.com/yysam123456-source/indexguard">GitHub</a>
@@ -33,7 +33,7 @@ ul{margin:8px 0 0;padding-left:20px}li{margin:4px 0}.divider{height:1px;backgrou
 <section class="hero" id="zh" lang="zh-CN">
   <div class="lang-label">中文</div>
   <h1>IndexGuard Lite · 页面索引体检</h1>
-  <p class="lead">任意网页一键完成单页索引体检：<strong>56 条普适规则</strong>、<strong>43 项可调阈值</strong>、A–D 评分、门户目录准入预检（G-DIR：ADMIT / REVIEW / REJECT），以及带实测证据的完整报告。全部在浏览器本地运行，无账号、无上传、无埋点。</p>
+  <p class="lead">任意网页一键完成单页索引体检：<strong>56 条普适规则</strong>、<strong>43 项可调阈值</strong>、A–D 评分、门户目录准入预检（G-DIR：ADMIT / REVIEW / REJECT），以及带实测证据的完整报告。默认在浏览器本地运行，不上传页面内容；可选匿名使用统计默认关闭。</p>
   <div class="btns">
     <a class="btn" href="https://greasyfork.org/zh-CN/scripts/613776">从 GreasyFork 安装</a>
     <a class="btn alt" href="https://github.com/yysam123456-source/indexguard">查看源码</a>
@@ -43,6 +43,7 @@ ul{margin:8px 0 0;padding-left:20px}li{margin:4px 0}.divider{height:1px;backgrou
     <div class="card"><h3>不止一个结论，给证据</h3><p>每条问题都展示实测值、判定条件、当前阈值、修复建议和复测方法；通过项与未测项也完整保留。</p></div>
     <div class="card"><h3>43 项阈值可调</h3><p>没有公开标准的数值全部给默认值，可逐项手填、搜索、恢复默认、导入导出；修改后按当前页指标就地重算，不用重扫。</p></div>
     <div class="card"><h3>报告能带走</h3><p>支持导出单文件 HTML、Markdown 和 JSON 报告；同一 URL 保留上次扫描快照，显示分数变化、已修复项和新增项。</p></div>
+    <div class="card"><h3>匿名统计默认关闭</h3><p>设置页可选开启匿名使用统计，仅上报汇总字段与触发的规则 ID，不含 URL、页面内容、账号、设备标识或 IP 原始值；关闭后不再发送。</p></div>
   </div>
   <p class="muted">安装 Tampermonkey / Violentmonkey / ScriptCat 后点击安装，打开任意网页点右下角 IndexGuard 浮标即可扫描。</p>
 </section>
@@ -52,7 +53,7 @@ ul{margin:8px 0 0;padding-left:20px}li{margin:4px 0}.divider{height:1px;backgrou
 <section id="en" lang="en">
   <div class="lang-label">English</div>
   <h1>IndexGuard Lite — 56-rule on-page SEO audit userscript</h1>
-  <p class="lead">Run a <strong>56-rule, local-only</strong> index and technical SEO audit on any web page with one click. <strong>43 editable thresholds</strong>, evidence and fix steps for every finding, an A–D score, a three-state directory admission verdict (ADMIT / REVIEW / REJECT), and a report you can take away — all running locally in your browser. No account, no upload, no tracking.</p>
+  <p class="lead">Run a <strong>56-rule, local-first</strong> index and technical SEO audit on any web page with one click. <strong>43 editable thresholds</strong>, evidence and fix steps for every finding, an A–D score, a three-state directory admission verdict (ADMIT / REVIEW / REJECT), and a report you can take away. No account and no page upload; optional anonymous usage stats are opt-in and off by default.</p>
   <div class="btns">
     <a class="btn" href="https://greasyfork.org/en/scripts/613776">Install from GreasyFork</a>
     <a class="btn alt" href="https://github.com/yysam123456-source/indexguard">View source</a>
@@ -61,7 +62,8 @@ ul{margin:8px 0 0;padding-left:20px}li{margin:4px 0}.divider{height:1px;backgrou
   <div class="grid">
     <div class="card"><h3>Evidence, not just a score</h3><p>Every issue shows the measured value, the rule condition, the threshold used, concrete fix steps and a verification method. Passed and unmeasured rules stay visible too.</p></div>
     <div class="card"><h3>43 editable thresholds</h3><p>No black box: adjust any threshold, search, reset one or all, and import/export your config. The report recalculates from the current page metrics without rescanning; settings stay in your browser.</p></div>
-    <div class="card"><h3>Reports you can take away</h3><p>Export a self-contained HTML report, Markdown or JSON. Compare two scans of the same URL to see fixed and newly introduced issues. Nothing is sent to a server.</p></div>
+    <div class="card"><h3>Reports you can take away</h3><p>Export a self-contained HTML report, Markdown or JSON. Compare two scans of the same URL to see fixed and newly introduced issues. No page content is sent to a server.</p></div>
+    <div class="card"><h3>Anonymous stats off by default</h3><p>Optional usage stats can be enabled in Settings. They send aggregate fields and triggered rule IDs only — no URL, page content, account, device ID or raw IP — and stop immediately when turned off.</p></div>
   </div>
   <p class="muted">Install Tampermonkey, Violentmonkey or ScriptCat, install IndexGuard Lite, open any page, click the IndexGuard bubble and run the scan.</p>
 </section>
@@ -72,6 +74,6 @@ ul{margin:8px 0 0;padding-left:20px}li{margin:4px 0}.divider{height:1px;backgrou
     <img src="https://www.tinyshelf.co/badge/tinyshelf-badge-dark-f4d1216a.svg" alt="Featured on TinyShelf" width="216" height="64">
   </a>
 </div>
-<p class="foot">IndexGuard Lite v1.3.1 · MIT · <a href="https://github.com/yysam123456-source/indexguard/issues">Issues</a> · 本项目页面同时提供中文与英文内容 / This page is available in Chinese and English.</p>
+<p class="foot">IndexGuard Lite v1.4.0 · MIT · <a href="https://github.com/yysam123456-source/indexguard/issues">Issues</a> · 本项目页面同时提供中文与英文内容 / This page is available in Chinese and English.</p>
 </body>
 </html>

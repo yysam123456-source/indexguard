@@ -1,0 +1,8 @@
+name = "indexguard-telemetry"
+main = "src/index.js"
+compatibility_date = "2026-12-30"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "indexguard-telemetry"
+database_id = "ac456ae0-a204-49c3-9a65-d8ee7e61b48f"

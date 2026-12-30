@@ -1,12 +1,12 @@
 # IndexGuard Lite · 页面索引体检 / On-page index audit
 
-> 在任意网页右下角一键体检：**56 条普适规则 · 43 项可调阈值 · A–D 评分 · 门户准入预检（G-DIR）**，全程在浏览器本地完成，不上传页面内容。
+> 在任意网页右下角一键体检：**56 条普适规则 · 43 项可调阈值 · A–D 评分 · 门户准入预检（G-DIR）**，默认全程在浏览器本地完成，不上传页面内容；可选匿名使用统计默认关闭。
 >
-> One-click on-page index & technical SEO audit in your browser: **56 universal rules · 43 editable thresholds · A–D score · directory admission verdict (G-DIR)**, running locally with no upload.
+> One-click on-page index & technical SEO audit in your browser: **56 universal rules · 43 editable thresholds · A–D score · directory admission verdict (G-DIR)**, local by default with no page upload; optional anonymous usage stats are off by default.
 
 [![GreasyFork](https://img.shields.io/badge/GreasyFork-IndexGuard%20Lite-ff6b35)](https://greasyfork.org/en/scripts/613776)
 [![OpenUserJS](https://img.shields.io/badge/OpenUserJS-IndexGuard%20Lite-1f6feb)](https://openuserjs.org/scripts/IndexGuard/IndexGuard_Lite_·_页面索引体检)
-[![Version](https://img.shields.io/badge/version-1.3.1-blue)](https://github.com/yysam123456-source/indexguard)
+[![Version](https://img.shields.io/badge/version-1.4.0-blue)](https://github.com/yysam123456-source/indexguard)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/yysam123456-source/indexguard)
 [![Userscript](https://img.shields.io/badge/userscript-Tampermonkey%20%2F%20ScriptCat-orange)](https://greasyfork.org/en/scripts/613776)
 [![Launched on Fazier](https://fazier.com/api/v1//public/badges/launch_badges.svg?badge_type=launched&theme=light)](https://fazier.com/)
@@ -46,7 +46,7 @@
 
 ### 可核验的报告，而不是只有结论
 
-每条问题都包含：**实测值、判定条件、当前阈值、修复建议、复测方法**；面板分为「问题 / 通过 / 未测 / 阈值 / 报告」五页，G-DIR 准入逐项可见。支持导出 HTML、Markdown、JSON 报告，并对同一 URL 做前后两次扫描对比。
+每条问题都包含：**实测值、判定条件、当前阈值、修复建议、复测方法**；面板分为「问题 / 通过 / 未测 / 阈值 / 报告 / 设置」六页，G-DIR 准入逐项可见。支持导出 HTML、Markdown、JSON 报告，并对同一 URL 做前后两次扫描对比。
 
 > Lite 口径：单页快检，本地运行，不包含批量站点扫描等重型能力。
 
@@ -57,11 +57,13 @@
 ## 隐私
 
 - 所有探针在当前浏览器标签页内运行，页面内容与报告只在本地内存处理，不上传服务器。
-- 无账号、无登录、无埋点；扫描结果可导出 HTML / Markdown / JSON 报告，阈值配置和上次扫描摘要仅保存在本机浏览器。
+- 无账号、无登录；默认不发送任何统计或埋点数据。
+- 可选「匿名使用统计」在「设置」页手动开启，**默认关闭**。开启后仅发送匿名汇总事件：脚本版本、规则库版本、扫描成功/失败、耗时区间、页面类型、评分档位、G-DIR 结论、问题/严重/通过/未测数量、阈值调整档位、触发的规则 ID、报告导出格式。**不包含 URL、页面内容、账号、设备标识或 IP 原始值**；服务端只保存按天聚合计数，不保存原始事件日志。
+- 扫描结果可导出 HTML / Markdown / JSON 报告，阈值配置和上次扫描摘要仅保存在本机浏览器。
 
 ## 关于 IndexGuard
 
-IndexGuard 是一套「网站上架前体检 / 普适性索引监控」规则引擎，规则全部为通用判据，可配置阈值，不绑定任何特定站点。Lite 版本聚焦**单页、本地、无账号、无上传**：把规则证据、阈值调节和可读报告直接交给用户，不在检查流程里放升级提示或跨产品推销。
+IndexGuard 是一套「网站上架前体检 / 普适性索引监控」规则引擎，规则全部为通用判据，可配置阈值，不绑定任何特定站点。Lite 版本聚焦**单页、本地、无账号、默认不上传页面内容**：把规则证据、阈值调节和可读报告直接交给用户，不在检查流程里放升级提示或跨产品推销。
 
 - 项目主页 / 反馈：https://tcnhnahz8w8j.doubao.link/app/app_17mxbyp5w2s
 
@@ -80,7 +82,7 @@ IndexGuard 是一套「网站上架前体检 / 普适性索引监控」规则引
 
 ### Evidence, not just a verdict
 
-Every finding includes **measured value, rule condition, current threshold, fix checklist and verification method**. The panel has five tabs — **Issues / Passed / Unmeasured / Thresholds / Report** — and G-DIR checks are expandable one by one.
+Every finding includes **measured value, rule condition, current threshold, fix checklist and verification method**. The panel has six tabs — **Issues / Passed / Unmeasured / Thresholds / Report / Settings** — and G-DIR checks are expandable one by one.
 
 ### 43 editable thresholds
 
@@ -92,7 +94,9 @@ Export **HTML / Markdown / JSON** reports. The same URL keeps a previous snapsho
 
 ### Privacy
 
-All probes run inside the current browser tab. Page content and reports stay in memory and are never uploaded. No account, no login, no tracking.
+All probes run inside the current browser tab. Page content and reports stay in memory and are never uploaded. No account, no login, and no tracking by default.
+
+Optional **anonymous usage stats** are opt-in and off by default under the **Settings** tab. When enabled, IndexGuard Lite sends aggregate events only: script version, rules version, scan success/failure, duration bucket, page type, score band, G-DIR verdict, issue/severity/passed/unmeasured counts, threshold-override bucket, triggered rule IDs, and report export format. It **never sends URLs, page content, account IDs, device identifiers, or raw IP addresses**; the server stores daily aggregate counters only, not raw event logs.
 
 ### Install
 
