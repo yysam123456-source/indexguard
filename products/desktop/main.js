@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, Tray, Menu, Notification, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, Tray, Menu, Notification, nativeImage, dialog } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const batch = require('./lib/batch');
@@ -19,6 +19,8 @@ const coreVersion = () => {
 let dashboardWindow = null;
 const auditWindows = new Set();
 let lastBatchReport = null;
+let lastBatchOptions = null;
+let trayHintShown = false;
 let batchRunning = false;
 let batchCancelRequested = false;
 let scheduleTimer = null;
@@ -192,13 +194,29 @@ async function runBatch(payload = {}) {
     batch.enrichWithHistory(results, dir);
     const discovery = payload.discovery || null;
     const startUrl = payload.startUrl || null;
-    const report = batch.buildBatchReport({ startUrl, source: discovery ? discovery.source : 'urls', discovery, results });
-    report.pageThresholdOverrides = pageThresholdOverrides;
-    report.cancelled = cancelled;
-    if (startUrl || discovery) {
+    const fresh = batch.buildBatchReport({ startUrl, source: discovery ? discovery.source : 'urls', discovery, results });
+    fresh.pageThresholdOverrides = pageThresholdOverrides;
+    fresh.cancelled = cancelled;
+    if (!payload.mergeReport && (startUrl || discovery)) {
       const siteMetrics = batch.computeSiteMetrics(startUrl || (results[0] && results[0].url), results, discovery);
-      report.siteMetrics = siteMetrics;
-      report.siteEvaluation = await batch.evaluateSiteInWindow(siteMetrics, payload.thresholdOverrides || {});
+      fresh.siteMetrics = siteMetrics;
+      fresh.siteEvaluation = await batch.evaluateSiteInWindow(siteMetrics, payload.thresholdOverrides || {});
+    }
+    let report = fresh;
+    if (payload.mergeReport) {
+      report = batch.mergeBatchReports(payload.mergeReport, fresh);
+      report.pageThresholdOverrides = payload.mergeReport.pageThresholdOverrides || pageThresholdOverrides;
+      if (payload.mergeReport.siteEvaluation) report.siteEvaluation = payload.mergeReport.siteEvaluation;
+    } else {
+      lastBatchOptions = {
+        pageType: options.pageType,
+        maxPages: payload.maxPages || 50,
+        retries: options.retries,
+        thresholdOverrides: payload.thresholdOverrides || {},
+        pageThresholdOverrides,
+        startUrl,
+        discovery,
+      };
     }
     lastBatchReport = report;
     if (cancelled) sendProgress({ phase: 'cancelled', message: '批量扫描已取消 / Batch scan cancelled' });
@@ -315,12 +333,16 @@ function createDashboard() {
     if (!isQuitting && tray) {
       event.preventDefault();
       dashboardWindow.hide();
+      if (!trayHintShown) {
+        trayHintShown = true;
+        notify('IndexGuard Studio 已最小化到托盘', '应用仍在后台运行，点击菜单栏托盘图标可恢复窗口。');
+      }
     }
   });
   dashboardWindow.on('closed', () => { dashboardWindow = null; });
 }
 
-async function openAudit(rawUrl) {
+async function openAudit(rawUrl, options = {}) {
   const url = normalizeUrl(rawUrl);
   const core = fs.readFileSync(CORE_PATH, 'utf8');
   const win = new BrowserWindow({
@@ -336,10 +358,25 @@ async function openAudit(rawUrl) {
   });
   auditWindows.add(win);
   win.on('closed', () => auditWindows.delete(win));
+  let autoRan = false;
   const inject = async () => {
     if (win.isDestroyed()) return;
     try {
       await win.webContents.executeJavaScript(core, true);
+      if (!autoRan && options.autoScan !== false) {
+        autoRan = true;
+        await new Promise((r) => setTimeout(r, 350));
+        if (win.isDestroyed()) return;
+        await win.webContents.executeJavaScript(`(async () => {
+          try {
+            const api = window.__INDEXGUARD_LITE__;
+            if (!api) return { ok: false, error: 'core api unavailable' };
+            if (typeof api.openPanel === 'function') api.openPanel();
+            const res = await api.scan({ pageType: ${JSON.stringify(options.pageType || 'website')} });
+            return { ok: !!(res && res.ok), score: res && res.report && res.report.score };
+          } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
+        })()`, true);
+      }
     } catch (error) {
       if (dashboardWindow && !dashboardWindow.isDestroyed()) {
         dashboardWindow.webContents.send('audit-error', String(error && error.message || error));
@@ -348,15 +385,15 @@ async function openAudit(rawUrl) {
   };
   win.webContents.on('did-finish-load', inject);
   await win.loadURL(url);
-  return { ok: true, url };
+  return { ok: true, url, autoScan: options.autoScan !== false };
 }
 
 app.whenReady().then(() => {
   ipcMain.handle('core-version', () => coreVersion());
   ipcMain.handle('threshold-schema', () => loadThresholdsSchema());
-  ipcMain.handle('open-audit', async (_event, url) => {
+  ipcMain.handle('open-audit', async (_event, url, options = {}) => {
     try {
-      return await openAudit(url);
+      return await openAudit(url, options || {});
     } catch (error) {
       return { ok: false, error: String(error && error.message || error) };
     }
@@ -387,9 +424,40 @@ app.whenReady().then(() => {
       return { ok: false, error: String(error && error.message || error) };
     }
   });
+  ipcMain.handle('batch-retry-failed', async () => {
+    try {
+      assertPro('失败重试 / Retry failed');
+      if (batchRunning) throw new Error('已有批量任务正在运行 / A batch job is already running');
+      if (!lastBatchReport) throw new Error('尚未生成批量报告 / No batch report yet');
+      const failed = (lastBatchReport.pages || []).filter((p) => !p.ok).map((p) => p.url);
+      if (!failed.length) return { ok: false, error: '没有失败页面可重试 / No failed pages to retry' };
+      const base = lastBatchOptions || {};
+      return await runBatch({
+        ...base,
+        urls: failed.join('\n'),
+        maxPages: failed.length,
+        mergeReport: lastBatchReport,
+      });
+    } catch (error) {
+      return { ok: false, error: String(error && error.message || error) };
+    }
+  });
   ipcMain.handle('batch-cancel', () => {
     if (batchRunning) batchCancelRequested = true;
     return { ok: true, running: batchRunning };
+  });
+  ipcMain.handle('open-report', async (_event, payload = {}) => {
+    try {
+      const base = String(payload.base || '');
+      const format = String(payload.format || 'html').toLowerCase();
+      if (!/^indexguard-batch-[A-Za-z0-9._-]+$/.test(base) || !['html', 'md', 'json', 'pdf'].includes(format)) throw new Error('无效的报告文件名');
+      const file = path.join(reportDir(), `${base}.${format}`);
+      if (!fs.existsSync(file)) throw new Error('报告文件不存在：' + path.basename(file));
+      const err = await shell.openPath(file);
+      return err ? { ok: false, error: err } : { ok: true, file };
+    } catch (error) {
+      return { ok: false, error: String(error && error.message || error) };
+    }
   });
   ipcMain.handle('site-scan', async (_event, payload = {}) => {
     try {
@@ -500,6 +568,21 @@ app.whenReady().then(() => {
         if (payload.enabled != null) next.enabled = !!payload.enabled;
         if (payload.thresholdOverrides && typeof payload.thresholdOverrides === 'object') next.thresholdOverrides = payload.thresholdOverrides;
         if (payload.pageThresholdOverrides && typeof payload.pageThresholdOverrides === 'object') next.pageThresholdOverrides = payload.pageThresholdOverrides;
+        if (payload.maxPages != null) next.maxPages = scheduler.clampInt(payload.maxPages, 1, 50, task.maxPages || 20);
+        if (next.kind === 'site') {
+          if (payload.startUrl != null) {
+            const start = String(payload.startUrl).trim();
+            if (!start) throw new Error('站点地址不能为空 / startUrl required');
+            next.startUrl = start;
+          }
+        } else {
+          if (payload.urls != null) {
+            const list = Array.isArray(payload.urls) ? payload.urls : String(payload.urls).split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+            if (!list.length) throw new Error('至少填写一个 URL / urls required');
+            next.urls = list.slice(0, 50);
+            next.startUrl = next.urls[0];
+          }
+        }
         return next;
       });
       if (!found) return { ok: false, error: '定时任务不存在 / Schedule not found' };
@@ -516,6 +599,66 @@ app.whenReady().then(() => {
       const task = loadSchedules().find((item) => item.id === id);
       if (!task) throw new Error('定时任务不存在 / Schedule not found');
       return await runScheduleTask(task);
+    } catch (error) {
+      return { ok: false, error: String(error && error.message || error) };
+    }
+  });
+  ipcMain.handle('backup-export', async (_event, payload = {}) => {
+    try {
+      const local = payload.localSettings && typeof payload.localSettings === 'object' ? payload.localSettings : {};
+      let history = {};
+      try { history = JSON.parse(fs.readFileSync(path.join(reportDir(), 'history.json'), 'utf8')) || {}; } catch (e) { history = {}; }
+      const data = {
+        schema: 'indexguard.desktop-backup/v1',
+        exportedAt: new Date().toISOString(),
+        app: { coreVersion: coreVersion(), desktopVersion: (() => { try { return require('./package.json').version; } catch (e) { return ''; } })() },
+        settings: {
+          siteThresholds: local.siteThresholds && typeof local.siteThresholds === 'object' ? local.siteThresholds : {},
+          pageThresholds: local.pageThresholds && typeof local.pageThresholds === 'object' ? local.pageThresholds : {},
+        },
+        branding: loadBranding(),
+        schedules: loadSchedules(),
+        history,
+      };
+      let target = payload.filePath ? String(payload.filePath) : '';
+      if (!target) {
+        const picked = await dialog.showSaveDialog(dashboardWindow, {
+          title: '导出配置与历史备份',
+          defaultPath: path.join(reportDir(), `indexguard-backup-${Date.now()}.json`),
+          filters: [{ name: 'JSON', extensions: ['json'] }],
+        });
+        if (picked.canceled || !picked.filePath) return { ok: false, canceled: true };
+        target = picked.filePath;
+      }
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, JSON.stringify(data, null, 2), 'utf8');
+      return { ok: true, filePath: target, summary: { schedules: data.schedules.length, historyUrls: Object.keys(history).length, siteThresholds: Object.keys(data.settings.siteThresholds).length, pageThresholds: Object.keys(data.settings.pageThresholds).length } };
+    } catch (error) {
+      return { ok: false, error: String(error && error.message || error) };
+    }
+  });
+  ipcMain.handle('backup-import', async (_event, payload = {}) => {
+    try {
+      let source = payload.filePath ? String(payload.filePath) : '';
+      if (!source) {
+        const picked = await dialog.showOpenDialog(dashboardWindow, {
+          title: '导入配置与历史备份',
+          properties: ['openFile'],
+          filters: [{ name: 'JSON', extensions: ['json'] }],
+        });
+        if (picked.canceled || !picked.filePaths || !picked.filePaths[0]) return { ok: false, canceled: true };
+        source = picked.filePaths[0];
+      }
+      const data = JSON.parse(fs.readFileSync(source, 'utf8'));
+      if (!data || data.schema !== 'indexguard.desktop-backup/v1') throw new Error('不是有效的 IndexGuard 备份文件');
+      const branding = saveBranding(data.branding || {});
+      const schedules = Array.isArray(data.schedules) ? data.schedules.map((t) => { try { return scheduler.normalizeTask(t); } catch (e) { return null; } }).filter(Boolean) : [];
+      saveSchedules(schedules);
+      if (data.history && typeof data.history === 'object' && !Array.isArray(data.history)) {
+        fs.mkdirSync(reportDir(), { recursive: true });
+        fs.writeFileSync(path.join(reportDir(), 'history.json'), JSON.stringify(data.history, null, 2), 'utf8');
+      }
+      return { ok: true, branding, schedules, localSettings: data.settings && typeof data.settings === 'object' ? data.settings : {}, historyUrls: data.history && typeof data.history === 'object' ? Object.keys(data.history).length : 0 };
     } catch (error) {
       return { ok: false, error: String(error && error.message || error) };
     }

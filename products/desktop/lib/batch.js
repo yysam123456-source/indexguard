@@ -259,6 +259,63 @@ function enrichWithHistory(results, dir) {
   return results;
 }
 
+const SEV_RANK = { P0: 0, P1: 1, P2: 2, P3: 3 };
+
+function aggregateIssues(pages) {
+  const map = new Map();
+  for (const p of pages || []) {
+    if (!p || !p.ok) continue;
+    for (const i of p.issues || []) {
+      let entry = map.get(i.ruleId);
+      if (!entry) {
+        entry = { ruleId: i.ruleId, name: i.name || i.ruleId, severity: i.severity || 'P3', count: 0, pages: [], verify: i.verify || '', fixTemplateId: i.fixTemplateId || '' };
+        map.set(i.ruleId, entry);
+      }
+      entry.count += 1;
+      if (!entry.pages.includes(p.url)) entry.pages.push(p.url);
+    }
+  }
+  return [...map.values()].sort((a, b) => b.count - a.count || (SEV_RANK[a.severity] ?? 9) - (SEV_RANK[b.severity] ?? 9) || a.ruleId.localeCompare(b.ruleId));
+}
+
+function summaryOfPages(pages) {
+  const okPages = pages.filter((p) => p.ok);
+  const totalIssues = okPages.reduce((sum, p) => sum + (p.issues || []).length, 0);
+  const avgScore = okPages.length ? round1(okPages.reduce((sum, p) => sum + p.score, 0) / okPages.length) : 0;
+  const grades = { A: 0, B: 0, C: 0, D: 0 };
+  for (const p of okPages) if (grades[p.grade] != null) grades[p.grade] += 1;
+  return {
+    total: pages.length,
+    ok: okPages.length,
+    failed: pages.length - okPages.length,
+    avgScore,
+    grades,
+    totalIssues,
+    fixed: okPages.reduce((sum, p) => sum + (p.delta ? p.delta.fixed.length : 0), 0),
+    added: okPages.reduce((sum, p) => sum + (p.delta ? p.delta.added.length : 0), 0),
+  };
+}
+
+function mergeBatchReports(prev, next) {
+  const base = prev || { pages: [] };
+  const order = (base.pages || []).map((p) => p.url);
+  const map = new Map((base.pages || []).map((p) => [p.url, p]));
+  for (const p of (next && next.pages) || []) {
+    if (!map.has(p.url)) order.push(p.url);
+    map.set(p.url, p);
+  }
+  const pages = order.map((u) => map.get(u));
+  return {
+    ...base,
+    generatedAt: new Date().toISOString(),
+    pages,
+    summary: summaryOfPages(pages),
+    topIssues: aggregateIssues(pages),
+    cancelled: !!(next && next.cancelled),
+    mergedRetryAt: new Date().toISOString(),
+  };
+}
+
 function buildBatchReport({ startUrl, source, discovery, results }) {
   const pages = (results || []).map((item) => {
     if (!item.ok || !item.report) {
@@ -283,11 +340,6 @@ function buildBatchReport({ startUrl, source, discovery, results }) {
       durationMs: item.durationMs || 0,
     };
   });
-  const okPages = pages.filter((p) => p.ok);
-  const totalIssues = okPages.reduce((sum, p) => sum + p.issues.length, 0);
-  const avgScore = okPages.length ? round1(okPages.reduce((sum, p) => sum + p.score, 0) / okPages.length) : 0;
-  const grades = { A: 0, B: 0, C: 0, D: 0 };
-  for (const p of okPages) if (grades[p.grade] != null) grades[p.grade] += 1;
   return {
     schema: 'indexguard.batch-report/v1',
     generatedAt: new Date().toISOString(),
@@ -301,16 +353,8 @@ function buildBatchReport({ startUrl, source, discovery, results }) {
       sitemapLastmodCount: discovery.sitemapLastmodCount,
       notes: discovery.notes || [],
     } : null,
-    summary: {
-      total: pages.length,
-      ok: okPages.length,
-      failed: pages.length - okPages.length,
-      avgScore,
-      grades,
-      totalIssues,
-      fixed: okPages.reduce((sum, p) => sum + (p.delta ? p.delta.fixed.length : 0), 0),
-      added: okPages.reduce((sum, p) => sum + (p.delta ? p.delta.added.length : 0), 0),
-    },
+    summary: summaryOfPages(pages),
+    topIssues: aggregateIssues(pages),
     siteEvaluation: null,
     pages,
   };
@@ -338,6 +382,12 @@ function renderBatchHtml(report, brandingInput) {
       <ul>${(site.issues || []).map((i) => `<li><span class="sev">${escapeHtml(i.severity)}</span> ${escapeHtml(i.ruleId)} ${escapeHtml(i.name)} <small>${escapeHtml(i.verify || '')}</small></li>`).join('') || '<li>无站点级问题 / No site-level issues</li>'}</ul>
       ${(site.notMeasured || []).length ? `<p class="muted">未测：${(site.notMeasured || []).map((i) => escapeHtml(i.ruleId)).join(', ')}</p>` : ''}
     </section>` : '';
+  const topIssues = Array.isArray(report.topIssues) ? report.topIssues : aggregateIssues(report.pages);
+  const topHtml = topIssues.length ? `
+    <section class="card"><h2>跨页高频问题 / Top recurring issues</h2>
+      <table><thead><tr><th>规则 / Rule</th><th>问题 / Issue</th><th>出现页数 / Pages</th><th>修复验证 / Verify</th></tr></thead><tbody>
+      ${topIssues.slice(0, 20).map((i) => `<tr><td><span class="sev">${escapeHtml(i.severity)}</span> ${escapeHtml(i.ruleId)}</td><td>${escapeHtml(i.name)}</td><td><strong>${escapeHtml(i.count)}</strong> / ${escapeHtml(s.ok)}</td><td>${escapeHtml(i.verify || '')}</td></tr>`).join('')}
+      </tbody></table></section>` : '';
   const rows = report.pages.map((p) => {
     if (!p.ok) return `<tr><td class="url">${escapeHtml(p.url)}</td><td colspan="4" class="bad">扫描失败：${escapeHtml(p.error)}</td></tr>`;
     const d = p.delta ? `${p.delta.scoreDelta > 0 ? '+' : ''}${p.delta.scoreDelta}（修复 ${p.delta.fixed.length} / 新增 ${p.delta.added.length}）` : '首次扫描';
@@ -355,6 +405,7 @@ ${brand.logoUrl ? `<div class="brandbar"><img src="${escapeHtml(brand.logoUrl)}"
 <div class="cards"><div class="stat">页面 / Pages<b>${escapeHtml(s.ok)}/${escapeHtml(s.total)}</b></div><div class="stat">平均分 / Avg score<b>${escapeHtml(s.avgScore)}</b></div><div class="stat">问题 / Issues<b>${escapeHtml(s.totalIssues)}</b></div><div class="stat">修复 / 新增<b>${escapeHtml(s.fixed)} / ${escapeHtml(s.added)}</b></div></div>
 <p class="muted">规则引擎：IndexGuard Lite v1.6.0 · 56 条普适规则 · 本地运行 · 不上传页面内容</p>
 ${siteHtml}
+${topHtml}
 <section class="card"><h2>页面总览 / Page overview</h2><table><thead><tr><th>URL</th><th>评分 / Score</th><th>问题 / Issues</th><th>G-DIR</th><th>对比上次 / Delta</th></tr></thead><tbody>${rows}</tbody></table></section>
 ${details}
 <p class="muted">${escapeHtml(brand.footer)}</p>
@@ -375,6 +426,14 @@ function renderBatchMarkdown(report, brandingInput) {
     lines.push(`## 站点级规则 / Site-level rules (${site.evaluated}/${site.total})`, '');
     if ((site.issues || []).length) for (const i of site.issues) lines.push(`- [${i.severity}] ${i.ruleId} ${i.name}`);
     else lines.push('- 无站点级问题 / No site-level issues');
+    lines.push('');
+  }
+  const mdTop = Array.isArray(report.topIssues) ? report.topIssues : aggregateIssues(report.pages);
+  if (mdTop.length) {
+    lines.push('## 跨页高频问题 / Top recurring issues', '');
+    lines.push('| 规则 / Rule | 问题 / Issue | 出现页数 / Pages | 修复验证 / Verify |');
+    lines.push('|---|---|---:|---|');
+    for (const i of mdTop.slice(0, 20)) lines.push(`| [${i.severity}] ${i.ruleId} | ${i.name} | ${i.count} / ${s.ok} | ${i.verify || ''} |`);
     lines.push('');
   }
   lines.push('## 页面总览 / Page overview', '');
@@ -464,4 +523,5 @@ function pruneReports(dir, keep = 30) {
 module.exports = {
   scanOne, runBatchScan, evaluateSiteInWindow, computeSiteMetrics, buildBatchReport,
   enrichWithHistory, renderBatchHtml, renderBatchMarkdown, exportBatchReport, normalizeBranding, pruneReports,
+  aggregateIssues, mergeBatchReports, summaryOfPages,
 };

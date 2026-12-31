@@ -28,6 +28,7 @@ function normalizeTask(input = {}, now = Date.now()) {
     lastReportBase: input.lastReportBase || '',
     thresholdOverrides: input.thresholdOverrides && typeof input.thresholdOverrides === 'object' && !Array.isArray(input.thresholdOverrides) ? input.thresholdOverrides : {},
     pageThresholdOverrides: input.pageThresholdOverrides && typeof input.pageThresholdOverrides === 'object' && !Array.isArray(input.pageThresholdOverrides) ? input.pageThresholdOverrides : {},
+    runHistory: Array.isArray(input.runHistory) ? input.runHistory.slice(-20) : [],
     nextRunAt: input.nextRunAt || new Date(now + intervalMinutes * 60 * 1000).toISOString(),
   };
 }
@@ -40,12 +41,19 @@ function isDue(task, now = Date.now()) {
 
 function markRun(task, result = {}, now = Date.now()) {
   const status = result.status || (result.ok ? 'ok' : 'error');
+  const lastRunAt = new Date(now).toISOString();
+  const lastError = status === 'ok' ? '' : String(result.error || (status === 'partial' ? '部分页面失败' : 'unknown error'));
+  const entry = { at: lastRunAt, status, error: lastError, reportBase: result.reportBase || '' };
+  const history = Array.isArray(task.runHistory) ? task.runHistory.slice() : [];
+  history.push(entry);
+  while (history.length > 20) history.shift();
   return {
     ...task,
-    lastRunAt: new Date(now).toISOString(),
+    lastRunAt,
     lastStatus: status,
-    lastError: status === 'ok' ? '' : String(result.error || (status === 'partial' ? '部分页面失败' : 'unknown error')),
+    lastError,
     lastReportBase: result.reportBase || task.lastReportBase || '',
+    runHistory: history,
     nextRunAt: new Date(now + (Number(task.intervalMinutes) || 60) * 60 * 1000).toISOString(),
   };
 }
