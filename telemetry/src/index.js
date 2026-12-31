@@ -13,6 +13,41 @@ const SCORE_BANDS = new Set(['0-49', '50-64', '65-79', '80-100', 'unknown']);
 const OVERRIDE_BUCKETS = new Set(['0', '1-3', '4-10', '>10']);
 const RULE_RE = /^R-[A-Z0-9-]{1,24}$/;
 const VERSION_RE = /^[0-9A-Za-z._-]{1,24}$/;
+const LICENSE_KEY_RE = /^IG1(?:-[A-Z2-9]{4}){6}$/;
+const LICENSE_PLANS = {
+  free: {
+    id: 'free',
+    name: 'Community',
+    features: ['single_page_scan', 'rules_56', 'thresholds_43', 'gdir', 'report_html', 'report_md', 'report_json', 'telemetry_opt_in'],
+    limits: { batchUrls: 1, sites: 1, retentionDays: 7, teamMembers: 1 },
+  },
+  pro: {
+    id: 'pro',
+    name: 'Pro',
+    features: ['single_page_scan', 'rules_56', 'thresholds_43', 'gdir', 'report_html', 'report_md', 'report_json', 'telemetry_opt_in', 'batch_scan', 'site_crawl', 'scheduled_scan', 'pdf_report', 'unlimited_history', 'priority_support'],
+    limits: { batchUrls: 100, sites: 5, retentionDays: 365, teamMembers: 1 },
+  },
+  team: {
+    id: 'team',
+    name: 'Team',
+    features: ['single_page_scan', 'rules_56', 'thresholds_43', 'gdir', 'report_html', 'report_md', 'report_json', 'telemetry_opt_in', 'batch_scan', 'site_crawl', 'scheduled_scan', 'pdf_report', 'unlimited_history', 'priority_support', 'projects', 'team_members', 'shared_reports', 'alerts', 'api_access'],
+    limits: { batchUrls: 1000, sites: 50, retentionDays: 730, teamMembers: 10 },
+  },
+  enterprise: {
+    id: 'enterprise',
+    name: 'Enterprise',
+    features: ['single_page_scan', 'rules_56', 'thresholds_43', 'gdir', 'report_html', 'report_md', 'report_json', 'telemetry_opt_in', 'batch_scan', 'site_crawl', 'scheduled_scan', 'pdf_report', 'unlimited_history', 'priority_support', 'projects', 'team_members', 'shared_reports', 'alerts', 'api_access', 'private_deploy', 'sso', 'audit_log', 'custom_rules', 'sla'],
+    limits: { batchUrls: 10000, sites: 1000, retentionDays: 3650, teamMembers: 1000 },
+  },
+};
+const PAID_PLANS = new Set(['pro', 'team', 'enterprise']);
+const LICENSE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function publicPlan(planId) {
+  const plan = LICENSE_PLANS[planId] || LICENSE_PLANS.free;
+  return { id: plan.id, name: plan.name, features: [...plan.features], limits: { ...plan.limits } };
+}
+
 
 function corsHeaders() {
   return {
@@ -182,6 +217,113 @@ async function handleStats(request, env) {
   });
 }
 
+// ---------- Commercial licensing (stateless key + D1 hash record) ----------
+
+function normalizeLicenseKey(value) {
+  return String(value || '').trim().toUpperCase();
+}
+
+async function sha256Hex(text) {
+  const bytes = new TextEncoder().encode(text);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function randomLicenseKey() {
+  const chars = new Uint8Array(24);
+  crypto.getRandomValues(chars);
+  const body = [...chars].map((n) => LICENSE_ALPHABET[n % LICENSE_ALPHABET.length]).join('');
+  const groups = body.match(/.{4}/g) || [];
+  return `IG1-${groups.join('-')}`;
+}
+
+function adminAuthorized(request, env) {
+  const expected = env.LICENSE_ADMIN_TOKEN || '';
+  if (!expected) return false;
+  return (request.headers.get('authorization') || '') === `Bearer ${expected}`;
+}
+
+async function handleLicensePlans() {
+  return json({
+    ok: true,
+    schema: 'indexguard.license.plans/v1',
+    plans: ['free', 'pro', 'team', 'enterprise'].map(publicPlan),
+  });
+}
+
+async function handleLicenseVerify(request, env) {
+  const text = await request.text();
+  if (text.length > 1024) return json({ ok: false, error: 'payload_too_large' }, 413);
+  let body;
+  try { body = JSON.parse(text); } catch { return json({ ok: false, error: 'invalid_json' }, 400); }
+  const key = normalizeLicenseKey(body && body.key);
+  if (!LICENSE_KEY_RE.test(key)) return json({ ok: false, error: 'invalid_key_format' }, 400);
+  const keyHash = await sha256Hex(key);
+  const row = await env.DB.prepare(
+    'SELECT plan, label, expires_at, revoked FROM licenses WHERE key_hash = ?'
+  ).bind(keyHash).first();
+  if (!row) return json({ ok: false, error: 'invalid_license' }, 401);
+  if (Number(row.revoked) !== 0) return json({ ok: false, error: 'revoked' }, 403);
+  if (row.expires_at && Date.parse(row.expires_at) < Date.now()) return json({ ok: false, error: 'expired' }, 403);
+  const plan = publicPlan(PAID_PLANS.has(row.plan) ? row.plan : 'pro');
+  const verifiedAt = new Date().toISOString();
+  await env.DB.prepare('UPDATE licenses SET last_verified_at = ? WHERE key_hash = ?').bind(verifiedAt, keyHash).run();
+  return json({
+    ok: true,
+    schema: 'indexguard.license.verify/v1',
+    plan: plan.id,
+    planName: plan.name,
+    label: row.label || '',
+    expiresAt: row.expires_at || null,
+    features: plan.features,
+    limits: plan.limits,
+    verifiedAt,
+  });
+}
+
+async function handleAdminIssue(request, env) {
+  if (!env.LICENSE_ADMIN_TOKEN) return json({ ok: false, error: 'license_admin_not_configured' }, 503);
+  if (!adminAuthorized(request, env)) return json({ ok: false, error: 'unauthorized' }, 401);
+  const text = await request.text();
+  if (text.length > 2048) return json({ ok: false, error: 'payload_too_large' }, 413);
+  let body;
+  try { body = JSON.parse(text); } catch { return json({ ok: false, error: 'invalid_json' }, 400); }
+  const planId = typeof body.plan === 'string' ? body.plan.toLowerCase() : 'pro';
+  if (!PAID_PLANS.has(planId)) return json({ ok: false, error: 'invalid_plan' }, 400);
+  const days = body.days === null || body.days === 0 ? null : Math.max(1, Math.min(3650, Number(body.days) || 365));
+  const label = typeof body.label === 'string' ? body.label.slice(0, 80) : '';
+  const issuedAt = new Date().toISOString();
+  const expiresAt = days === null ? null : new Date(Date.now() + days * 86400000).toISOString();
+  const key = randomLicenseKey();
+  const keyHash = await sha256Hex(key);
+  await env.DB.prepare(
+    'INSERT INTO licenses(key_hash, plan, label, issued_at, expires_at, revoked) VALUES(?,?,?,?,?,0)'
+  ).bind(keyHash, planId, label, issuedAt, expiresAt).run();
+  return json({
+    ok: true,
+    schema: 'indexguard.license.issue/v1',
+    licenseKey: key,
+    plan: planId,
+    label,
+    issuedAt,
+    expiresAt,
+  });
+}
+
+async function handleAdminRevoke(request, env) {
+  if (!env.LICENSE_ADMIN_TOKEN) return json({ ok: false, error: 'license_admin_not_configured' }, 503);
+  if (!adminAuthorized(request, env)) return json({ ok: false, error: 'unauthorized' }, 401);
+  const text = await request.text();
+  let body;
+  try { body = JSON.parse(text); } catch { return json({ ok: false, error: 'invalid_json' }, 400); }
+  const key = normalizeLicenseKey(body && body.key);
+  if (!LICENSE_KEY_RE.test(key)) return json({ ok: false, error: 'invalid_key_format' }, 400);
+  const keyHash = await sha256Hex(key);
+  const result = await env.DB.prepare('UPDATE licenses SET revoked = 1 WHERE key_hash = ?').bind(keyHash).run();
+  if (!result.meta || !result.meta.changes) return json({ ok: false, error: 'not_found' }, 404);
+  return json({ ok: true, revoked: true });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -192,6 +334,10 @@ export default {
     if (!env.DB) return json({ ok: false, error: 'db_not_configured' }, 503);
     if (url.pathname === '/event' && request.method === 'POST') return handleEvent(request, env);
     if (url.pathname === '/stats' && request.method === 'GET') return handleStats(request, env);
+    if (url.pathname === '/license/plans' && request.method === 'GET') return handleLicensePlans();
+    if (url.pathname === '/license/verify' && request.method === 'POST') return handleLicenseVerify(request, env);
+    if (url.pathname === '/admin/license/issue' && request.method === 'POST') return handleAdminIssue(request, env);
+    if (url.pathname === '/admin/license/revoke' && request.method === 'POST') return handleAdminRevoke(request, env);
     return json({ ok: false, error: 'not_found' }, 404);
   },
 };

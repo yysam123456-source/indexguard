@@ -27,3 +27,14 @@ CREATE TABLE IF NOT EXISTS rule_hits (
   n INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (day, rule_id)
 ) WITHOUT ROWID;
+
+-- Commercial licensing: store only a SHA-256 hash of the license key, never the raw key.
+CREATE TABLE IF NOT EXISTS licenses (
+  key_hash TEXT PRIMARY KEY,
+  plan TEXT NOT NULL,
+  label TEXT NOT NULL DEFAULT '',
+  issued_at TEXT NOT NULL,
+  expires_at TEXT,
+  revoked INTEGER NOT NULL DEFAULT 0,
+  last_verified_at TEXT
+) WITHOUT ROWID;

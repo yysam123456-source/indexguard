@@ -7,6 +7,12 @@
 - Event: `https://indexguard-telemetry.yysam123456.workers.dev/event`
 - Stats: `https://indexguard-telemetry.yysam123456.workers.dev/stats`（需要 `Authorization: Bearer <STATS_TOKEN>`）
 - Health: `https://indexguard-telemetry.yysam123456.workers.dev/health`
+- Plans: `GET /license/plans`（公开套餐目录）
+- Verify: `POST /license/verify`（body: `{"key":"IG1-...","product":"userscript","version":"1.5.0"}`；返回 plan / features / limits / expiresAt）
+- Admin issue: `POST /admin/license/issue`（`Authorization: Bearer <LICENSE_ADMIN_TOKEN>`；body: `{"plan":"pro|team|enterprise","days":30,"label":"..."}`）
+- Admin revoke: `POST /admin/license/revoke`（同上鉴权；body: `{"key":"IG1-..."}`）
+
+许可证表 `licenses` 只保存 `key_hash`（SHA-256）、plan、label、签发/到期时间、吊销标记与最近校验时间，不保存明文授权码。`LICENSE_ADMIN_TOKEN` 是 Worker secret，不写进仓库；校验接口不接收 URL、页面内容或匿名统计字段。
 
 ## 本地查询统计
 

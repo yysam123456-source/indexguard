@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         IndexGuard Lite · 页面索引体检
 // @namespace    https://indexguard.app/
-// @version      1.4.0
+// @version      1.5.0
 // @description  在任意网页一键完成单页索引体检：56 条普适规则、43 项可调阈值、证据与修复建议、A–D 评分、G-DIR 准入预检，并可导出 HTML / Markdown / JSON 报告。全部本地运行，默认不上传任何数据；可选匿名使用统计默认关闭。
 // @author       IndexGuard
 // @match        *://*/*
@@ -1042,12 +1042,16 @@ async function liteScan(pageType) {
 }
 
 // ---------- Lite 报告层（v1.3） ----------
-const LITE_VERSION = '1.4.0';
+const LITE_VERSION = '1.5.0';
 const LITE_TELEMETRY_ENDPOINT = 'https://indexguard-telemetry.yysam123456.workers.dev/event';
+const LITE_LICENSE_VERIFY_ENDPOINT = 'https://indexguard-telemetry.yysam123456.workers.dev/license/verify';
+const LITE_PRICING_URL = 'https://yysam123456-source.github.io/indexguard/#pricing';
+const LITE_PLAN_LABELS = { free: 'Community', pro: 'Pro', team: 'Team', enterprise: 'Enterprise' };
 const LITE_STORE_KEYS = {
   overrides: 'indexguard.lite.overrides.v1',
   history: 'indexguard.lite.history.v1',
   telemetry: 'indexguard.lite.telemetry.v1',
+  license: 'indexguard.lite.license.v1',
 };
 
 const LITE_FIELD_LABELS = {
@@ -1248,6 +1252,84 @@ function liteTelemetryEnabled() {
 
 function liteSetTelemetryEnabled(on) {
   liteStoreSet(LITE_STORE_KEYS.telemetry, on === true);
+}
+
+// ---------- 商业授权基础能力（Free / Pro / Team / Enterprise） ----------
+function liteDefaultLicense() {
+  return {
+    key: '',
+    plan: 'free',
+    planName: 'Community',
+    label: '',
+    expiresAt: null,
+    features: ['single_page_scan', 'rules_56', 'thresholds_43', 'gdir', 'report_html', 'report_md', 'report_json', 'telemetry_opt_in'],
+    limits: { batchUrls: 1, sites: 1, retentionDays: 7, teamMembers: 1 },
+    verifiedAt: null,
+  };
+}
+
+function litePlanLabel(plan) {
+  return LITE_PLAN_LABELS[plan] || LITE_PLAN_LABELS.free;
+}
+
+function liteLoadLicense() {
+  const raw = liteStoreGet(LITE_STORE_KEYS.license, null);
+  if (!raw || typeof raw !== 'object' || !raw.key) return liteDefaultLicense();
+  const plan = LITE_PLAN_LABELS[raw.plan] ? raw.plan : 'free';
+  if (plan === 'free') return liteDefaultLicense();
+  const expiresAt = raw.expiresAt || null;
+  if (expiresAt && Date.parse(expiresAt) < Date.now()) {
+    return { ...liteDefaultLicense(), key: raw.key, expired: true };
+  }
+  return {
+    ...liteDefaultLicense(),
+    ...raw,
+    plan,
+    planName: raw.planName || litePlanLabel(plan),
+    features: Array.isArray(raw.features) ? raw.features : liteDefaultLicense().features,
+    limits: raw.limits && typeof raw.limits === 'object' ? raw.limits : liteDefaultLicense().limits,
+  };
+}
+
+function liteSaveLicense(license) {
+  liteStoreSet(LITE_STORE_KEYS.license, license || liteDefaultLicense());
+}
+
+function liteLicenseErrorMessage(code) {
+  const map = {
+    invalid_key_format: '授权码格式不正确，请检查是否完整复制。',
+    invalid_license: '授权码无效，请确认输入的是本站签发的授权码。',
+    revoked: '该授权码已被吊销，请联系支持。',
+    expired: '该授权码已过期，请续期或更换授权码。',
+    invalid_json: '授权验证请求异常，请重试。',
+  };
+  return map[code] || '授权验证失败，请稍后重试。';
+}
+
+async function liteVerifyLicense(key) {
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), 12000) : null;
+  try {
+    const resp = await fetch(LITE_LICENSE_VERIFY_ENDPOINT, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ key, product: 'userscript', version: LITE_VERSION }),
+      signal: controller ? controller.signal : undefined,
+    });
+    let data = {};
+    try { data = await resp.json(); } catch (e) {}
+    if (!resp.ok || !data || data.ok !== true) {
+      const err = new Error(liteLicenseErrorMessage(data && data.error));
+      err.code = (data && data.error) || 'verify_failed';
+      throw err;
+    }
+    return data;
+  } catch (e) {
+    if (e && e.name === 'AbortError') throw new Error('授权验证超时，请检查网络后重试。');
+    throw e instanceof Error ? e : new Error('授权验证失败，请稍后重试。');
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 function liteScoreBand(score) {
@@ -1495,7 +1577,7 @@ ${r.thresholdDiff && r.thresholdDiff.length ? `<p class="muted">已调整 ${r.th
 <h2>通过项（${r.counts.passed}）</h2><ul>${passed || '<li class="muted">无</li>'}</ul>
 <h2>未测项（${r.notMeasured.length}）</h2><p class="muted">未测项不计入分数和失败。</p><ul>${unmeasured || '<li class="muted">无</li>'}</ul>
 <h2>阈值与口径</h2>${diff}
-<p class="muted">由 IndexGuard Lite v1.4.0 在浏览器本地生成；默认不上传任何数据，可选匿名使用统计默认关闭。</p></body></html>`;
+<p class="muted">由 IndexGuard Lite v1.5.0 在浏览器本地生成；默认不上传任何数据，可选匿名使用统计默认关闭。</p></body></html>`;
 }
 
 function liteBuildMarkdown(r) {
@@ -1543,7 +1625,7 @@ function liteBuildMarkdown(r) {
   if (r.thresholdDiff && r.thresholdDiff.length) {
     for (const d of r.thresholdDiff) lines.push(`- ${d.label || d.key}: 默认 ${liteFmt(d.def)} → 本次 ${liteFmt(d.used)}`);
   } else lines.push('本次使用默认阈值。');
-  lines.push('', '---', '由 IndexGuard Lite v1.4.0 在浏览器本地生成；默认不上传任何数据，可选匿名使用统计默认关闭。', '');
+  lines.push('', '---', '由 IndexGuard Lite v1.5.0 在浏览器本地生成；默认不上传任何数据，可选匿名使用统计默认关闭。', '');
   return lines.join('\n');
 }
 
@@ -1577,6 +1659,10 @@ function liteBoot() {
     pageType: 'website',
     overrides: liteLoadOverrides(),
     telemetryEnabled: liteTelemetryEnabled(),
+    license: liteLoadLicense(),
+    licenseMsg: '',
+    licenseOk: false,
+    licenseBusy: false,
     severityFilter: 'all',
     thresholdSearch: '',
     thresholdError: '',
@@ -1600,6 +1686,54 @@ function liteBoot() {
     render();
   }
 
+  async function activateLicense() {
+    if (state.licenseBusy) return;
+    const input = state.panel && state.panel.querySelector('[data-license-key]');
+    const key = String(input ? input.value : '').trim().toUpperCase();
+    if (!key) {
+      state.licenseMsg = '请输入授权码。';
+      state.licenseOk = false;
+      render();
+      return;
+    }
+    state.licenseBusy = true;
+    state.licenseMsg = '正在验证授权码…';
+    state.licenseOk = false;
+    render();
+    try {
+      const data = await liteVerifyLicense(key);
+      const next = {
+        key,
+        plan: data.plan || 'pro',
+        planName: data.planName || litePlanLabel(data.plan || 'pro'),
+        label: data.label || '',
+        expiresAt: data.expiresAt || null,
+        features: Array.isArray(data.features) ? data.features : [],
+        limits: data.limits && typeof data.limits === 'object' ? data.limits : {},
+        verifiedAt: data.verifiedAt || new Date().toISOString(),
+      };
+      state.license = next;
+      liteSaveLicense(next);
+      state.licenseBusy = false;
+      state.licenseMsg = `授权已激活：${next.planName}`;
+      state.licenseOk = true;
+      render();
+    } catch (error) {
+      state.licenseBusy = false;
+      state.licenseMsg = String((error && error.message) || error || '授权验证失败');
+      state.licenseOk = false;
+      render();
+    }
+  }
+
+  function clearLicense() {
+    state.license = liteDefaultLicense();
+    liteSaveLicense(state.license);
+    state.licenseMsg = '已解除本机授权，恢复 Community 免费版。';
+    state.licenseOk = true;
+    render();
+  }
+
   function onPanelClick(e) {
     const el = e.target.closest('[data-act]');
     if (!el) return;
@@ -1613,6 +1747,8 @@ function liteBoot() {
     if (act === 'export-thresholds') { liteDownload('indexguard-thresholds.json', JSON.stringify({ schema: 'indexguard.thresholds.overrides/v1', exportedAt: new Date().toISOString(), overrides: state.overrides }, null, 2), 'application/json'); return; }
     if (act === 'import-thresholds') { const inp = state.panel && state.panel.querySelector('[data-th-import]'); if (inp) inp.click(); return; }
     if (act === 'export-report') { exportReport(el.getAttribute('data-format')); return; }
+    if (act === 'activate-license') { activateLicense(); return; }
+    if (act === 'clear-license') { clearLicense(); return; }
   }
 
   function onPanelInput(e) {
@@ -1764,7 +1900,7 @@ function liteBoot() {
     const p = state.panel;
     const rulesVer = (__RULES__ && __RULES__.rulesVersion) || '';
     const rescan = (state.report && !state.busy) ? `<button class="ig-close" data-act="run-scan" title="重新扫描当前页面" style="width:auto;padding:0 8px;font-size:11px">重扫</button>` : '';
-    const header = `<div class="ig-top"><div><h3>IndexGuard Lite <span class="ig-ver">v1.4.0</span></h3><div class="ig-sub">单页索引体检 · 规则库 ${liteEsc(rulesVer)} · 本地运行</div></div><div style="display:flex;gap:6px;align-items:center">${rescan}<button class="ig-close" data-act="close" title="关闭">×</button></div></div>`;
+    const header = `<div class="ig-top"><div><h3>IndexGuard Lite <span class="ig-ver">v${LITE_VERSION} · ${liteEsc(litePlanLabel(state.license.plan))}</span></h3><div class="ig-sub">单页索引体检 · 规则库 ${liteEsc(rulesVer)} · 本地运行</div></div><div style="display:flex;gap:6px;align-items:center">${rescan}<button class="ig-close" data-act="close" title="关闭">×</button></div></div>`;
     if (state.busy) {
       p.innerHTML = `${header}<div class="ig-scroll"><div class="ig-start"><div class="ig-lead">正在扫描：页面探针 → 文档头 → robots / sitemap → 规则计算…</div><div class="ig-muted">扫描探针在当前浏览器本地运行；仅在你主动开启匿名统计时，完成后发送匿名汇总事件。</div></div></div>`;
       return;
@@ -1787,7 +1923,7 @@ function liteBoot() {
       </div></div>`;
       return;
     }
-    p.innerHTML = `${header}<div class="ig-scroll">${renderSummary()}<div class="ig-tabs">${renderTabs()}</div>${renderTabContent()}<input type="file" data-th-import accept="application/json,.json" style="display:none"><div class="ig-footer">IndexGuard Lite v1.4.0 · 本地运行 · 匿名统计默认关闭，仅开启后上报匿名汇总</div></div>`;
+    p.innerHTML = `${header}<div class="ig-scroll">${renderSummary()}<div class="ig-tabs">${renderTabs()}</div>${renderTabContent()}<input type="file" data-th-import accept="application/json,.json" style="display:none"><div class="ig-footer">IndexGuard Lite v1.5.0 · 本地运行 · 匿名统计默认关闭，仅开启后上报匿名汇总</div></div>`;
   }
 
   function renderSummary() {
@@ -1937,7 +2073,29 @@ function liteBoot() {
 
   function renderSettings() {
     const on = state.telemetryEnabled === true;
-    return `<div class="ig-notice" style="background:#0f172a;border-color:#334155;color:#e2e8f0">
+    const lic = state.license || liteDefaultLicense();
+    const active = lic.plan && lic.plan !== 'free';
+    const planName = lic.planName || litePlanLabel(lic.plan);
+    const expiresText = lic.expiresAt ? String(lic.expiresAt).slice(0, 10) : '长期有效';
+    const keyMask = lic.key ? `${lic.key.slice(0, 8)}…${lic.key.slice(-4)}` : '';
+    const licenseMsg = state.licenseMsg ? `<div class="${state.licenseOk ? 'ig-notice' : 'ig-error'}" style="margin-top:8px">${liteEsc(state.licenseMsg)}</div>` : '';
+    const licenseCard = `<div class="ig-report-card" style="margin-bottom:8px">
+      <h4>许可证 / Plan</h4>
+      <p style="margin:0 0 6px">当前套餐：<strong>${liteEsc(planName)}</strong>${active ? ` · 到期：${liteEsc(expiresText)}${keyMask ? ` · 本机授权码 ${liteEsc(keyMask)}` : ''}` : ' · 单页本地体检永久免费'}</p>
+      <p class="ig-muted" style="margin:0 0 8px">${active ? '授权码仅保存在本机浏览器；Pro / Team / Enterprise 的批量、站点级和团队能力将在对应版本中逐步开放。' : 'Free / Community 保持单页体检完整可用；Pro / Team / Enterprise 授权码可在这里激活，面向批量、站点级与团队能力。'}</p>
+      <div class="ig-formrow" style="align-items:stretch;gap:6px;flex-wrap:wrap">
+        <label style="min-width:120px;flex:0 0 auto">授权码 / License key</label>
+        <input class="ig-input" data-license-key placeholder="${active ? '已激活；输入新授权码可切换' : 'IG1-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX'}" autocomplete="off" spellcheck="false" style="min-width:180px;flex:1">
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        <button class="ig-btn primary" data-act="activate-license" ${state.licenseBusy ? 'disabled' : ''}>${state.licenseBusy ? '验证中…' : '激活 / 更新授权'}</button>
+        ${active ? '<button class="ig-btn" data-act="clear-license">解除本机授权</button>' : ''}
+        <a class="ig-btn" href="${LITE_PRICING_URL}" target="_blank" rel="noopener" style="text-decoration:none;display:inline-block">查看套餐 / Pricing</a>
+      </div>
+      ${licenseMsg}
+      <p class="ig-muted" style="margin:8px 0 0">激活时仅将授权码发送到 IndexGuard 许可证服务校验，不发送页面内容、URL 或浏览历史。</p>
+    </div>`;
+    return `${licenseCard}<div class="ig-notice" style="background:#0f172a;border-color:#334155;color:#e2e8f0">
       <div style="display:flex;gap:12px;align-items:flex-start;justify-content:space-between">
         <div><div style="font-weight:700;color:#f1f5f9">匿名使用统计（默认关闭）</div><div class="ig-muted" style="margin-top:3px">只有在你自己勾选开启后，IndexGuard Lite 才会在扫描完成或导出报告时发送一条匿名汇总事件；关闭后立即停止发送。</div></div>
         <label style="display:flex;gap:6px;align-items:center;cursor:pointer;white-space:nowrap;font-weight:700;color:${on ? '#a7f3d0' : '#fde68a'}"><input type="checkbox" data-telemetry-toggle ${on ? 'checked' : ''}> ${on ? '已开启' : '未开启'}</label>
@@ -1959,6 +2117,42 @@ function liteBoot() {
     </div>`;
   }
 
+  function liteLicenseShouldRefresh(lic) {
+    if (!lic || !lic.key || !lic.plan || lic.plan === 'free') return false;
+    const verifiedAt = Date.parse(lic.verifiedAt || '');
+    return !Number.isFinite(verifiedAt) || (Date.now() - verifiedAt) > 24 * 60 * 60 * 1000;
+  }
+
+  async function refreshLicenseIfNeeded() {
+    const lic = state.license;
+    if (!liteLicenseShouldRefresh(lic)) return;
+    try {
+      const data = await liteVerifyLicense(lic.key);
+      const next = {
+        ...lic,
+        plan: data.plan || lic.plan,
+        planName: data.planName || litePlanLabel(data.plan || lic.plan),
+        label: data.label || lic.label || '',
+        expiresAt: data.expiresAt || lic.expiresAt || null,
+        features: Array.isArray(data.features) ? data.features : lic.features,
+        limits: data.limits && typeof data.limits === 'object' ? data.limits : lic.limits,
+        verifiedAt: data.verifiedAt || new Date().toISOString(),
+      };
+      state.license = next;
+      liteSaveLicense(next);
+      render();
+    } catch (error) {
+      const code = error && error.code;
+      if (code === 'revoked' || code === 'expired' || code === 'invalid_license' || code === 'invalid_key_format') {
+        state.license = liteDefaultLicense();
+        liteSaveLicense(state.license);
+        state.licenseMsg = liteLicenseErrorMessage(code);
+        state.licenseOk = false;
+        render();
+      }
+    }
+  }
+
   function exportReport(format) {
     const r = state.report;
     if (!r) return;
@@ -1969,6 +2163,8 @@ function liteBoot() {
     else liteDownload(base + '.json', JSON.stringify(r, null, 2), 'application/json;charset=utf-8');
     liteTrackExport(format);
   }
+
+  refreshLicenseIfNeeded();
 }
 
 liteBoot();
