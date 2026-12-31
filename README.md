@@ -6,7 +6,7 @@
 
 [![GreasyFork](https://img.shields.io/badge/GreasyFork-IndexGuard%20Lite-ff6b35)](https://greasyfork.org/en/scripts/613776)
 [![OpenUserJS](https://img.shields.io/badge/OpenUserJS-IndexGuard%20Lite-1f6feb)](https://openuserjs.org/scripts/IndexGuard/IndexGuard_Lite_·_页面索引体检)
-[![Version](https://img.shields.io/badge/version-1.6.0-blue)](https://github.com/yysam123456-source/indexguard)
+[![Version](https://img.shields.io/badge/version-1.7.0-blue)](https://github.com/yysam123456-source/indexguard)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/yysam123456-source/indexguard)
 [![Userscript](https://img.shields.io/badge/userscript-Tampermonkey%20%2F%20ScriptCat-orange)](https://greasyfork.org/en/scripts/613776)
 [![Launched on Fazier](https://fazier.com/api/v1//public/badges/launch_badges.svg?badge_type=launched&theme=light)](https://fazier.com/)
@@ -29,9 +29,9 @@
 
 ## 产品形态 / Product forms
 
-- **Community Userscript**：`indexguard-lite.user.js`，免费单页本地体检（当前主形态）。
+- **Community Userscript**：`indexguard-lite.user.js`，免费轻量工作台（当前主形态）：单页体检 + 批量 URL（单次 ≤10，后台标签页顺序扫描并复用当前登录态）+ 同源静态站点扫描（≤50 页，不执行 JS，含 5 条站点级规则）+ 多快照历史（最近 30 URL × 10 次快照，含 fixed/added 对比）+ 浏览器内定时复检（最多 3 个单页任务、最短 60 分钟、仅浏览器打开时生效）+ 配置/历史/定时备份导入导出 + HTML/Markdown/JSON 及浏览器打印 PDF；商业化入口保持隐藏。
 - **Pro Chrome Extension**：`products/chrome-extension/`，MV3 基础壳，复用同一核心；`npm run build:products` 同步脚本。
-- **Studio Desktop**：`products/desktop/`，Electron 桌面端，除单页审计外已支持批量 URL 扫描、站点 sitemap / robots / 静态+渲染链接发现、站点级规则聚合、多快照历史趋势对比、定时巡检（部分失败标记、启停、改间隔、重启恢复）、失败重试与取消，以及 HTML / Markdown / JSON / PDF 报告导出；站点级 5 项与页面级 43 项阈值均可在界面手填覆盖或恢复默认；支持报告品牌模板（品牌名/标题/Logo/主题色/页脚）、报告自动清理、托盘常驻与系统通知、可选 Pro 授权激活（默认不锁功能，`INDEXGUARD_ENFORCE_PRO=1` 开启门禁）（UX 优化后新增单页自动注入并自动扫描、进度条/ETA/取消与失败页重试、结果搜索/筛选/排序/展开与跨页高频问题排行、页面阈值分组搜索与自动保存、模式页签、批量输入实时校验与 txt/csv 导入、站点发现可视化、定时任务卡片倒计时/运行历史/编辑、导出格式勾选与可点开报告、品牌实时预览/重置、首次引导、备份导出/导入与快捷键；全量验收 66/66 通过（功能/界面 63 项 + 万页级压力 3 项），v0.2.0）。macOS 本地打包产出 `dist/IndexGuard Studio.app`、`.zip`、`.dmg`；Chrome 扩展包产出 `dist/indexguard-chrome-v1.6.0.zip`。
+- **Studio Desktop**：`products/desktop/`，Electron 桌面端（付费高阶版，与油猴轻量版形成规模/自动化/交付差异）：除单页审计外已支持批量 URL 扫描、站点 sitemap / robots / 静态+渲染链接发现、站点级规则聚合、多快照历史趋势对比、定时巡检（部分失败标记、启停、改间隔、重启恢复）、失败重试与取消，以及 HTML / Markdown / JSON / PDF 报告导出；站点级 5 项与页面级 43 项阈值均可在界面手填覆盖或恢复默认；支持报告品牌模板（品牌名/标题/Logo/主题色/页脚）、报告自动清理、托盘常驻与系统通知、可选 Pro 授权激活（默认不锁功能，`INDEXGUARD_ENFORCE_PRO=1` 开启门禁）（UX 优化后新增单页自动注入并自动扫描、进度条/ETA/取消与失败页重试、结果搜索/筛选/排序/展开与跨页高频问题排行、页面阈值分组搜索与自动保存、模式页签、批量输入实时校验与 txt/csv 导入、站点发现可视化、定时任务卡片倒计时/运行历史/编辑、导出格式勾选与可点开报告、品牌实时预览/重置、首次引导、备份导出/导入与快捷键；全量验收 66/66 通过（功能/界面 63 项 + 万页级压力 3 项），v0.2.0）。macOS 本地打包产出 `dist/IndexGuard Studio.app`、`.zip`、`.dmg`；Chrome 扩展包产出 `dist/indexguard-chrome-v1.7.0.zip`。
 
 ### 整站扫描：标准模式 vs 全站全量扫描（Pro）
 
@@ -59,7 +59,7 @@
 
 **English**: Standard site scan is capped at 50 pages (sitemap up to 3 files / sitemapindex depth 2, or same-host BFS depth 6). **Full-site scan (Pro)** supports four sources: auto (sitemap first, links fallback), sitemap-only (up to 200 sitemap files, depth 3), same-host links (for no-sitemap / SPA sites, rendered links and GET form actions expanded to a configurable depth 0–10; POST forms are never submitted automatically), and imported URL lists (paste or import txt/csv/sitemap XML, up to 50,000 URLs, no link expansion, cross-domain allowed). It supports include/exclude path wildcards, skipping query-string URLs, query canonicalization (drops utm_*/gclid/fbclid and sorts remaining params), sitemap `lastmod` filter, incremental modes (content changes via ETag/Last-Modified HEAD comparison, or previously problematic pages only), shared login window session (cookies reused by scans), optional subdomain scope, per-page delay 0–10,000ms, pause/resume across restarts, up to 50,000 URLs (default 10,000), retry-failed-only for full jobs (failed URLs rescanned and merged into the original detail JSONL and report), per-page details in `full-scan-results.jsonl`, scheduled full-site jobs, a compact HTML/MD/JSON summary, and a 66/66 local acceptance suite (63 functional/UI + 3 stress checks: 10,000-URL discovery/queue and a 120-page real-render throughput benchmark). To scan a 10k+ page site: Site mode → choose source → set start URL or URL list → set max URLs → Start; expect hours for 10k pages, tray is fine. If filters match nothing the app reports “no URLs left after filters” instead of silently scanning the homepage. Pro gating follows the same switch as other desktop Pro features (`INDEXGUARD_ENFORCE_PRO=1` enforces; default is not enforced). Self-serve checkout is not open yet; license keys are issued manually.
 - **Team / Enterprise**：规划中，路线见 [docs/commercialization-roadmap.md](docs/commercialization-roadmap.md)。
-- **授权底座（v1.6.0）**：授权码、套餐与 Worker 校验底座保留在核心中，但油猴版当前通过 `LITE_COMMERCIAL_UI = false` 隐藏许可证与套餐入口，保持免费单页体检完整；收费能力待后续阶段再启用。套餐说明见 [定价区](https://yysam123456-source.github.io/indexguard/#pricing)。
+- **授权底座（v1.7.0）**：授权码、套餐与 Worker 校验底座保留在核心中，但油猴版当前通过 `LITE_COMMERCIAL_UI = false` 隐藏许可证与套餐入口，保持免费单页体检完整；收费能力待后续阶段再启用。套餐说明见 [定价区](https://yysam123456-source.github.io/indexguard/#pricing)。
 
 ## 给谁用
 
@@ -82,7 +82,7 @@
 
 每条问题都包含：**实测值、判定条件、当前阈值、修复建议、复测方法**；面板分为「问题 / 通过 / 未测 / 阈值 / 报告 / 设置」六页，G-DIR 准入逐项可见。支持导出 HTML、Markdown、JSON 报告，并对同一 URL 做前后两次扫描对比。
 
-> Lite 口径：单页快检，本地运行，不包含批量站点扫描等重型能力。
+> Lite 口径：免费轻量工作台，本地运行。单页 56 条规则完整（含 G-DIR）；批量最多 10 个 URL；站点扫描仅当前同源、静态抓取不执行 JS、最多 50 页并含 5 条站点级规则；历史保留 30 URL × 10 次快照；定时最多 3 个单页任务、最短 60 分钟且仅浏览器打开时生效；PDF 通过浏览器打印/另存。桌面端保留渲染级大规模全站扫描（默认 10,000 / 最高 50,000 URL）、批量 50、常驻后台/托盘、全站定时、登录窗口、子域名、增量模式、断点续扫与失败重试合并、跨站/URL 清单、品牌报告模板与直接 PDF 导出等高阶能力。
 
 ## 43 项阈值可调
 

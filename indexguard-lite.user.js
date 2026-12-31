@@ -1,12 +1,14 @@
 // ==UserScript==
 // @name         IndexGuard Lite · 页面索引体检
 // @namespace    https://indexguard.app/
-// @version      1.6.0
-// @description  在任意网页一键完成单页索引体检：56 条普适规则、43 项可调阈值、证据与修复建议、A–D 评分、G-DIR 准入预检，并可导出 HTML / Markdown / JSON 报告。全部本地运行，默认不上传任何数据；可选匿名使用统计默认关闭。
+// @version      1.7.0
+// @description  在任意网页完成索引体检：单页 56 条规则、43 项可调阈值、证据与修复建议、A–D 评分、G-DIR 准入预检；免费轻量工作台支持批量 URL（≤10）、同源静态站点扫描（≤50 页，含 5 条站点级规则）、多快照历史、浏览器内定时复检与 HTML / Markdown / JSON / 打印 PDF 报告。全部本地运行，默认不上传任何数据。
 // @author       IndexGuard
 // @match        *://*/*
 // @grant        GM_getValue
 // @grant        GM_setValue
+// @grant        GM_openInTab
+// @grant        GM_notification
 // @run-at       document-idle
 // @noframes
 // @license      MIT
@@ -877,7 +879,8 @@ function liteHeadersObj(h) {
 function liteAbsUrl(u, base) { try { return new URL(u, base).href; } catch (e) { return ''; } }
 
 // 站点级检查（robots + sitemap + 抽样死链），与扩展端 scanner.collectSiteChecks 同口径
-async function liteCollectSiteChecks(url, sampleSize) {
+async function liteCollectSiteChecks(url, sampleSize, options) {
+  options = options || {};
   const u = new URL(url);
   const origin = u.origin;
   const out = {};
@@ -940,11 +943,12 @@ async function liteCollectSiteChecks(url, sampleSize) {
   out.sitemapDead = dead;
   out.sitemap3xx = three;
   out.sitemapDisallowed = disallowed;
+  if (options.withContext) return { checks: out, urls, robots, origin, host: u.host };
   return out;
 }
 
-async function liteScan(pageType) {
-  const url = location.href;
+async function liteScan(pageType, scanUrl) {
+  const url = scanUrl || location.href;
   const main = await mainProbe();
   const dom = domProbe();
 
@@ -1043,7 +1047,7 @@ async function liteScan(pageType) {
 }
 
 // ---------- Lite 报告层（v1.3） ----------
-const LITE_VERSION = '1.6.0';
+const LITE_VERSION = '1.7.0';
 const LITE_COMMERCIAL_UI = false; // 油猴版暂不展示商业化授权入口，保留能力供桌面/扩展启用
 const LITE_TELEMETRY_ENDPOINT = 'https://indexguard-telemetry.yysam123456.workers.dev/event';
 const LITE_LICENSE_VERIFY_ENDPOINT = 'https://indexguard-telemetry.yysam123456.workers.dev/license/verify';
@@ -1051,10 +1055,24 @@ const LITE_PRICING_URL = 'https://yysam123456-source.github.io/indexguard/#prici
 const LITE_PLAN_LABELS = { free: 'Community', pro: 'Pro', team: 'Team', enterprise: 'Enterprise' };
 const LITE_STORE_KEYS = {
   overrides: 'indexguard.lite.overrides.v1',
-  history: 'indexguard.lite.history.v1',
+  history: 'indexguard.lite.history.v2',
+  historyLegacy: 'indexguard.lite.history.v1',
   telemetry: 'indexguard.lite.telemetry.v1',
   license: 'indexguard.lite.license.v1',
+  batch: 'indexguard.lite.batch.v1',
+  site: 'indexguard.lite.site.v1',
+  schedules: 'indexguard.lite.schedules.v1',
+  scheduleLock: 'indexguard.lite.schedule.lock.v1',
 };
+// 免费轻量工作台边界（与桌面付费版的规模/渲染级能力区分）
+const LITE_BATCH_MAX = 10;
+const LITE_BATCH_TIMEOUT_MS = 75000;
+const LITE_SITE_MAX_PAGES = 50;
+const LITE_HISTORY_URLS = 30;
+const LITE_HISTORY_SNAPSHOTS = 10;
+const LITE_SCHEDULES_MAX = 3;
+const LITE_SCHEDULE_MIN_MINUTES = 60;
+const LITE_SCHEDULE_TICK_MS = 60000;
 
 const LITE_FIELD_LABELS = {
   'http.status': 'HTTP 状态码',
@@ -1225,25 +1243,804 @@ function liteSaveOverrides(overrides) {
   liteStoreSet(LITE_STORE_KEYS.overrides, overrides || {});
 }
 
-function liteSnap(r) {
+// ---------- 轻量工作台（v1.7）：批量 / 站点 / 多快照历史 / 浏览器内定时 ----------
+function liteNowIso() { return new Date().toISOString(); }
+
+function liteCleanUrl(url, base) {
+  try {
+    const u = new URL(String(url || ''), base || location.href);
+    u.hash = '';
+    return u.href;
+  } catch (e) { return String(url || '').trim(); }
+}
+
+function liteParseRouteMarker(hash) {
+  const h = String(hash || '');
+  let m = h.match(/^#ig-batch=([^:]+):(\d+)$/);
+  if (m) return { kind: 'batch', id: decodeURIComponent(m[1]), index: Number(m[2]) };
+  m = h.match(/^#ig-sched=(.+)$/);
+  if (m) return { kind: 'sched', id: decodeURIComponent(m[1]) };
+  return null;
+}
+
+function liteNormalizeHttpUrl(raw, base) {
+  try {
+    let s = String(raw || '').trim();
+    if (!s) return '';
+    if (!/^https?:\/\//i.test(s)) {
+      if (/^[a-z0-9.-]+\.[a-z]{2,}(\/|$)/i.test(s)) s = 'https://' + s;
+      else return '';
+    }
+    const u = new URL(s, base || location.href);
+    if (!/^https?:$/.test(u.protocol)) return '';
+    u.hash = '';
+    return u.href;
+  } catch (e) { return ''; }
+}
+
+function liteParseBatchUrls(text) {
+  const lines = String(text || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+  const urls = [];
+  const invalid = [];
+  const seen = new Set();
+  for (const line of lines) {
+    const href = liteNormalizeHttpUrl(line);
+    if (!href) { invalid.push(line); continue; }
+    if (!seen.has(href)) { seen.add(href); urls.push(href); }
+  }
+  return { urls, invalid, overLimit: Math.max(0, urls.length - LITE_BATCH_MAX) };
+}
+
+function liteLoadHistory() {
+  let raw = liteStoreGet(LITE_STORE_KEYS.history, null);
+  if (!raw) raw = liteStoreGet(LITE_STORE_KEYS.historyLegacy, null);
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [url, val] of Object.entries(raw)) {
+    let arr = [];
+    if (Array.isArray(val)) arr = val;
+    else if (val && typeof val === 'object' && typeof val.score === 'number') arr = [val];
+    arr = arr.filter((x) => x && typeof x === 'object' && typeof x.score === 'number')
+      .sort((a, b) => String(a.scannedAt || '').localeCompare(String(b.scannedAt || '')))
+      .slice(-LITE_HISTORY_SNAPSHOTS);
+    if (arr.length) out[url] = arr;
+  }
+  return out;
+}
+
+function liteSaveHistoryMap(hist) { liteStoreSet(LITE_STORE_KEYS.history, hist || {}); }
+
+function liteSnapshotOf(r) {
+  const c = r.counts || {};
   return {
     score: r.score,
     grade: r.grade,
     verdict: r.admission && r.admission.verdict,
-    issueIds: r.issues.map((i) => i.ruleId),
-    scannedAt: r.meta && r.meta.scannedAt,
+    issueIds: (r.issues || []).map((i) => i.ruleId),
+    issues: (r.issues || []).length,
+    passed: c.passed || 0,
+    notMeasured: c.notMeasured || 0,
+    evaluated: c.evaluated || 0,
+    scannedAt: (r.meta && r.meta.scannedAt) || liteNowIso(),
   };
 }
 
-function liteSaveHistory(url, r) {
-  const hist = liteStoreGet(LITE_STORE_KEYS.history, {}) || {};
-  hist[url] = liteSnap(r);
-  const entries = Object.entries(hist)
-    .sort((a, b) => String((b[1] && b[1].scannedAt) || '').localeCompare(String((a[1] && a[1].scannedAt) || '')))
-    .slice(0, 30);
+function liteHistoryPush(url, report) {
+  const key = liteCleanUrl(url || (report && report.meta && report.meta.url) || '');
+  if (!key) return liteLoadHistory();
+  const hist = liteLoadHistory();
+  const arr = Array.isArray(hist[key]) ? hist[key].slice() : [];
+  arr.push(liteSnapshotOf(report));
+  hist[key] = arr.slice(-LITE_HISTORY_SNAPSHOTS);
+  const entries = Object.entries(hist).sort((a, b) => {
+    const ta = String((a[1][a[1].length - 1] || {}).scannedAt || '');
+    const tb = String((b[1][b[1].length - 1] || {}).scannedAt || '');
+    return tb.localeCompare(ta);
+  }).slice(0, LITE_HISTORY_URLS);
   const next = {};
   for (const [k, v] of entries) next[k] = v;
-  liteStoreSet(LITE_STORE_KEYS.history, next);
+  liteSaveHistoryMap(next);
+  return next;
+}
+
+function liteLatestSnapshot(url) {
+  const hist = liteLoadHistory();
+  const arr = hist[liteCleanUrl(url)] || hist[url] || [];
+  return arr.length ? arr[arr.length - 1] : null;
+}
+
+// 兼容旧调用：只写入并保留新快照格式
+function liteSaveHistory(url, r) { liteHistoryPush(url, r); }
+
+function liteWorkerBadge(text) {
+  try {
+    let el = document.getElementById('indexguard-lite-worker');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'indexguard-lite-worker';
+      el.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483647;background:#0b1220;color:#dbeafe;border:1px solid #2563eb;border-radius:9px;padding:8px 11px;font:12px/1.4 system-ui,-apple-system,"PingFang SC",sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.35);max-width:360px';
+      (document.body || document.documentElement).appendChild(el);
+    }
+    el.textContent = 'IndexGuard · ' + text;
+  } catch (e) {}
+}
+
+function liteOpenWorkerTab(url) {
+  try {
+    if (typeof GM_openInTab === 'function') {
+      GM_openInTab(url, { active: false, insert: true, setParent: true });
+      return { ok: true };
+    }
+    const w = window.open(url, '_blank');
+    if (!w) return { ok: false, error: '浏览器拦截了新标签页，请允许本站弹窗后重试' };
+    return { ok: true, tab: w };
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e || '打开标签页失败') };
+  }
+}
+
+// ---------- 批量 URL（≤10，顺序标签页扫描） ----------
+function liteLoadBatchJob() {
+  const j = liteStoreGet(LITE_STORE_KEYS.batch, null);
+  return j && j.schema === 'indexguard.lite.batch/v1' ? j : null;
+}
+
+function liteSaveBatchJob(job) {
+  job.updatedAt = liteNowIso();
+  liteStoreSet(LITE_STORE_KEYS.batch, job);
+  return job;
+}
+
+function liteBatchMarker(id, idx) { return '#ig-batch=' + encodeURIComponent(id) + ':' + idx; }
+
+function liteStartBatch(text, pageType) {
+  const parsed = liteParseBatchUrls(text);
+  if (!parsed.urls.length) return { ok: false, error: parsed.invalid.length ? '没有合法 URL（需 http/https）' : '请先粘贴至少一个 URL' };
+  if (parsed.invalid.length) return { ok: false, error: '有 ' + parsed.invalid.length + ' 行不是合法 URL：' + parsed.invalid.slice(0, 2).join('、') };
+  if (parsed.urls.length > LITE_BATCH_MAX) return { ok: false, error: `免费轻量版单次最多 ${LITE_BATCH_MAX} 个 URL，当前 ${parsed.urls.length} 个；更多请分批或使用桌面端` };
+  const running = liteLoadBatchJob();
+  if (running && running.status === 'running') return { ok: false, error: '已有批量任务正在运行，请等待完成或先取消' };
+  const job = {
+    schema: 'indexguard.lite.batch/v1',
+    id: 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    status: 'running',
+    pageType: pageType || 'website',
+    urls: parsed.urls,
+    total: parsed.urls.length,
+    index: 0,
+    results: new Array(parsed.urls.length).fill(null),
+    startedAt: liteNowIso(), updatedAt: liteNowIso(), lastProgressAt: Date.now(), finishedAt: null,
+  };
+  liteSaveBatchJob(job);
+  const opened = liteOpenWorkerTab(job.urls[0] + liteBatchMarker(job.id, 0));
+  if (!opened.ok) {
+    job.status = 'error'; job.error = opened.error; job.finishedAt = liteNowIso();
+    liteSaveBatchJob(job);
+    return { ok: false, error: opened.error, job };
+  }
+  return { ok: true, job };
+}
+
+function liteCancelBatch() {
+  const job = liteLoadBatchJob();
+  if (!job) return null;
+  if (job.status === 'running') { job.status = 'cancelled'; job.finishedAt = liteNowIso(); liteSaveBatchJob(job); }
+  return job;
+}
+
+function liteBatchTick(state) {
+  const job = liteLoadBatchJob();
+  if (!job) return;
+  if (job.status === 'running' && Number.isFinite(Number(job.index)) && job.index < job.urls.length && !job.results[job.index]) {
+    const last = Number(job.lastProgressAt) || Date.parse(job.startedAt || '') || Date.now();
+    if (Date.now() - last > LITE_BATCH_TIMEOUT_MS) {
+      const failedUrl = job.urls[job.index];
+      job.results[job.index] = { url: failedUrl, ok: false, error: '页面加载超时（>' + Math.round(LITE_BATCH_TIMEOUT_MS / 1000) + ' 秒）', scannedAt: liteNowIso() };
+      job.index = job.index + 1;
+      job.lastProgressAt = Date.now();
+      if (job.index >= job.urls.length) { job.status = 'done'; job.finishedAt = liteNowIso(); }
+      liteSaveBatchJob(job);
+      if (job.status === 'running') liteOpenWorkerTab(job.urls[job.index] + liteBatchMarker(job.id, job.index));
+    }
+  }
+  const json = JSON.stringify(job);
+  if (json !== state.batchJobJson) {
+    state.batchJobJson = json; state.batchJob = job;
+    if (state.panel && state.view === 'batch') render();
+  }
+}
+
+function liteCompactReport(report) {
+  if (!report) return null;
+  return {
+    score: report.score, grade: report.grade,
+    issues: (report.issues || []).map((i) => ({ ruleId: i.ruleId, name: i.name, severity: i.severity, layer: i.layer, impact: i.impact })),
+    issueCount: (report.issues || []).length,
+    passed: (report.counts && report.counts.passed) || 0,
+    notMeasured: (report.counts && report.counts.notMeasured) || 0,
+    evaluated: (report.counts && report.counts.evaluated) || 0,
+    totalRules: (report.counts && report.counts.totalRules) || 0,
+    verdict: report.admission && report.admission.verdict,
+    scannedAt: report.meta && report.meta.scannedAt,
+  };
+}
+
+async function liteRunBatchWorker(route) {
+  const job0 = liteLoadBatchJob();
+  if (!job0 || job0.id !== route.id || job0.status !== 'running' || Number(job0.index) !== route.index) {
+    liteWorkerBadge('批量任务已结束或被取消，可关闭标签页');
+    setTimeout(() => { try { window.close(); } catch (e) {} }, 800);
+    return;
+  }
+  const url = job0.urls[route.index] || liteCleanUrl(location.href);
+  let host = url;
+  try { host = new URL(url).host; } catch (e) {}
+  liteWorkerBadge(`批量扫描 ${route.index + 1}/${job0.urls.length} · ${host}`);
+  const started = Date.now();
+  let report = null; let err = null;
+  try {
+    const metrics = await liteScan(job0.pageType || 'website', url);
+    report = evaluate(metrics, __RULES__, __THRESHOLDS__, { mode: 'single', deviceTier: 'T2', overrides: liteLoadOverrides() });
+    if (report && report.meta) { report.meta.url = url; report.meta.finalUrl = liteCleanUrl(report.meta.finalUrl || url); }
+  } catch (e) { err = (e && e.message) ? e.message : String(e); }
+  const fresh = liteLoadBatchJob();
+  if (!fresh || fresh.id !== route.id || fresh.status !== 'running' || Number(fresh.index) !== route.index) {
+    liteWorkerBadge('批量任务已取消，可关闭标签页');
+    setTimeout(() => { try { window.close(); } catch (e) {} }, 800);
+    return;
+  }
+  fresh.results[route.index] = report
+    ? Object.assign({ ok: true, url, finalUrl: liteCleanUrl(report.meta && report.meta.finalUrl || url), error: null }, liteCompactReport(report))
+    : { ok: false, url, finalUrl: url, error: err || '扫描失败', scannedAt: liteNowIso() };
+  fresh.index = Math.max(Number(fresh.index) || 0, route.index + 1);
+  fresh.lastProgressAt = Date.now();
+  if (report) liteHistoryPush(url, report);
+  liteTrackScan(report, Date.now() - started, !!report);
+  if (fresh.index >= fresh.urls.length) {
+    fresh.status = 'done'; fresh.finishedAt = liteNowIso();
+    liteSaveBatchJob(fresh);
+    const okCount = fresh.results.filter((x) => x && x.ok).length;
+    liteWorkerBadge(`批量完成 ${okCount}/${fresh.urls.length}，可关闭标签页`);
+    setTimeout(() => { try { window.close(); } catch (e) {} }, 1600);
+    return;
+  }
+  liteSaveBatchJob(fresh);
+  liteWorkerBadge(`下一页面 ${fresh.index + 1}/${fresh.urls.length}`);
+  setTimeout(() => { location.replace(fresh.urls[fresh.index] + liteBatchMarker(fresh.id, fresh.index)); }, 280);
+}
+
+function liteAggregateTopIssues(reports, limit) {
+  const map = new Map();
+  for (const r of reports) {
+    for (const i of ((r && r.issues) || [])) {
+      const cur = map.get(i.ruleId) || { ruleId: i.ruleId, name: i.name, severity: i.severity, impact: i.impact || 0, count: 0 };
+      cur.count += 1;
+      if ((i.impact || 0) > cur.impact) cur.impact = i.impact || 0;
+      map.set(i.ruleId, cur);
+    }
+  }
+  return [...map.values()].sort((a, b) => (b.count - a.count) || (b.impact - a.impact)).slice(0, limit || 10);
+}
+
+// ---------- 站点级规则评估（单页 API 与静态站点扫描共用） ----------
+function liteEvaluateSite(site, options) {
+  site = site || {}; options = options || {};
+  const batchIds = new Set(__RULES__.rules.filter((r) => r.scope === 'batch').map((r) => r.id));
+  const metrics = {
+    meta: { url: site.url || '', pageType: site.pageType || 'website', lang: site.lang || 'en', scannedAt: liteNowIso(), tier: 'T2' },
+    http: {}, content: {}, runtime: {}, perf: {}, stability: {}, gdir: {},
+    seo: site.seo && typeof site.seo === 'object' ? site.seo : {},
+    site: site.site && typeof site.site === 'object' ? site.site : {},
+  };
+  const overrides = options && options.overrides && typeof options.overrides === 'object' ? options.overrides : {};
+  const r = evaluate(metrics, __RULES__, __THRESHOLDS__, { mode: 'batch', deviceTier: 'T2', overrides });
+  const issues = r.issues.filter((i) => batchIds.has(i.ruleId));
+  const passed = r.passed.filter((i) => batchIds.has(i.ruleId));
+  const notMeasured = r.notMeasured.filter((i) => batchIds.has(i.ruleId));
+  return {
+    mode: 'batch', issues, passed, notMeasured,
+    evaluated: issues.length + passed.length, total: batchIds.size,
+    thresholdsHash: r.thresholdsHash, isDefaultThresholds: r.isDefaultThresholds, thresholdDiff: r.thresholdDiff || [],
+  };
+}
+
+// ---------- 同源轻量静态站点扫描（≤50 页，不执行 JS） ----------
+function liteExtractPageLinks(doc, baseUrl) {
+  const out = [];
+  const seen = new Set();
+  if (!doc || !doc.querySelectorAll) return out;
+  for (const a of Array.from(doc.querySelectorAll('a[href]'))) {
+    const raw = a.getAttribute('href');
+    if (!raw || /^(javascript:|mailto:|tel:|#)/i.test(raw.trim())) continue;
+    try {
+      const u = new URL(raw, baseUrl);
+      if (!/^https?:$/.test(u.protocol)) continue;
+      u.hash = '';
+      if (!seen.has(u.href)) { seen.add(u.href); out.push(u.href); }
+    } catch (e) {}
+  }
+  return out;
+}
+
+function liteStaticMetrics(url, finalUrl, status, headers, html, elapsedMs, seoChecks) {
+  let doc = null;
+  try { doc = new DOMParser().parseFromString(String(html || ''), 'text/html'); } catch (e) { doc = null; }
+  const base = finalUrl || url;
+  const langAttr = doc && doc.documentElement ? String(doc.documentElement.getAttribute('lang') || '').toLowerCase() : '';
+  const lang = isCjkLang(langAttr) ? 'cjk' : 'latin';
+  const titleText = doc ? String(doc.title || '') : '';
+  const tl = titleLengths(titleText);
+  const md = doc ? doc.querySelector('meta[name="description"]') : null;
+  const descriptionLen = md ? String(md.getAttribute('content') || '').length : 0;
+  const h1Count = doc ? doc.querySelectorAll('h1').length : 0;
+  const canon = doc ? doc.querySelector('link[rel="canonical"]') : null;
+  let canonicalPresent = !!canon; let canonicalSelf = false; let canonicalSameOrigin = false;
+  if (canon) {
+    try {
+      const abs = new URL(canon.getAttribute('href') || '', base).href;
+      const strip = (x) => String(x).replace(/#.*$/, '').replace(/\/$/, '');
+      canonicalSelf = strip(abs) === strip(base);
+      canonicalSameOrigin = new URL(abs).origin === new URL(base).origin;
+    } catch (e) {}
+  }
+  const robotsMeta = doc ? doc.querySelector('meta[name="robots"]') : null;
+  const noindex = (robotsMeta ? /noindex/i.test(robotsMeta.getAttribute('content') || '') : false) || isNoindexHeader(headers || {});
+  const imgs = doc ? Array.from(doc.querySelectorAll('img')) : [];
+  const imagesTotal = imgs.length;
+  const imagesMissingAlt = imgs.filter((i) => !i.hasAttribute('alt') || String(i.getAttribute('alt') || '').trim() === '').length;
+  const ld = doc ? Array.from(doc.querySelectorAll('script[type="application/ld+json"]')) : [];
+  let ldErrors = 0;
+  for (const s of ld) {
+    try { const t = String(s.textContent || '').trim(); if (!t) throw new Error('empty'); JSON.parse(t); } catch (e) { ldErrors += 1; }
+  }
+  let words = { cjk: 0, latin: 0 };
+  try {
+    if (doc && doc.body) {
+      const clone = doc.body.cloneNode(true);
+      for (const n of Array.from(clone.querySelectorAll('script,style,noscript,template,svg'))) { try { n.remove(); } catch (e) {} }
+      words = countWords(clone.textContent || '');
+    }
+  } catch (e) {}
+  let mixed = 0;
+  if (String(base).startsWith('https:') && doc) {
+    for (const el of Array.from(doc.querySelectorAll('[src],[href]'))) {
+      for (const attr of ['src', 'href']) {
+        const v = el.getAttribute && el.getAttribute(attr);
+        if (v && /^http:\/\//i.test(String(v).trim())) mixed += 1;
+      }
+    }
+  }
+  const links = liteExtractPageLinks(doc, base);
+  const metrics = {
+    meta: { url: liteCleanUrl(url), finalUrl: liteCleanUrl(base), pageType: 'website', lang, tier: 'T2', scannedAt: liteNowIso(), channel: 'userscript-site-static', note: '静态 HTML 抓取，不执行 JS；运行时/性能/交互规则记为未测' },
+    http: { status: status || undefined, redirectHops: (liteCleanUrl(url) !== liteCleanUrl(base)) ? 1 : 0, ttfbMs: Math.round(elapsedMs || 0) },
+    content: {
+      titleLenLatin: tl.latin, titleLenCjk: tl.cjk, titleText,
+      descriptionLen, h1Count, canonicalPresent, canonicalSelf, canonicalSameOrigin, noindex,
+      imagesTotal, imagesMissingAlt, wordsCjk: words.cjk, wordsLatin: words.latin,
+      jsonLdCount: ld.length, jsonLdParseErrors: ldErrors, mixedContent: mixed,
+    },
+    runtime: {}, perf: {},
+    seo: seoChecks && typeof seoChecks === 'object' ? seoChecks : {},
+    stability: hostHeuristics(base, titleText),
+    gdir: {
+      iframeEmbeddable: headers && Object.keys(headers).length ? isIframeEmbeddable(headers) : undefined,
+      allHttps: String(base).startsWith('https:') ? mixed === 0 : false,
+      loginGate: doc && doc.querySelector('input[type="password"]') ? true : undefined,
+    },
+  };
+  return { metrics, links, titleText, doc, lang };
+}
+
+function liteComputeSiteMetricsFromPages(startUrl, pages, discovery, overrides) {
+  const okPages = (pages || []).filter((p) => p && p.ok && p.metrics && p.report);
+  const norm = (u) => liteCleanUrl(u);
+  const pageUrls = new Set();
+  for (const p of okPages) { pageUrls.add(norm(p.url)); if (p.finalUrl) pageUrls.add(norm(p.finalUrl)); }
+  const inbound = new Map();
+  const edges = new Map();
+  for (const p of okPages) {
+    const source = norm(p.finalUrl || p.url);
+    const list = [];
+    for (const raw of (p.links || [])) {
+      const target = norm(raw);
+      if (!pageUrls.has(target) || target === source) continue;
+      list.push(target);
+      inbound.set(target, (inbound.get(target) || 0) + 1);
+    }
+    edges.set(source, list);
+  }
+  const startNorm = norm(startUrl);
+  let orphanCount = 0;
+  for (const p of okPages) {
+    const key = norm(p.finalUrl || p.url);
+    if (key === startNorm || key === norm(p.url) && norm(p.url) === startNorm) continue;
+    if (!inbound.get(key) && !inbound.get(norm(p.url))) orphanCount += 1;
+  }
+  const orphanShare = okPages.length ? Math.round((orphanCount / okPages.length) * 100) / 100 : 0;
+  const depths = discovery && discovery.depths ? discovery.depths : {};
+  let maxDepth = 0;
+  for (const v of Object.values(depths)) maxDepth = Math.max(maxDepth, Number(v) || 0);
+  const titleCounts = new Map();
+  let thinCount = 0;
+  const bt = buildThresholds(__THRESHOLDS__, overrides || {});
+  const thinCjk = Number(bt.values['seo.thinWordsCJK']) || 300;
+  const thinLatin = Number(bt.values['seo.thinWordsLatin']) || 150;
+  for (const p of okPages) {
+    const title = String((p.metrics && p.metrics.content && p.metrics.content.titleText) || '').trim().toLowerCase();
+    if (title) titleCounts.set(title, (titleCounts.get(title) || 0) + 1);
+    const lang = String((p.metrics.meta && p.metrics.meta.lang) || '').toLowerCase();
+    const isCjk = /^(zh|ja|ko|cjk)/.test(lang) || lang === 'cjk';
+    const wc = Number(p.metrics.content && p.metrics.content.wordsCjk) || 0;
+    const wl = Number(p.metrics.content && p.metrics.content.wordsLatin) || 0;
+    if ((isCjk && wc < thinCjk) || (!isCjk && wl < thinLatin)) thinCount += 1;
+  }
+  const maxDupTitlePages = titleCounts.size ? Math.max(...titleCounts.values()) : 0;
+  const thinShare = okPages.length ? Math.round((thinCount / okPages.length) * 100) / 100 : 0;
+  return {
+    url: startUrl, pageType: 'website',
+    seo: {
+      sitemapUrlCount: Number(discovery && discovery.sitemapUrlCount) || 0,
+      sitemapLastmodCount: Number(discovery && discovery.sitemapLastmodCount) || 0,
+    },
+    site: { orphanShare, maxDepth, maxDupTitlePages, thinShare },
+  };
+}
+
+async function liteRunSiteScan(options, hooks) {
+  options = options || {}; hooks = hooks || {};
+  const startRaw = liteNormalizeHttpUrl(options.startUrl || (location.origin + '/'), location.href);
+  if (!startRaw) throw new Error('起始 URL 不合法');
+  const startU = new URL(startRaw);
+  if (startU.origin !== location.origin) throw new Error('油猴轻量站点扫描仅支持当前页面同源站点（' + location.origin + '）；跨站、全网或渲染级大站请用桌面端');
+  const startUrl = liteCleanUrl(startRaw);
+  const maxPages = Math.max(1, Math.min(LITE_SITE_MAX_PAGES, Number.parseInt(options.maxPages, 10) || 30));
+  const overrides = options.overrides && typeof options.overrides === 'object' ? options.overrides : liteLoadOverrides();
+  const startedAt = Date.now();
+  const shouldCancel = () => Boolean(hooks.shouldCancel && hooks.shouldCancel());
+  const reportProgress = (p) => { try { if (hooks.onProgress) hooks.onProgress(p); } catch (e) {} };
+  reportProgress({ phase: 'discover', done: 0, total: 0, message: '读取 robots / sitemap…' });
+  const ctx = await liteCollectSiteChecks(startUrl, 8, { withContext: true });
+  const seoChecks = ctx.checks;
+  const robots = ctx.robots || parseRobots('');
+  const host = startU.host;
+  const sitemapLocs = [];
+  const seenSitemap = new Set();
+  for (const item of (ctx.urls || [])) {
+    try {
+      const u = new URL(item.loc, ctx.origin);
+      if (u.host !== host) continue;
+      u.hash = '';
+      if (isDisallowedByRobots(robots, u)) continue;
+      if (!seenSitemap.has(u.href)) { seenSitemap.add(u.href); sitemapLocs.push(u.href); }
+    } catch (e) {}
+    if (sitemapLocs.length >= 5000) break;
+  }
+  const useSitemap = sitemapLocs.length > 0;
+  const source = useSitemap ? 'sitemap' : 'links';
+  const queue = [];
+  const seen = new Set();
+  const depths = {};
+  if (useSitemap) {
+    queue.push({ url: startUrl, depth: 0 });
+    seen.add(startUrl); depths[startUrl] = 0;
+    for (const loc of sitemapLocs) {
+      if (queue.length >= maxPages) break;
+      const clean = liteCleanUrl(loc);
+      if (!seen.has(clean)) { seen.add(clean); depths[clean] = 1; queue.push({ url: clean, depth: 1 }); }
+    }
+  } else {
+    queue.push({ url: startUrl, depth: 0 });
+    seen.add(startUrl); depths[startUrl] = 0;
+  }
+  const pages = []; const internal = [];
+  let processed = 0; let skipped = 0; let failed = 0;
+  const maxLinkDepth = 3;
+  while (queue.length && processed + failed < maxPages) {
+    if (shouldCancel()) break;
+    const item = queue.shift();
+    processed += 1;
+    reportProgress({ phase: 'scan', done: processed + failed - 1, total: Math.min(maxPages, processed + failed - 1 + queue.length), url: item.url });
+    let status = 0; let headers = {}; let html = ''; let finalUrl = item.url; let ok = false; let err = null;
+    const t0 = performance.now();
+    try {
+      const res = await fetch(item.url, { credentials: 'same-origin', cache: 'no-store', redirect: 'follow' });
+      const ms = performance.now() - t0;
+      status = res.status; headers = liteHeadersObj(res.headers); finalUrl = liteCleanUrl(res.url || item.url);
+      const ct = String(headers['content-type'] || '').toLowerCase();
+      if (res.ok && (!ct || ct.includes('html') || ct.includes('xml') || ct.includes('text/'))) {
+        html = await res.text();
+        ok = true;
+        const parsed = liteStaticMetrics(item.url, finalUrl, status, headers, html, ms, seoChecks);
+        const report = evaluate(parsed.metrics, __RULES__, __THRESHOLDS__, { mode: 'single', deviceTier: 'T2', overrides });
+        const page = { url: item.url, finalUrl, status, ok: true, error: null, depth: item.depth, metrics: parsed.metrics, links: parsed.links, report };
+        pages.push(page); internal.push(page);
+        if (!useSitemap && item.depth < maxLinkDepth) {
+          for (const link of parsed.links) {
+            if (seen.has(link)) continue;
+            try {
+              const lu = new URL(link);
+              if (lu.host !== host) continue;
+              if (isDisallowedByRobots(robots, lu)) continue;
+              if (processed + failed + queue.length >= maxPages) break;
+              seen.add(link); depths[link] = item.depth + 1;
+              queue.push({ url: link, depth: item.depth + 1 });
+            } catch (e) {}
+          }
+        }
+      } else {
+        skipped += 1;
+        pages.push({ url: item.url, finalUrl, status, ok: false, skipped: true, error: '非 HTML 或 HTTP ' + status, depth: item.depth, links: [] });
+      }
+    } catch (e) {
+      failed += 1; err = (e && e.message) ? e.message : String(e);
+      pages.push({ url: item.url, finalUrl, status, ok: false, skipped: false, error: err, depth: item.depth, links: [] });
+    }
+    reportProgress({ phase: 'scan', done: processed, total: Math.min(maxPages, processed + queue.length), url: item.url });
+    await new Promise((r) => setTimeout(r, 40));
+  }
+  const okPages = internal.filter((p) => p.ok);
+  const discovery = {
+    source, robotsStatus: seoChecks.robotsStatus, sitemapStatus: seoChecks.sitemapStatus,
+    sitemapUrlCount: seoChecks.sitemapUrlCount || 0,
+    sitemapLastmodCount: seoChecks.sitemapLastmodCount || 0,
+    discovered: seen.size, scanned: pages.length, depths, maxDepth: maxLinkDepth,
+  };
+  const siteMetrics = liteComputeSiteMetricsFromPages(startUrl, internal, discovery, overrides);
+  const siteEvaluation = liteEvaluateSite(siteMetrics, { overrides });
+  const topIssues = liteAggregateTopIssues(okPages.map((p) => p.report), 12);
+  const totalIssues = okPages.reduce((n, p) => n + p.report.issues.length, 0) + siteEvaluation.issues.length;
+  const avgScore = okPages.length ? Math.round((okPages.reduce((n, p) => n + p.report.score, 0) / okPages.length) * 10) / 10 : null;
+  const compactPages = pages.map((p) => {
+    const r = p.report;
+    return {
+      url: p.url, finalUrl: p.finalUrl || p.url, status: p.status, ok: !!p.ok, skipped: !!p.skipped, error: p.error || null,
+      depth: p.depth == null ? null : p.depth, title: String((p.metrics && p.metrics.content && p.metrics.content.titleText) || '').slice(0, 120),
+      score: r ? r.score : null, grade: r ? r.grade : null, issues: r ? r.issues.length : null,
+      p0: r ? r.issues.filter((i) => i.severity === 'P0').length : null,
+      p1: r ? r.issues.filter((i) => i.severity === 'P1').length : null,
+      evaluated: r && r.counts ? r.counts.evaluated : null, notMeasured: r && r.counts ? r.counts.notMeasured : null,
+    };
+  });
+  const siteReport = {
+    schema: 'indexguard.lite.site/v1',
+    startUrl, origin: location.origin, scannedAt: liteNowIso(), durationMs: Date.now() - startedAt,
+    source, maxPages, pages: compactPages,
+    pageCount: pages.length, okCount: okPages.length, failedCount: failed, skippedCount: skipped,
+    avgScore, totalIssues, topIssues,
+    siteMetrics, siteEvaluation,
+    discovery: { source, robotsStatus: discovery.robotsStatus, sitemapStatus: discovery.sitemapStatus, sitemapUrlCount: discovery.sitemapUrlCount, sitemapLastmodCount: discovery.sitemapLastmodCount, discovered: seen.size, maxDepth: siteMetrics.site.maxDepth },
+    thresholdOverrides: overrides,
+    cancelled: shouldCancel(),
+    limitations: [
+      '同源静态抓取：仅抓取当前页面同源站点，最多 50 页；不执行 JavaScript（SPA/懒加载页面内容可能为空或偏少）。',
+      '运行时、帧率、控制台错误、首帧、交互与 G-DIR 布局类规则在站点扫描中记为未测；需要逐页浏览器渲染请用单页体检或桌面端。',
+      '每站最多 50 页，不支持子域名、断点续扫、失败重试、增量模式、渲染级全站抓取与后台/定时全站任务（这些属于桌面端高阶能力）。',
+    ],
+  };
+  reportProgress({ phase: 'done', done: pages.length, total: pages.length, message: '完成' });
+  return siteReport;
+}
+
+function liteLoadSiteReport() {
+  const r = liteStoreGet(LITE_STORE_KEYS.site, null);
+  return r && r.schema === 'indexguard.lite.site/v1' ? r : null;
+}
+function liteSaveSiteReport(r) { try { liteStoreSet(LITE_STORE_KEYS.site, r); } catch (e) {} }
+
+// ---------- 浏览器内定时复检（最多 3 个，最短 60 分钟） ----------
+function liteLoadSchedules() {
+  const raw = liteStoreGet(LITE_STORE_KEYS.schedules, []);
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((s) => s && typeof s === 'object' && s.id && s.url).slice(0, LITE_SCHEDULES_MAX);
+}
+function liteSaveSchedules(list) { liteStoreSet(LITE_STORE_KEYS.schedules, (Array.isArray(list) ? list : []).slice(0, LITE_SCHEDULES_MAX)); }
+function liteScheduleId() { return 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+function liteAddSchedule(url, intervalMinutes) {
+  const href = liteNormalizeHttpUrl(url, location.href);
+  if (!href) return { ok: false, error: 'URL 不合法（需 http/https）' };
+  const minutes = Math.max(LITE_SCHEDULE_MIN_MINUTES, Math.min(10080, Math.round(Number(intervalMinutes) || LITE_SCHEDULE_MIN_MINUTES)));
+  const list = liteLoadSchedules();
+  const exists = list.find((s) => liteCleanUrl(s.url) === href);
+  if (exists) {
+    exists.intervalMinutes = minutes; exists.enabled = true; liteSaveSchedules(list);
+    return { ok: true, schedule: exists, updated: true };
+  }
+  if (list.length >= LITE_SCHEDULES_MAX) return { ok: false, error: `浏览器内轻量定时最多 ${LITE_SCHEDULES_MAX} 个任务；更多/常驻后台请用桌面端` };
+  const sched = { id: liteScheduleId(), url: href, intervalMinutes: minutes, enabled: true, createdAt: liteNowIso(), lastRunAt: liteNowIso(), lastTriggerAt: null, lastFinishedAt: null, lastResult: null };
+  list.push(sched); liteSaveSchedules(list);
+  return { ok: true, schedule: sched };
+}
+function liteUpdateSchedule(id, patch) {
+  const list = liteLoadSchedules();
+  const s = list.find((x) => x.id === id);
+  if (!s) return null;
+  Object.assign(s, patch || {});
+  liteSaveSchedules(list);
+  return s;
+}
+function liteDeleteSchedule(id) {
+  const list = liteLoadSchedules().filter((x) => x.id !== id);
+  liteSaveSchedules(list);
+  return list;
+}
+function liteScheduleMarker(id) { return '#ig-sched=' + encodeURIComponent(id); }
+function liteScheduleDue(list, nowMs) {
+  for (const s of (list || [])) {
+    if (s.enabled === false || !s.url) continue;
+    const last = Date.parse(s.lastRunAt || s.createdAt || '') || 0;
+    const interval = Math.max(LITE_SCHEDULE_MIN_MINUTES, Number(s.intervalMinutes) || LITE_SCHEDULE_MIN_MINUTES) * 60000;
+    if (nowMs - last >= interval) return s;
+  }
+  return null;
+}
+function liteTriggerScheduleNow(id) {
+  const s = liteUpdateSchedule(id, { lastRunAt: liteNowIso(), lastTriggerAt: liteNowIso(), enabled: true });
+  if (!s) return { ok: false, error: '任务不存在' };
+  const opened = liteOpenWorkerTab(s.url + liteScheduleMarker(s.id));
+  if (!opened.ok) return { ok: false, error: opened.error };
+  return { ok: true };
+}
+function liteScheduleTick() {
+  try {
+    const list = liteLoadSchedules();
+    if (!list.length) return;
+    const now = Date.now();
+    const due = liteScheduleDue(list, now);
+    if (!due) return;
+    const lock = Number(liteStoreGet(LITE_STORE_KEYS.scheduleLock, 0)) || 0;
+    if (lock && now - lock < 120000) return;
+    liteStoreSet(LITE_STORE_KEYS.scheduleLock, now);
+    due.lastRunAt = liteNowIso(); due.lastTriggerAt = due.lastRunAt;
+    liteSaveSchedules(list);
+    const opened = liteOpenWorkerTab(due.url + liteScheduleMarker(due.id));
+    if (!opened.ok) { liteUpdateSchedule(due.id, { lastRunError: opened.error }); }
+  } catch (e) {}
+}
+async function liteRunScheduledWorker(route) {
+  const list = liteLoadSchedules();
+  const sched = list.find((s) => s.id === route.id);
+  if (!sched) {
+    liteWorkerBadge('定时任务不存在或已删除');
+    setTimeout(() => { try { window.close(); } catch (e) {} }, 800);
+    return;
+  }
+  const url = liteCleanUrl(sched.url);
+  let host = url; try { host = new URL(url).host; } catch (e) {}
+  liteWorkerBadge('定时复检 · ' + host);
+  let report = null; let err = null;
+  try {
+    const metrics = await liteScan('website', url);
+    report = evaluate(metrics, __RULES__, __THRESHOLDS__, { mode: 'single', deviceTier: 'T2', overrides: liteLoadOverrides() });
+    if (report && report.meta) { report.meta.url = url; report.meta.finalUrl = liteCleanUrl(report.meta.finalUrl || url); }
+  } catch (e) { err = (e && e.message) ? e.message : String(e); }
+  const latest = liteLoadSchedules();
+  const target = latest.find((s) => s.id === route.id);
+  if (target) {
+    target.lastRunAt = liteNowIso(); target.lastFinishedAt = target.lastRunAt;
+    target.lastResult = report
+      ? { ok: true, score: report.score, grade: report.grade, issues: report.issues.length, scannedAt: target.lastFinishedAt }
+      : { ok: false, error: err || '扫描失败', scannedAt: target.lastFinishedAt };
+    delete target.lastRunError;
+    liteSaveSchedules(latest);
+  }
+  if (report) liteHistoryPush(url, report);
+  liteTrackScan(report, 0, !!report);
+  try {
+    if (typeof GM_notification === 'function') {
+      GM_notification({
+        title: 'IndexGuard 定时复检完成',
+        text: url + (report ? ` · ${report.score} 分 ${report.grade} 级 · ${report.issues.length} 个问题` : ' · 扫描失败：' + (err || '未知错误')),
+        timeout: 5000,
+      });
+    }
+  } catch (e) {}
+  liteWorkerBadge(report ? `定时完成 ${report.score} 分（${report.grade} 级）` : '定时扫描失败');
+  setTimeout(() => { try { window.close(); } catch (e) {} }, 1600);
+}
+
+// ---------- 备份 / 打印 / 工作台报告 ----------
+function liteExportBackup(overrides, pageType) {
+  const payload = {
+    schema: 'indexguard.lite.backup/v1', exportedAt: liteNowIso(), version: LITE_VERSION,
+    pageType: pageType || 'website', overrides: overrides || {}, history: liteLoadHistory(), schedules: liteLoadSchedules(),
+  };
+  const stamp = liteNowIso().replace(/[:.]/g, '-');
+  liteDownload('indexguard-lite-backup-' + stamp + '.json', JSON.stringify(payload, null, 2), 'application/json;charset=utf-8');
+  return payload;
+}
+function liteImportBackupData(data) {
+  if (!data || data.schema !== 'indexguard.lite.backup/v1') throw new Error('不是 IndexGuard Lite 备份文件（缺少 schema）');
+  const bt = buildThresholds(__THRESHOLDS__, data.overrides && typeof data.overrides === 'object' ? data.overrides : {});
+  if (bt.errors && bt.errors.length) throw new Error(bt.errors.map((x) => x.key + ': ' + x.msg).join('；'));
+  liteSaveOverrides(bt.overrides || {});
+  if (data.history && typeof data.history === 'object') liteSaveHistoryMap(liteNormalizeHistory(data.history));
+  if (Array.isArray(data.schedules)) {
+    const clean = data.schedules.filter((s) => s && s.id && liteNormalizeHttpUrl(s.url)).slice(0, LITE_SCHEDULES_MAX).map((s) => ({
+      id: String(s.id), url: liteNormalizeHttpUrl(s.url), intervalMinutes: Math.max(LITE_SCHEDULE_MIN_MINUTES, Number(s.intervalMinutes) || 60),
+      enabled: s.enabled !== false, createdAt: s.createdAt || liteNowIso(), lastRunAt: s.lastRunAt || liteNowIso(), lastTriggerAt: s.lastTriggerAt || null,
+      lastFinishedAt: s.lastFinishedAt || null, lastResult: s.lastResult || null,
+    }));
+    liteSaveSchedules(clean);
+  }
+  return { overrides: bt.overrides || {}, history: liteLoadHistory(), schedules: liteLoadSchedules() };
+}
+function liteNormalizeHistory(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [url, val] of Object.entries(raw)) {
+    let arr = [];
+    if (Array.isArray(val)) arr = val;
+    else if (val && typeof val === 'object' && typeof val.score === 'number') arr = [val];
+    arr = arr.filter((x) => x && typeof x === 'object' && typeof x.score === 'number').slice(-LITE_HISTORY_SNAPSHOTS);
+    if (arr.length) out[liteCleanUrl(url) || url] = arr;
+  }
+  return out;
+}
+function liteOpenPrintWindow(html) {
+  let w = null;
+  try { w = window.open('', '_blank', 'width=920,height=760'); } catch (e) {}
+  if (!w) return false;
+  try {
+    w.document.open(); w.document.write(html); w.document.close();
+    try { w.focus(); } catch (e) {}
+    setTimeout(() => { try { w.print(); } catch (e) {} }, 350);
+    return true;
+  } catch (e) { return false; }
+}
+
+const LITE_REPORT_CSS = 'body{font-family:system-ui,-apple-system,"PingFang SC",sans-serif;max-width:1000px;margin:32px auto;padding:0 20px;line-height:1.65;color:#111}h1{font-size:24px;margin:0 0 4px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid #ddd;padding-bottom:5px}h3{font-size:15px;margin:0 0 8px}.muted{color:#64748b;font-size:12px}.meta{color:#475569;font-size:12px;margin-bottom:16px}.k{display:flex;gap:14px;flex-wrap:wrap;margin:8px 0}.k div{background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:6px 10px;font-size:12px}table.t{border-collapse:collapse;width:100%;font-size:12px;margin:6px 0}table.t th,table.t td{border-bottom:1px solid #e2e8f0;text-align:left;padding:5px 6px;vertical-align:top;word-break:break-all}table.t th{color:#475569;font-weight:500;white-space:nowrap}code{background:#f1f5f9;padding:1px 4px;border-radius:3px;font-size:12px}.bad{color:#b91c1c}';
+
+function liteBuildBatchHtml(job) {
+  const rows = (job.urls || []).map((u, idx) => {
+    const r = (job.results || [])[idx];
+    const st = r ? (r.ok ? '完成' : '失败') : (job.status === 'running' && idx === job.index ? '扫描中' : '待扫描');
+    const top = r && r.ok && r.issues && r.issues.length ? r.issues.slice(0, 4).map((i) => i.ruleId + ' ' + i.name).join('；') : (r && r.error ? r.error : '');
+    return `<tr><td>${idx + 1}</td><td>${liteEsc(u)}</td><td>${liteEsc(st)}</td><td>${r && r.ok ? liteEsc(r.score + '（' + r.grade + '）') : '—'}</td><td>${r && r.ok ? r.issueCount : '—'}</td><td>${liteEsc(top)}</td></tr>`;
+  }).join('');
+  const ok = (job.results || []).filter((r) => r && r.ok).length;
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IndexGuard Lite 批量报告</title><style>${LITE_REPORT_CSS}</style></head><body>
+<h1>IndexGuard Lite 批量 URL 体检报告</h1><div class="meta">任务 ${liteEsc(job.id)} · 状态 ${liteEsc(job.status)} · 开始 ${liteEsc(job.startedAt)} · 页面类型 ${liteEsc(job.pageType)}</div>
+<div class="k"><div>完成：${ok}/${job.urls.length}</div><div>失败：${job.urls.length - ok}</div><div>规则库：56 条（单页口径）</div></div>
+<table class="t"><tr><th>#</th><th>URL</th><th>状态</th><th>评分</th><th>问题数</th><th>主要问题 / 错误</th></tr>${rows}</table>
+<p class="muted">由 IndexGuard Lite v${LITE_VERSION} 在浏览器本地生成；轻量版批量上限 ${LITE_BATCH_MAX} 个 URL，顺序标签页扫描并复用当前浏览器登录态。</p></body></html>`;
+}
+function liteBuildBatchMd(job) {
+  const lines = ['# IndexGuard Lite 批量 URL 体检报告', '', `- 任务: ${job.id}`, `- 状态: ${job.status}`, `- 开始: ${job.startedAt}`, `- 页面类型: ${job.pageType}`, '', '| # | URL | 状态 | 评分 | 问题数 | 主要问题 / 错误 |', '|---|---|---|---|---|---|'];
+  (job.urls || []).forEach((u, idx) => {
+    const r = (job.results || [])[idx];
+    const st = r ? (r.ok ? '完成' : '失败') : (job.status === 'running' && idx === job.index ? '扫描中' : '待扫描');
+    const top = r && r.ok && r.issues ? r.issues.slice(0, 4).map((i) => i.ruleId + ' ' + i.name).join('；') : (r && r.error ? r.error : '');
+    lines.push(`| ${idx + 1} | ${u} | ${st} | ${r && r.ok ? r.score + '（' + r.grade + '）' : '—'} | ${r && r.ok ? r.issueCount : '—'} | ${String(top).replace(/\|/g, '/')} |`);
+  });
+  lines.push('', '---', `由 IndexGuard Lite v${LITE_VERSION} 在浏览器本地生成；轻量版批量上限 ${LITE_BATCH_MAX} 个 URL。`);
+  return lines.join('\n');
+}
+
+function liteBuildSiteHtml(sr) {
+  const site = sr.siteEvaluation || {};
+  const siteRows = [...(site.issues || []), ...(site.passed || [])].map((i) => `<tr><td>${liteEsc(i.ruleId)}</td><td>${liteEsc(i.name)}</td><td>${i.severity ? liteEsc(i.severity) : '通过'}</td></tr>`).join('');
+  const topRows = (sr.topIssues || []).map((i) => `<tr><td>${liteEsc(i.ruleId)}</td><td>${liteEsc(i.name)}</td><td>${liteEsc(i.severity)}</td><td>${i.count}</td></tr>`).join('');
+  const pageRows = (sr.pages || []).map((p, idx) => `<tr><td>${idx + 1}</td><td>${liteEsc(p.url)}</td><td>${liteEsc(p.ok ? p.status : (p.error || p.status || '失败'))}</td><td>${p.ok ? liteEsc(p.score + '（' + p.grade + '）') : '—'}</td><td>${p.ok ? p.issues : '—'}</td><td>${p.depth == null ? '—' : p.depth}</td></tr>`).join('');
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IndexGuard Lite 站点报告 - ${liteEsc(sr.startUrl)}</title><style>${LITE_REPORT_CSS}</style></head><body>
+<h1>IndexGuard Lite 轻量站点扫描报告</h1><div class="meta">站点: ${liteEsc(sr.startUrl)}<br>扫描时间: ${liteEsc(sr.scannedAt)} · 发现来源: ${liteEsc(sr.source)} · 耗时 ${Math.round((sr.durationMs || 0) / 100) / 10}s</div>
+<div class="k"><div>扫描页面：${sr.pageCount}（成功 ${sr.okCount} / 失败 ${sr.failedCount} / 跳过 ${sr.skippedCount}）</div><div>页面平均分：${sr.avgScore == null ? '—' : liteEsc(sr.avgScore)}</div><div>问题总数：${liteEsc(sr.totalIssues)}</div><div>站点级规则：${site.evaluated || 0}/${site.total || 5} 已评估</div></div>
+<p class="muted">${liteEsc((sr.limitations || []).join(' '))}</p>
+<h2>站点级规则（5 条）</h2><table class="t"><tr><th>规则</th><th>名称</th><th>结果</th></tr>${siteRows || '<tr><td colspan="3" class="muted">无</td></tr>'}</table>
+<h2>跨页高频问题</h2><table class="t"><tr><th>规则</th><th>名称</th><th>严重</th><th>命中页数</th></tr>${topRows || '<tr><td colspan="4" class="muted">无</td></tr>'}</table>
+<h2>页面明细</h2><table class="t"><tr><th>#</th><th>URL</th><th>状态</th><th>评分</th><th>问题数</th><th>深度</th></tr>${pageRows}</table>
+<p class="muted">由 IndexGuard Lite v${LITE_VERSION} 在浏览器本地生成；同源静态抓取（不执行 JS，最多 ${LITE_SITE_MAX_PAGES} 页）。</p></body></html>`;
+}
+function liteBuildSiteMd(sr) {
+  const site = sr.siteEvaluation || {};
+  const lines = ['# IndexGuard Lite 轻量站点扫描报告', '', `- 站点: ${sr.startUrl}`, `- 扫描时间: ${sr.scannedAt}`, `- 发现来源: ${sr.source}`, `- 页面: ${sr.pageCount}（成功 ${sr.okCount} / 失败 ${sr.failedCount} / 跳过 ${sr.skippedCount}）`, `- 页面平均分: ${sr.avgScore == null ? '—' : sr.avgScore}`, `- 问题总数: ${sr.totalIssues}`, '', '## 站点级规则', '', '| 规则 | 名称 | 结果 |', '|---|---|---|'];
+  for (const i of [...(site.issues || []), ...(site.passed || [])]) lines.push(`| ${i.ruleId} | ${i.name} | ${i.severity || '通过'} |`);
+  lines.push('', '## 跨页高频问题', '', '| 规则 | 名称 | 严重 | 命中页数 |', '|---|---|---|---|');
+  for (const i of (sr.topIssues || [])) lines.push(`| ${i.ruleId} | ${i.name} | ${i.severity} | ${i.count} |`);
+  lines.push('', '## 页面明细', '', '| # | URL | 状态 | 评分 | 问题数 | 深度 |', '|---|---|---|---|---|---|');
+  (sr.pages || []).forEach((p, idx) => lines.push(`| ${idx + 1} | ${p.url} | ${p.ok ? p.status : (p.error || p.status || '失败')} | ${p.ok ? p.score + '（' + p.grade + '）' : '—'} | ${p.ok ? p.issues : '—'} | ${p.depth == null ? '—' : p.depth} |`));
+  lines.push('', '---', (sr.limitations || []).join(' '), `由 IndexGuard Lite v${LITE_VERSION} 在浏览器本地生成。`);
+  return lines.join('\n');
 }
 
 // ---------- 可选匿名使用统计（默认关闭 / opt-in only） ----------
@@ -1537,6 +2334,34 @@ const LITE_CSS = `
 .ig-gdir-table th{color:#94a3b8;font-weight:500}
 .ig-gpass{color:#a7f3d0}.ig-greject{color:#fecaca}.ig-greview{color:#fde68a}
 .ig-footer{color:#475569;font-size:10px;margin-top:10px;text-align:center}
+.ig-topnav{display:flex;gap:4px;padding:7px 12px;border-bottom:1px solid #1e293b;overflow:auto;flex:none}
+.ig-navbtn{border:1px solid transparent;background:#0f172a;color:#94a3b8;border-radius:7px;padding:5px 9px;font-size:11.5px;cursor:pointer;white-space:nowrap}
+.ig-navbtn:hover{color:#e2e8f0;background:#1e293b}
+.ig-navbtn.active{color:#dbeafe;background:#1d4ed8;border-color:#3b82f6;font-weight:700}
+.ig-textarea{width:100%;min-height:88px;resize:vertical;background:#111c2e;color:#e2e8f0;border:1px solid #475569;border-radius:8px;padding:7px 8px;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;box-sizing:border-box}
+.ig-progress{height:7px;background:#1e293b;border-radius:999px;overflow:hidden;margin:7px 0 4px}
+.ig-progress>i{display:block;height:100%;background:linear-gradient(90deg,#2563eb,#06b6d4);width:0;transition:width .2s}
+.ig-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:8px 0 10px}
+.ig-kpi{background:#111c2e;border:1px solid #263449;border-radius:9px;padding:8px 9px;min-width:0}
+.ig-kpi b{display:block;font-size:17px;color:#fff;line-height:1.2;margin-bottom:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ig-kpi span{font-size:10.5px;color:#94a3b8;white-space:nowrap}
+.ig-table-wrap{overflow:auto;border:1px solid #1e293b;border-radius:8px;margin:6px 0 10px;max-height:300px}
+.ig-table{width:100%;border-collapse:collapse;font-size:11.5px}
+.ig-table th,.ig-table td{padding:6px 7px;border-bottom:1px solid #1e293b;text-align:left;vertical-align:top;color:#cbd5e1}
+.ig-table th{color:#94a3b8;font-weight:600;background:#0f172a;white-space:nowrap;position:sticky;top:0}
+.ig-table tr:last-child td{border-bottom:none}
+.ig-table .num{white-space:nowrap}
+.ig-url{word-break:break-all;line-height:1.4;min-width:140px}
+.ig-btnrow{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.ig-issue-tools{display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap;align-items:center}
+.ig-issue-tools select{max-width:128px}
+.ig-empty{color:#94a3b8;font-size:12px;text-align:center;padding:18px 10px;border:1px dashed #334155;border-radius:9px;line-height:1.6}
+.ig-ok{color:#a7f3d0}.ig-fail{color:#fecaca}.ig-run{color:#93c5fd}.ig-mut{color:#94a3b8}
+.ig-details{background:#111c2e;border:1px solid #263449;border-radius:10px;margin-bottom:8px;padding:8px 10px}
+.ig-details summary{cursor:pointer;color:#e2e8f0;font-size:12px;font-weight:600}
+.ig-details .ig-table-wrap{margin-top:8px;margin-bottom:2px;max-height:220px}
+.ig-viewhead{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:8px}
+.ig-viewhead h4{margin:0;font-size:12.5px;color:#f1f5f9}
 `;
 
 function liteEsc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
@@ -1579,7 +2404,7 @@ ${r.thresholdDiff && r.thresholdDiff.length ? `<p class="muted">已调整 ${r.th
 <h2>通过项（${r.counts.passed}）</h2><ul>${passed || '<li class="muted">无</li>'}</ul>
 <h2>未测项（${r.notMeasured.length}）</h2><p class="muted">未测项不计入分数和失败。</p><ul>${unmeasured || '<li class="muted">无</li>'}</ul>
 <h2>阈值与口径</h2>${diff}
-<p class="muted">由 IndexGuard Lite v1.5.0 在浏览器本地生成；默认不上传任何数据，可选匿名使用统计默认关闭。</p></body></html>`;
+<p class="muted">由 IndexGuard Lite v${LITE_VERSION} 在浏览器本地生成；默认不上传任何数据，可选匿名使用统计默认关闭。</p></body></html>`;
 }
 
 function liteBuildMarkdown(r) {
@@ -1627,7 +2452,7 @@ function liteBuildMarkdown(r) {
   if (r.thresholdDiff && r.thresholdDiff.length) {
     for (const d of r.thresholdDiff) lines.push(`- ${d.label || d.key}: 默认 ${liteFmt(d.def)} → 本次 ${liteFmt(d.used)}`);
   } else lines.push('本次使用默认阈值。');
-  lines.push('', '---', '由 IndexGuard Lite v1.5.0 在浏览器本地生成；默认不上传任何数据，可选匿名使用统计默认关闭。', '');
+  lines.push('', '---', `由 IndexGuard Lite v${LITE_VERSION} 在浏览器本地生成；默认不上传任何数据，可选匿名使用统计默认关闭。`, '');
   return lines.join('\n');
 }
 
@@ -1646,6 +2471,9 @@ function liteNotMeasuredReason(u) {
 
 function liteBoot() {
   if (window.top !== window) return;
+  const route = liteParseRouteMarker(location.hash);
+  if (route && route.kind === 'batch') { liteRunBatchWorker(route); return; }
+  if (route && route.kind === 'sched') { liteRunScheduledWorker(route); return; }
   if (document.getElementById('indexguard-lite-host')) return;
   const host = document.createElement('div');
   host.id = 'indexguard-lite-host';
@@ -1655,6 +2483,7 @@ function liteBoot() {
 
   const state = {
     panel: null,
+    view: 'single',
     tab: 'issues',
     report: null,
     metrics: null,
@@ -1666,10 +2495,29 @@ function liteBoot() {
     licenseOk: false,
     licenseBusy: false,
     severityFilter: 'all',
+    issueSearch: '',
+    issueSort: 'default',
     thresholdSearch: '',
     thresholdError: '',
     busy: false,
     prevSnapshot: null,
+    batchInput: '',
+    batchError: '',
+    batchJob: null,
+    batchJobJson: '',
+    siteReport: liteLoadSiteReport(),
+    siteRunning: false,
+    siteError: '',
+    siteProgress: null,
+    siteStartUrl: location.origin + '/',
+    siteMaxPages: 30,
+    siteCancel: false,
+    historyData: null,
+    historySearch: '',
+    scheduleMsg: '',
+    scheduleOk: false,
+    backupMsg: '',
+    backupOk: false,
   };
   const bubble = sr.querySelector('.ig-bubble');
   bubble.addEventListener('click', () => { if (state.panel) closePanel(); else openPanel(); });
@@ -1742,8 +2590,68 @@ function liteBoot() {
     const act = el.getAttribute('data-act');
     if (act === 'close') { closePanel(); return; }
     if (act === 'run-scan') { runScan(); return; }
+    if (act === 'set-view') { setView(el.getAttribute('data-view') || 'single'); return; }
     if (act === 'set-tab') { state.tab = el.getAttribute('data-tab') || 'issues'; render(); return; }
     if (act === 'filter-sev') { state.severityFilter = el.getAttribute('data-sev') || 'all'; render(); return; }
+    if (act === 'batch-start') {
+      const res = liteStartBatch(state.batchInput, state.pageType);
+      if (!res.ok) { state.batchError = res.error; state.batchJob = res.job || liteLoadBatchJob(); }
+      else { state.batchError = ''; state.batchJob = res.job; state.batchJobJson = JSON.stringify(res.job); }
+      render();
+      return;
+    }
+    if (act === 'batch-cancel') { state.batchJob = liteCancelBatch(); state.batchJobJson = JSON.stringify(state.batchJob); state.batchError = ''; render(); return; }
+    if (act === 'batch-clear') {
+      if (state.batchJob && state.batchJob.status === 'running') return;
+      liteStoreSet(LITE_STORE_KEYS.batch, null);
+      state.batchJob = null; state.batchJobJson = ''; state.batchError = ''; render(); return;
+    }
+    if (act === 'export-batch') { exportBatch(el.getAttribute('data-format') || 'html'); return; }
+    if (act === 'site-start') { startSiteScan(); return; }
+    if (act === 'site-cancel') { state.siteCancel = true; render(); return; }
+    if (act === 'export-site') { exportSite(el.getAttribute('data-format') || 'html'); return; }
+    if (act === 'export-history') {
+      const hist = liteLoadHistory();
+      liteDownload('indexguard-lite-history-' + liteNowIso().replace(/[:.]/g, '-') + '.json', JSON.stringify({ schema: 'indexguard.lite.history.export/v1', exportedAt: liteNowIso(), history: hist }, null, 2), 'application/json;charset=utf-8');
+      return;
+    }
+    if (act === 'clear-history') {
+      try { if (!window.confirm('确认清空本机全部历史快照？此操作不可恢复（可先导出备份）。')) return; } catch (e) {}
+      liteSaveHistoryMap({});
+      state.historyData = {};
+      render();
+      return;
+    }
+    if (act === 'schedule-add') {
+      const res = liteAddSchedule(state.scheduleUrl || liteCleanUrl(location.href), state.scheduleInterval || 60);
+      state.scheduleMsg = res.ok ? (res.updated ? '已更新该 URL 的定时间隔' : '已添加定时任务（浏览器打开时生效）') : res.error;
+      state.scheduleOk = !!res.ok;
+      render();
+      return;
+    }
+    if (act === 'schedule-run-now') {
+      const res = liteTriggerScheduleNow(el.getAttribute('data-id'));
+      state.scheduleMsg = res.ok ? '已打开后台标签页，正在复检；完成后会写入历史并通知' : ('触发失败：' + res.error);
+      state.scheduleOk = !!res.ok;
+      render();
+      return;
+    }
+    if (act === 'schedule-toggle') {
+      const id = el.getAttribute('data-id');
+      const cur = liteLoadSchedules().find((x) => x.id === id);
+      if (cur) { liteUpdateSchedule(id, { enabled: cur.enabled === false }); state.scheduleMsg = cur.enabled === false ? '已启用定时任务' : '已停用定时任务'; state.scheduleOk = true; }
+      render();
+      return;
+    }
+    if (act === 'schedule-delete') {
+      try { if (!window.confirm('确认删除这个定时任务？历史快照不会删除。')) return; } catch (e) {}
+      liteDeleteSchedule(el.getAttribute('data-id'));
+      state.scheduleMsg = '已删除定时任务'; state.scheduleOk = true;
+      render();
+      return;
+    }
+    if (act === 'export-backup') { liteExportBackup(state.overrides, state.pageType); state.backupMsg = '备份 JSON 已导出（含阈值调整、历史与定时任务）'; state.backupOk = true; render(); return; }
+    if (act === 'import-backup') { const inp = state.panel && state.panel.querySelector('[data-backup-import]'); if (inp) inp.click(); return; }
     if (act === 'reset-threshold') { resetThreshold(el.getAttribute('data-key')); return; }
     if (act === 'reset-all-thresholds') { state.overrides = {}; liteSaveOverrides({}); state.thresholdError = ''; recomputeFromMetrics(); render(); return; }
     if (act === 'export-thresholds') { liteDownload('indexguard-thresholds.json', JSON.stringify({ schema: 'indexguard.thresholds.overrides/v1', exportedAt: new Date().toISOString(), overrides: state.overrides }, null, 2), 'application/json'); return; }
@@ -1761,11 +2669,61 @@ function liteBoot() {
         const hay = (row.getAttribute('data-search') || '').toLowerCase();
         row.classList.toggle('hidden', q && !hay.includes(q));
       }
+      return;
     }
+    if (e.target.matches('[data-batch-input]')) {
+      state.batchInput = e.target.value;
+      const hintEl = state.panel.querySelector('[data-batch-hint]');
+      if (hintEl) {
+        const parsed = liteParseBatchUrls(state.batchInput);
+        hintEl.textContent = state.batchInput.trim()
+          ? `已识别 ${parsed.urls.length} 个 URL${parsed.invalid.length ? ' · 无效 ' + parsed.invalid.length + ' 行' : ''}${parsed.overLimit ? ' · 超出 ' + parsed.overLimit + ' 个' : ''}`
+          : `每行一个 http/https URL，单次最多 ${LITE_BATCH_MAX} 个`;
+      }
+      return;
+    }
+    if (e.target.matches('[data-site-start]')) { state.siteStartUrl = e.target.value; return; }
+    if (e.target.matches('[data-search-issues]')) { state.issueSearch = e.target.value; updateIssueListDom(); return; }
+    if (e.target.matches('[data-search-history]')) {
+      const q = String(e.target.value || '').trim().toLowerCase();
+      state.historySearch = q;
+      for (const item of state.panel.querySelectorAll('[data-history-item]')) {
+        item.style.display = (!q || (item.getAttribute('data-search') || '').includes(q)) ? '' : 'none';
+      }
+      return;
+    }
+    if (e.target.matches('[data-sched-url]')) { state.scheduleUrl = e.target.value; return; }
   }
 
   function onPanelChange(e) {
     const el = e.target;
+    if (el.matches('[data-site-max]')) { state.siteMaxPages = Number(el.value) || 30; return; }
+    if (el.matches('[data-sched-interval]')) { state.scheduleInterval = Number(el.value) || 60; return; }
+    if (el.matches('[data-sort-issues]')) { state.issueSort = el.value || 'default'; updateIssueListDom(); return; }
+    if (el.matches('[data-backup-import]')) {
+      const file = el.files && el.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const data = JSON.parse(String(reader.result || '{}'));
+          const applied = liteImportBackupData(data);
+          state.overrides = applied.overrides || {};
+          state.thresholdError = '';
+          recomputeFromMetrics();
+          state.backupMsg = `导入成功：阈值调整 ${Object.keys(state.overrides).length} 项，历史 ${Object.keys(liteLoadHistory()).length} 个 URL，定时 ${liteLoadSchedules().length} 个任务`;
+          state.backupOk = true;
+          render();
+        } catch (err) {
+          state.backupMsg = '导入失败：' + (err && err.message ? err.message : String(err));
+          state.backupOk = false;
+          render();
+        }
+      };
+      reader.readAsText(file);
+      el.value = '';
+      return;
+    }
     if (el.matches('[data-telemetry-toggle]')) {
       const on = el.checked === true;
       liteSetTelemetryEnabled(on);
@@ -1877,8 +2835,7 @@ function liteBoot() {
     state.metrics = metrics;
     state.report = report;
     const url = report.meta.url;
-    const hist = liteStoreGet(LITE_STORE_KEYS.history, {}) || {};
-    state.prevSnapshot = hist[url] || null;
+    state.prevSnapshot = liteLatestSnapshot(url);
     liteSaveHistory(url, report);
     liteTrackScan(report, Date.now() - startedAt, true);
     render();
@@ -1897,24 +2854,61 @@ function liteBoot() {
     };
   }
 
+  function renderTopNav() {
+    const views = [['single', '单页体检'], ['batch', '批量'], ['site', '站点'], ['history', '历史'], ['schedule', '定时']];
+    return '<div class="ig-topnav">' + views.map(([id, label]) => `<button class="ig-navbtn${state.view === id ? ' active' : ''}" data-act="set-view" data-view="${id}">${label}</button>`).join('') + '</div>';
+  }
+
+  function setView(view) {
+    state.view = ['single', 'batch', 'site', 'history', 'schedule'].includes(view) ? view : 'single';
+    if (state.view === 'batch') {
+      state.batchJob = liteLoadBatchJob();
+      state.batchJobJson = JSON.stringify(state.batchJob);
+    }
+    if (state.view === 'site') state.siteReport = state.siteReport || liteLoadSiteReport();
+    if (state.view === 'history') { state.historyData = liteLoadHistory(); state.historySearch = ''; }
+    if (state.view === 'schedule') { if (!state.scheduleUrl) state.scheduleUrl = liteCleanUrl(location.href); }
+    render();
+  }
+
   function render() {
     if (!state.panel) return;
     const p = state.panel;
     const rulesVer = (__RULES__ && __RULES__.rulesVersion) || '';
-    const rescan = (state.report && !state.busy) ? `<button class="ig-close" data-act="run-scan" title="重新扫描当前页面" style="width:auto;padding:0 8px;font-size:11px">重扫</button>` : '';
+    const rescan = (state.view === 'single' && state.report && !state.busy) ? `<button class="ig-close" data-act="run-scan" title="重新扫描当前页面" style="width:auto;padding:0 8px;font-size:11px">重扫</button>` : '';
     const planTag = LITE_COMMERCIAL_UI ? ` · ${liteEsc(litePlanLabel(state.license.plan))}` : '';
-    const header = `<div class="ig-top"><div><h3>IndexGuard Lite <span class="ig-ver">v${LITE_VERSION}${planTag}</span></h3><div class="ig-sub">单页索引体检 · 规则库 ${liteEsc(rulesVer)} · 本地运行</div></div><div style="display:flex;gap:6px;align-items:center">${rescan}<button class="ig-close" data-act="close" title="关闭">×</button></div></div>`;
+    const viewSubs = { single: '单页索引体检', batch: '批量 URL（轻量版 ≤' + LITE_BATCH_MAX + '）', site: '同源静态站点扫描（≤' + LITE_SITE_MAX_PAGES + ' 页）', history: '多快照历史对比', schedule: '浏览器内定时复检' };
+    const header = `<div class="ig-top"><div><h3>IndexGuard Lite <span class="ig-ver">v${LITE_VERSION}${planTag}</span></h3><div class="ig-sub">${liteEsc(viewSubs[state.view] || viewSubs.single)} · 规则库 ${liteEsc(rulesVer)} · 本地运行</div></div><div style="display:flex;gap:6px;align-items:center">${rescan}<button class="ig-close" data-act="close" title="关闭">×</button></div></div>`;
+    const nav = renderTopNav();
+    const hidden = '<input type="file" data-th-import accept="application/json,.json" style="display:none"><input type="file" data-backup-import accept="application/json,.json" style="display:none">';
+    const footer = `<div class="ig-footer">IndexGuard Lite v${LITE_VERSION} · 本地运行 · 匿名统计默认关闭，仅开启后上报匿名汇总</div>`;
+    if (state.view === 'batch') {
+      p.innerHTML = `${header}${nav}<div class="ig-scroll">${renderBatchView()}${footer}</div>${hidden}`;
+      return;
+    }
+    if (state.view === 'site') {
+      p.innerHTML = `${header}${nav}<div class="ig-scroll">${renderSiteView()}${footer}</div>${hidden}`;
+      return;
+    }
+    if (state.view === 'history') {
+      p.innerHTML = `${header}${nav}<div class="ig-scroll">${renderHistoryView()}${footer}</div>${hidden}`;
+      return;
+    }
+    if (state.view === 'schedule') {
+      p.innerHTML = `${header}${nav}<div class="ig-scroll">${renderScheduleView()}${footer}</div>${hidden}`;
+      return;
+    }
     if (state.busy) {
-      p.innerHTML = `${header}<div class="ig-scroll"><div class="ig-start"><div class="ig-lead">正在扫描：页面探针 → 文档头 → robots / sitemap → 规则计算…</div><div class="ig-muted">扫描探针在当前浏览器本地运行；仅在你主动开启匿名统计时，完成后发送匿名汇总事件。</div></div></div>`;
+      p.innerHTML = `${header}${nav}<div class="ig-scroll"><div class="ig-start"><div class="ig-lead">正在扫描：页面探针 → 文档头 → robots / sitemap → 规则计算…</div><div class="ig-muted">扫描探针在当前浏览器本地运行；仅在你主动开启匿名统计时，完成后发送匿名汇总事件。</div></div></div>`;
       return;
     }
     if (state.error) {
-      p.innerHTML = `${header}<div class="ig-scroll"><div class="ig-error">扫描失败：${liteEsc(state.error)}</div><button class="ig-primary" data-act="run-scan">重试扫描</button></div>`;
+      p.innerHTML = `${header}${nav}<div class="ig-scroll"><div class="ig-error">扫描失败：${liteEsc(state.error)}</div><button class="ig-primary" data-act="run-scan">重试扫描</button></div>`;
       return;
     }
     if (!state.report) {
-      p.innerHTML = `${header}<div class="ig-scroll"><div class="ig-start">
-        <p class="ig-lead">对当前页面做一次可核验的单页索引体检。每条问题都给出实测值、判定条件、修复建议和复测方法；阈值可自行调整。</p>
+      p.innerHTML = `${header}${nav}<div class="ig-scroll"><div class="ig-start">
+        <p class="ig-lead">对当前页面做一次可核验的单页索引体检。每条问题都给出实测值、判定条件、修复建议和复测方法；阈值可自行调整。多页/整站请用上方「批量 / 站点」，历史与定时在对应页签。</p>
         <div class="ig-formrow"><label>页面类型</label><select class="ig-input" data-page-type>
           <option value="website"${state.pageType === 'website' ? ' selected' : ''}>website 通用站点</option>
           <option value="landing"${state.pageType === 'landing' ? ' selected' : ''}>landing 落地页</option>
@@ -1926,7 +2920,204 @@ function liteBoot() {
       </div></div>`;
       return;
     }
-    p.innerHTML = `${header}<div class="ig-scroll">${renderSummary()}<div class="ig-tabs">${renderTabs()}</div>${renderTabContent()}<input type="file" data-th-import accept="application/json,.json" style="display:none"><div class="ig-footer">IndexGuard Lite v1.5.0 · 本地运行 · 匿名统计默认关闭，仅开启后上报匿名汇总</div></div>`;
+    p.innerHTML = `${header}${nav}<div class="ig-scroll">${renderSummary()}<div class="ig-tabs">${renderTabs()}</div>${renderTabContent()}${footer}</div>${hidden}`;
+  }
+
+  function renderBatchView() {
+    const job = state.batchJob || liteLoadBatchJob();
+    const parsed = liteParseBatchUrls(state.batchInput);
+    const running = !!(job && job.status === 'running');
+    const hint = state.batchInput.trim()
+      ? `已识别 ${parsed.urls.length} 个 URL${parsed.invalid.length ? ' · 无效 ' + parsed.invalid.length + ' 行' : ''}${parsed.overLimit ? ' · 超出 ' + parsed.overLimit + ' 个' : ''}`
+      : `每行一个 http/https URL，单次最多 ${LITE_BATCH_MAX} 个`;
+    let html = `<div class="ig-viewhead"><div><h4>批量 URL 体检</h4><div class="ig-muted">轻量版上限 ${LITE_BATCH_MAX} 个 URL：按顺序复用后台标签页逐页加载扫描，自动复用当前浏览器登录态；关闭浏览器或关闭标签页会中断任务。</div></div></div>`;
+    html += `<textarea class="ig-textarea" data-batch-input placeholder="https://example.com/&#10;https://example.com/about">${liteEsc(state.batchInput)}</textarea>`;
+    html += `<div class="ig-hint" data-batch-hint>${liteEsc(hint)}</div>`;
+    if (state.batchError) html += `<div class="ig-error" style="margin-top:8px">${liteEsc(state.batchError)}</div>`;
+    html += '<div class="ig-btnrow">';
+    html += `<button class="ig-primary" data-act="batch-start" ${running ? 'disabled' : ''}>开始批量扫描</button>`;
+    if (running) html += '<button class="ig-btn" data-act="batch-cancel">取消任务</button>';
+    if (job && !running) html += '<button class="ig-btn" data-act="batch-clear">清空记录</button>';
+    html += '</div>';
+    if (!job) {
+      html += '<div class="ig-empty">还没有批量任务。<br>粘贴多个 URL 后点「开始批量扫描」；每个页面会在后台标签页中按顺序扫描，完成后结果汇总在这里。</div>';
+      return html;
+    }
+    const total = job.urls.length;
+    const done = (job.results || []).filter(Boolean).length;
+    const pct = total ? Math.round(done / total * 100) : 0;
+    const statusLabel = { running: '运行中', done: '已完成', cancelled: '已取消', error: '失败' }[job.status] || job.status;
+    const statusCls = job.status === 'done' ? 'ig-ok' : job.status === 'running' ? 'ig-run' : 'ig-fail';
+    html += `<div class="ig-details"><div class="ig-sline"><strong class="${statusCls}">${statusLabel}</strong><span class="ig-muted">${done}/${total} 页完成 · 开始 ${liteEsc(String(job.startedAt || '').replace('T', ' ').slice(0, 19))}</span></div>`;
+    html += `<div class="ig-progress"><i style="width:${pct}%"></i></div><div class="ig-muted">${job.status === 'running' ? `正在处理第 ${Math.min(total, Number(job.index) + 1)} 个：<span class="ig-url">${liteEsc(job.urls[job.index] || '')}</span>` : (job.error ? liteEsc(job.error) : `完成 ${done} 个，其中有结果 ${(job.results || []).filter((r) => r && r.ok).length} 个，失败 ${(job.results || []).filter((r) => r && !r.ok).length} 个`)}</div>`;
+    if (job.status !== 'running') {
+      html += '<div class="ig-btnrow"><button class="ig-btn" data-act="export-batch" data-format="html">下载 HTML 报告</button><button class="ig-btn" data-act="export-batch" data-format="md">下载 Markdown</button><button class="ig-btn" data-act="export-batch" data-format="json">下载 JSON</button><button class="ig-btn" data-act="export-batch" data-format="pdf">打印 / PDF</button></div>';
+    }
+    html += '</div>';
+    const rows = job.urls.map((u, idx) => {
+      const r = (job.results || [])[idx];
+      let st = '<span class="ig-mut">待扫描</span>'; let score = '—'; let issueText = '—';
+      if (r) {
+        if (r.ok) { st = '<span class="ig-ok">完成</span>'; score = `${liteEsc(r.score)}（${liteEsc(r.grade)}）`; issueText = r.issues && r.issues.length ? `${r.issueCount} 个 · ${liteEsc(r.issues.slice(0, 2).map((i) => i.ruleId).join('、'))}` : '0 个'; }
+        else { st = '<span class="ig-fail">失败</span>'; issueText = liteEsc(r.error || '扫描失败'); }
+      } else if (job.status === 'running' && idx === job.index) st = '<span class="ig-run">扫描中</span>';
+      return `<tr><td class="num">${idx + 1}</td><td class="ig-url">${liteEsc(u)}</td><td class="num">${st}</td><td class="num">${score}</td><td>${issueText}</td></tr>`;
+    }).join('');
+    html += `<div class="ig-table-wrap"><table class="ig-table"><thead><tr><th>#</th><th>URL</th><th>状态</th><th>评分</th><th>问题 / 错误</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    const agg = liteAggregateTopIssues((job.results || []).filter((r) => r && r.ok).map((r) => ({ issues: r.issues || [] })), 6);
+    if (agg.length) html += `<div class="ig-sec-title">跨页高频问题</div>${agg.map((i) => `<div class="ig-rowitem"><span class="ig-id">${liteEsc(i.ruleId)}</span><span class="ig-grow">${liteEsc(i.name)} <span class="ig-muted">· 命中 ${i.count} 页</span></span></div>`).join('')}`;
+    return html;
+  }
+
+  let siteRenderTimer = null;
+  function scheduleSiteRender() {
+    if (siteRenderTimer) return;
+    siteRenderTimer = setTimeout(() => {
+      siteRenderTimer = null;
+      if (state.panel && state.view === 'site') render();
+    }, 180);
+  }
+
+  function renderSiteView() {
+    const sr = state.siteReport;
+    let html = `<div class="ig-viewhead"><div><h4>轻量站点扫描</h4><div class="ig-muted">免费轻量版：仅当前同源站点，最多 ${LITE_SITE_MAX_PAGES} 页，静态抓取不执行 JS；用于快速看站点级 5 条规则、重复标题、薄页和链接孤岛。渲染级全站/万页/增量/定时请用桌面端。</div></div></div>`;
+    html += `<div class="ig-formrow"><label>起始 URL</label><input class="ig-input" style="flex:1;min-width:0" data-site-start value="${liteEsc(state.siteStartUrl)}" placeholder="${liteEsc(location.origin + '/')}"></div>`;
+    html += `<div class="ig-formrow"><label>最多页面</label><select class="ig-input" data-site-max>${[10, 20, 30, 50].map((n) => `<option value="${n}"${Number(state.siteMaxPages) === n ? ' selected' : ''}>${n} 页</option>`).join('')}</select><span class="ig-muted">同源静态抓取 · 每页间隔约 40ms</span></div>`;
+    html += '<div class="ig-btnrow">';
+    if (!state.siteRunning) html += '<button class="ig-primary" data-act="site-start">开始站点扫描</button>';
+    else html += `<button class="ig-btn" data-act="site-cancel" ${state.siteCancel ? 'disabled' : ''}>${state.siteCancel ? '正在取消…' : '取消扫描'}</button>`;
+    html += '</div>';
+    if (state.siteRunning && state.siteProgress) {
+      const pr = state.siteProgress;
+      const pct = pr.total ? Math.min(100, Math.round((Number(pr.done) || 0) / pr.total * 100)) : (pr.phase === 'done' ? 100 : 8);
+      html += `<div class="ig-details"><div class="ig-sline"><strong class="ig-run">扫描中</strong><span class="ig-muted">${liteEsc(pr.phase === 'discover' ? (pr.message || '发现 sitemap…') : `已处理 ${pr.done}/${pr.total} 页`)}</span></div><div class="ig-progress"><i style="width:${pct}%"></i></div>${pr.url ? `<div class="ig-muted ig-url">当前：${liteEsc(pr.url)}</div>` : ''}</div>`;
+    }
+    if (state.siteError) html += `<div class="ig-error">${liteEsc(state.siteError)}</div>`;
+    if (!sr) {
+      if (!state.siteRunning) html += '<div class="ig-empty">还没有站点扫描结果。<br>输入当前站点的起始 URL，点「开始站点扫描」；结果会保存在本机浏览器。</div>';
+      return html;
+    }
+    if (state.siteRunning) return html;
+    const site = sr.siteEvaluation || {};
+    const siteProblems = [...(site.issues || []), ...(site.passed || [])];
+    html += `<div class="ig-kpis"><div class="ig-kpi"><b>${sr.okCount}/${sr.pageCount}</b><span>成功页面 / 总数</span></div><div class="ig-kpi"><b>${sr.avgScore == null ? '—' : liteEsc(sr.avgScore)}</b><span>页面平均分</span></div><div class="ig-kpi"><b>${liteEsc(sr.totalIssues)}</b><span>问题总数</span></div><div class="ig-kpi"><b>${site.evaluated || 0}/${site.total || 5}</b><span>站点级规则已评估</span></div></div>`;
+    html += `<div class="ig-notice" style="background:#0f172a;border-color:#334155;color:#cbd5e1">来源：${sr.source === 'sitemap' ? 'sitemap' : '同站链接 BFS'} · sitemap URL ${sr.discovery.sitemapUrlCount || 0} 条 · 扫描时间 ${liteEsc(String(sr.scannedAt || '').replace('T', ' ').slice(0, 19))} · 耗时 ${Math.round((sr.durationMs || 0) / 100) / 10}s${sr.cancelled ? ' · 已提前取消' : ''}</div>`;
+    html += `<div class="ig-sec-title">站点级规则（5 条）</div>`;
+    html += siteProblems.length
+      ? siteProblems.map((i) => `<div class="ig-rowitem"><span class="ig-id">${liteEsc(i.ruleId)}</span><span class="ig-grow">${liteEsc(i.name)} <span class="muted ${i.severity ? 'ig-fail' : 'ig-ok'}">· ${i.severity ? liteEsc(i.severity) + ' 未通过' : '通过'}</span></span></div>`).join('')
+      : '<div class="ig-muted">没有站点级规则结果。</div>';
+    if (site.notMeasured && site.notMeasured.length) html += `<div class="ig-hint">未测：${liteEsc(site.notMeasured.map((i) => i.ruleId).join('、'))}</div>`;
+    html += `<div class="ig-sec-title">跨页高频问题</div>`;
+    html += sr.topIssues && sr.topIssues.length
+      ? `<div class="ig-table-wrap"><table class="ig-table"><thead><tr><th>规则</th><th>名称</th><th>严重</th><th>页数</th></tr></thead><tbody>${sr.topIssues.map((i) => `<tr><td class="num">${liteEsc(i.ruleId)}</td><td>${liteEsc(i.name)}</td><td class="num">${liteEsc(i.severity)}</td><td class="num">${i.count}</td></tr>`).join('')}</tbody></table></div>`
+      : '<div class="ig-muted">没有跨页问题。</div>';
+    html += `<div class="ig-sec-title">页面明细（${sr.pageCount}）</div>`;
+    html += `<div class="ig-table-wrap"><table class="ig-table"><thead><tr><th>#</th><th>URL</th><th>状态</th><th>评分</th><th>问题</th><th>深度</th></tr></thead><tbody>${(sr.pages || []).map((pg, idx) => `<tr><td class="num">${idx + 1}</td><td class="ig-url">${liteEsc(pg.url)}</td><td class="num ${pg.ok ? 'ig-ok' : 'ig-fail'}">${liteEsc(pg.ok ? pg.status : (pg.error || pg.status || '失败'))}</td><td class="num">${pg.ok ? liteEsc(pg.score + '（' + pg.grade + '）') : '—'}</td><td class="num">${pg.ok ? pg.issues : '—'}</td><td class="num">${pg.depth == null ? '—' : pg.depth}</td></tr>`).join('')}</tbody></table></div>`;
+    html += '<div class="ig-btnrow"><button class="ig-btn" data-act="export-site" data-format="html">下载 HTML 报告</button><button class="ig-btn" data-act="export-site" data-format="md">下载 Markdown</button><button class="ig-btn" data-act="export-site" data-format="json">下载 JSON</button><button class="ig-btn" data-act="export-site" data-format="pdf">打印 / PDF</button></div>';
+    html += `<div class="ig-hint">限制：${liteEsc((sr.limitations || []).join(' '))}</div>`;
+    return html;
+  }
+
+  async function startSiteScan() {
+    if (state.siteRunning) return;
+    const start = liteNormalizeHttpUrl(state.siteStartUrl || (location.origin + '/'), location.href);
+    if (!start) { state.siteError = '起始 URL 不合法'; render(); return; }
+    try {
+      if (new URL(start).origin !== location.origin) throw new Error('仅支持当前页面同源站点（' + location.origin + '）');
+    } catch (e) {
+      state.siteError = (e && e.message) ? e.message : String(e); render(); return;
+    }
+    state.siteRunning = true; state.siteCancel = false; state.siteError = '';
+    state.siteProgress = { phase: 'discover', done: 0, total: 0, message: '读取 robots / sitemap…' };
+    render();
+    try {
+      const report = await liteRunSiteScan(
+        { startUrl: start, maxPages: state.siteMaxPages, overrides: state.overrides },
+        {
+          onProgress: (p) => { state.siteProgress = p; if (state.panel && state.view === 'site') scheduleSiteRender(); },
+          shouldCancel: () => state.siteCancel === true,
+        }
+      );
+      state.siteReport = report;
+      liteSaveSiteReport(report);
+    } catch (e) {
+      state.siteError = '站点扫描失败：' + ((e && e.message) ? e.message : String(e));
+    } finally {
+      state.siteRunning = false; state.siteCancel = false; state.siteProgress = null;
+      if (state.panel && state.view === 'site') render();
+    }
+  }
+
+  function renderHistoryView() {
+    const hist = state.historyData || liteLoadHistory();
+    state.historyData = hist;
+    const entries = Object.entries(hist).map(([url, snaps]) => ({ url, snaps, latest: snaps[snaps.length - 1] }))
+      .sort((a, b) => String(b.latest.scannedAt || '').localeCompare(String(a.latest.scannedAt || '')));
+    const totalSnaps = entries.reduce((n, e) => n + e.snaps.length, 0);
+    let html = `<div class="ig-viewhead"><div><h4>历史快照</h4><div class="ig-muted">本机保存最近 ${LITE_HISTORY_URLS} 个 URL、每个 URL 最近 ${LITE_HISTORY_SNAPSHOTS} 次快照；单页、批量与定时复检都会写入。</div></div></div>`;
+    html += `<div class="ig-kpis"><div class="ig-kpi"><b>${entries.length}</b><span>已记录 URL</span></div><div class="ig-kpi"><b>${totalSnaps}</b><span>快照总数</span></div><div class="ig-kpi"><b>${LITE_HISTORY_SNAPSHOTS}</b><span>每个 URL 保留</span></div><div class="ig-kpi"><b>${LITE_HISTORY_URLS}</b><span>URL 上限</span></div></div>`;
+    html += `<div class="ig-btnrow"><input class="ig-search" data-search-history placeholder="搜索 URL…"><button class="ig-btn" data-act="export-history">导出历史 JSON</button><button class="ig-btn" data-act="clear-history" ${entries.length ? '' : 'disabled'}>清空历史</button></div>`;
+    if (!entries.length) {
+      html += '<div class="ig-empty">还没有历史记录。<br>扫描当前页、跑一次批量或站点扫描后，这里会出现分数趋势和修复/新增问题对比。</div>';
+      return html;
+    }
+    html += entries.map(({ url, snaps, latest }) => {
+      const trend = snaps.map((s) => s.score).join(' → ');
+      const rows = snaps.map((s, idx) => {
+        const prev = idx > 0 ? snaps[idx - 1] : null;
+        const fixed = prev ? (prev.issueIds || []).filter((id) => !(s.issueIds || []).includes(id)).length : null;
+        const added = prev ? (s.issueIds || []).filter((id) => !(prev.issueIds || []).includes(id)).length : null;
+        return `<tr><td class="num">${liteEsc(String(s.scannedAt || '').replace('T', ' ').slice(0, 19))}</td><td class="num">${liteEsc(s.score)}（${liteEsc(s.grade)}）</td><td class="num">${liteEsc(s.issues == null ? (s.issueIds || []).length : s.issues)}</td><td class="num">${fixed == null ? '—' : fixed + ' / ' + added}</td></tr>`;
+      }).join('');
+      return `<details class="ig-details" data-history-item data-search="${liteEsc(String(url).toLowerCase())}"><summary><span class="ig-url">${liteEsc(url)}</span> <span class="muted">· ${liteEsc(latest.score)} 分 ${liteEsc(latest.grade)} 级 · ${snaps.length} 次快照</span></summary><div class="ig-muted" style="margin-top:4px">最近：${liteEsc(String(latest.scannedAt || '').replace('T', ' ').slice(0, 19))} · 问题 ${liteEsc(latest.issues == null ? (latest.issueIds || []).length : latest.issues)} · 趋势 ${liteEsc(trend)}</div><div class="ig-table-wrap"><table class="ig-table"><thead><tr><th>时间</th><th>评分</th><th>问题数</th><th>修复 / 新增</th></tr></thead><tbody>${rows}</tbody></table></div></details>`;
+    }).join('');
+    return html;
+  }
+
+  function renderScheduleView() {
+    const list = liteLoadSchedules();
+    const urlVal = state.scheduleUrl || liteCleanUrl(location.href);
+    let html = `<div class="ig-viewhead"><div><h4>浏览器内定时复检</h4><div class="ig-muted">浏览器打开期间生效：到点后在后台标签页复检单个 URL 并写入历史，结果通过通知提醒；关闭浏览器后不执行。</div></div></div>`;
+    html += `<div class="ig-notice" style="background:#0f172a;border-color:#334155;color:#cbd5e1">免费轻量边界：最多 ${LITE_SCHEDULES_MAX} 个任务 · 最短 ${LITE_SCHEDULE_MIN_MINUTES} 分钟 · 仅单页复检；常驻后台、全站定时、失败重试与告警属于桌面端能力。</div>`;
+    html += `<div class="ig-formrow"><label>URL</label><input class="ig-input" style="flex:1;min-width:0" data-sched-url value="${liteEsc(urlVal)}" placeholder="https://example.com/page"></div>`;
+    html += `<div class="ig-formrow"><label>间隔</label><select class="ig-input" data-sched-interval>${[[60, '每 60 分钟'], [240, '每 4 小时'], [720, '每 12 小时'], [1440, '每天']].map(([m, label]) => `<option value="${m}"${Number(state.scheduleInterval || 60) === m ? ' selected' : ''}>${label}</option>`).join('')}</select><button class="ig-primary" data-act="schedule-add">添加任务</button></div>`;
+    if (state.scheduleMsg) html += `<div class="${state.scheduleOk ? 'ig-notice' : 'ig-error'}" style="${state.scheduleOk ? 'background:#0f2a24;border-color:#047857;color:#a7f3d0' : ''}">${liteEsc(state.scheduleMsg)}</div>`;
+    if (!list.length) {
+      html += '<div class="ig-empty">还没有定时任务。<br>填当前页面或站点内任一 URL，选择间隔后添加；浏览器保持打开时到点自动复检。</div>';
+      return html;
+    }
+    html += list.map((s) => {
+      const lr = s.lastResult;
+      const resText = lr ? (lr.ok ? `上次 ${lr.score} 分（${lr.grade} 级）· ${lr.issues} 个问题` : `上次失败：${liteEsc(lr.error || '未知错误')}`) : '尚未运行';
+      const lastAtRaw = s.lastRunAt || s.lastFinishedAt || (lr && lr.scannedAt) || '';
+      const lastRun = lastAtRaw ? '上次运行：' + String(lastAtRaw).replace('T', ' ').slice(0, 19) + ' · ' : '';
+      return `<div class="ig-details"><div class="ig-sline"><span class="ig-url">${liteEsc(s.url)}</span><span class="ig-tag ${s.enabled === false ? 'ig-tag-emp' : 'ig-tag-std'}">${s.enabled === false ? '已停用' : '每 ' + s.intervalMinutes + ' 分钟'}</span></div><div class="ig-muted" style="margin-top:4px">${lastRun}${resText}${s.lastRunError ? ' · 触发失败：' + liteEsc(s.lastRunError) : ''}</div><div class="ig-btnrow"><button class="ig-btn" data-act="schedule-run-now" data-id="${liteEsc(s.id)}">立即运行</button><button class="ig-btn" data-act="schedule-toggle" data-id="${liteEsc(s.id)}">${s.enabled === false ? '启用' : '停用'}</button><button class="ig-btn" data-act="schedule-delete" data-id="${liteEsc(s.id)}">删除</button></div></div>`;
+    }).join('');
+    return html;
+  }
+
+  function buildBackupCard() {
+    return `<div class="ig-report-card" style="margin-bottom:8px">
+      <h4>配置与历史备份</h4>
+      <p style="margin:0 0 7px">导出/导入 43 项阈值的自定义覆盖、多快照历史与浏览器内定时任务；不含授权码。导入会覆盖本机对应配置。</p>
+      <div class="ig-btnrow" style="margin:0"><button class="ig-btn" data-act="export-backup">导出备份 JSON</button><button class="ig-btn" data-act="import-backup">导入备份</button></div>
+      ${state.backupMsg ? `<div class="${state.backupOk ? 'ig-notice' : 'ig-error'}" style="margin:8px 0 0;${state.backupOk ? 'background:#0f2a24;border-color:#047857;color:#a7f3d0' : ''}">${liteEsc(state.backupMsg)}</div>` : ''}
+    </div>`;
+  }
+
+  function buildLimitsCard() {
+    return `<div class="ig-report-card" style="margin-bottom:8px">
+      <h4>免费轻量版能力边界</h4>
+      <ul class="ig-fix" style="margin:4px 0 0;color:#cbd5e1">
+        <li>单页体检：56 条规则完整（含 G-DIR）</li>
+        <li>批量：最多 ${LITE_BATCH_MAX} 个 URL，标签页顺序扫描</li>
+        <li>站点：同源静态抓取最多 ${LITE_SITE_MAX_PAGES} 页，不执行 JS，含 5 条站点级规则</li>
+        <li>历史：最近 ${LITE_HISTORY_URLS} 个 URL × ${LITE_HISTORY_SNAPSHOTS} 次快照</li>
+        <li>定时：最多 ${LITE_SCHEDULES_MAX} 个单页任务，最短 ${LITE_SCHEDULE_MIN_MINUTES} 分钟，仅浏览器打开时生效</li>
+        <li>报告：HTML / Markdown / JSON，PDF 通过浏览器打印</li>
+        <li>不含桌面端渲染级全站扫描（万页）、断点续扫/增量/子域名、常驻后台定时、品牌报告模板</li>
+      </ul>
+    </div>`;
   }
 
   function renderSummary() {
@@ -1985,17 +3176,6 @@ function liteBoot() {
     return renderIssues();
   }
 
-  function renderIssues() {
-    const r = state.report;
-    if (!r.issues.length) return '<div class="ig-notice" style="background:#0f2a24;border-color:#047857;color:#a7f3d0">没有发现问题项。可以查看「通过」了解已检查的规则。</div>';
-    const counts = { all: r.issues.length, P0: 0, P1: 0, P2: 0, P3: 0 };
-    for (const i of r.issues) if (counts[i.severity] != null) counts[i.severity] += 1;
-    const filters = '<div class="ig-filters">' + ['all', 'P0', 'P1', 'P2', 'P3'].map((s) => `<button class="ig-chip${state.severityFilter === s ? ' active' : ''}" data-act="filter-sev" data-sev="${s}">${s === 'all' ? '全部' : s} ${counts[s] || 0}</button>`).join('') + '</div>';
-    const list = r.issues.filter((i) => state.severityFilter === 'all' || i.severity === state.severityFilter);
-    if (!list.length) return filters + '<div class="ig-muted">该严重级别下没有问题项。</div>';
-    return filters + list.map((i) => renderIssue(i)).join('');
-  }
-
   function renderIssue(i) {
     const ev = i.evidence || { metrics: [], thresholds: [], fix: [] };
     const metrics = ev.metrics && ev.metrics.length ? `<ul class="ig-kv">${ev.metrics.map((m) => `<li>${liteEsc(liteFieldLabel(m.path))}：<strong>${liteEsc(liteFmt(m.value))}</strong> <code>${liteEsc(m.path)}</code></li>`).join('')}</ul>` : '<div class="ig-muted">按判定表达式直接评估，无额外指标。</div>';
@@ -2008,6 +3188,38 @@ function liteBoot() {
         <div class="ig-sec-title">修复建议</div>${fix}
         <div class="ig-sec-title">复测方法</div><div class="ig-verify">${liteEsc(i.verify || '修复后重新扫描，确认该规则通过。')}</div>
       </div></details>`;
+  }
+
+  function renderIssues() {
+    const r = state.report;
+    if (!r.issues.length) return '<div class="ig-notice" style="background:#0f2a24;border-color:#047857;color:#a7f3d0">没有发现问题项。可以查看「通过」了解已检查的规则。</div>';
+    const counts = { all: r.issues.length, P0: 0, P1: 0, P2: 0, P3: 0 };
+    for (const i of r.issues) if (counts[i.severity] != null) counts[i.severity] += 1;
+    const filters = '<div class="ig-filters">' + ['all', 'P0', 'P1', 'P2', 'P3'].map((s) => `<button class="ig-chip${state.severityFilter === s ? ' active' : ''}" data-act="filter-sev" data-sev="${s}">${s === 'all' ? '全部' : s} ${counts[s] || 0}</button>`).join('') + '</div>';
+    const tools = `<div class="ig-issue-tools"><input class="ig-search" data-search-issues placeholder="搜索规则 / 名称 / 实测值…" value="${liteEsc(state.issueSearch || '')}"><select class="ig-input" data-sort-issues>${[['default', '默认顺序'], ['severity', '按严重级别'], ['impact', '按影响分'], ['rule', '按规则编号']].map(([v, label]) => `<option value="${v}"${state.issueSort === v ? ' selected' : ''}>${label}</option>`).join('')}</select></div>`;
+    return filters + tools + `<div id="ig-issue-list">${renderIssueList()}</div>`;
+  }
+
+  function renderIssueList() {
+    const r = state.report;
+    if (!r || !r.issues.length) return '<div class="ig-muted">没有发现问题项。</div>';
+    const q = String(state.issueSearch || '').trim().toLowerCase();
+    let list = r.issues.slice();
+    if (state.severityFilter && state.severityFilter !== 'all') list = list.filter((i) => i.severity === state.severityFilter);
+    if (q) {
+      list = list.filter((i) => [i.ruleId, i.name, i.when, i.actual, i.expected, i.severity].filter(Boolean).join(' ').toLowerCase().includes(q));
+    }
+    const sevRank = { P0: 0, P1: 1, P2: 2, P3: 3 };
+    if (state.issueSort === 'severity') list.sort((a, b) => (sevRank[a.severity] ?? 9) - (sevRank[b.severity] ?? 9));
+    else if (state.issueSort === 'impact') list.sort((a, b) => (Number(b.impact) || 0) - (Number(a.impact) || 0));
+    else if (state.issueSort === 'rule') list.sort((a, b) => String(a.ruleId).localeCompare(String(b.ruleId)));
+    if (!list.length) return '<div class="ig-muted">没有匹配当前筛选/搜索条件的问题项。</div>';
+    return list.map((i) => renderIssue(i)).join('');
+  }
+
+  function updateIssueListDom() {
+    const el = state.panel && state.panel.querySelector('#ig-issue-list');
+    if (el) el.innerHTML = renderIssueList();
   }
 
   function renderPassed() {
@@ -2071,13 +3283,14 @@ function liteBoot() {
       <div class="ig-report-card"><h4>HTML 报告</h4><p>单文件、自包含样式，可直接打开打印成 PDF 或发给同事。</p><button class="ig-btn primary" data-act="export-report" data-format="html">下载 HTML 报告</button></div>
       <div class="ig-report-card"><h4>Markdown 报告</h4><p>适合贴到 issue、文档、博客或社区回复。</p><button class="ig-btn primary" data-act="export-report" data-format="md">下载 Markdown 报告</button></div>
       <div class="ig-report-card"><h4>JSON 数据</h4><p>完整结构化报告，包含规则、证据、阈值和 G-DIR 明细。</p><button class="ig-btn primary" data-act="export-report" data-format="json">下载 JSON 报告</button></div>
+      <div class="ig-report-card"><h4>打印 / 另存 PDF</h4><p>打开本地 HTML 报告的打印窗口，由浏览器另存为 PDF；不含桌面端的品牌模板与直接 PDF 文件导出。</p><button class="ig-btn primary" data-act="export-report" data-format="pdf">打印 / 另存 PDF</button></div>
     </div>`;
   }
 
   function renderSettings() {
     const on = state.telemetryEnabled === true;
     const licenseCard = LITE_COMMERCIAL_UI ? buildLicenseCard() : '';
-    return `${licenseCard}${buildTelemetryCard(on)}`;
+    return `${licenseCard}${buildBackupCard()}${buildLimitsCard()}${buildTelemetryCard(on)}`;
   }
 
   function buildLicenseCard() {
@@ -2171,7 +3384,34 @@ function liteBoot() {
     const base = `indexguard-report-${stamp}`;
     if (format === 'html') liteDownload(base + '.html', liteBuildHtmlReport(r, state), 'text/html;charset=utf-8');
     else if (format === 'md') liteDownload(base + '.md', liteBuildMarkdown(r), 'text/markdown;charset=utf-8');
-    else liteDownload(base + '.json', JSON.stringify(r, null, 2), 'application/json;charset=utf-8');
+    else if (format === 'pdf') {
+      const html = liteBuildHtmlReport(r, state);
+      if (!liteOpenPrintWindow(html)) liteDownload(base + '.html', html, 'text/html;charset=utf-8');
+    } else liteDownload(base + '.json', JSON.stringify(r, null, 2), 'application/json;charset=utf-8');
+    liteTrackExport(format);
+  }
+
+  function exportBatch(format) {
+    const job = liteLoadBatchJob() || state.batchJob;
+    if (!job) return;
+    const stamp = liteNowIso().replace(/[:.]/g, '-');
+    const base = 'indexguard-batch-' + stamp;
+    if (format === 'html') liteDownload(base + '.html', liteBuildBatchHtml(job), 'text/html;charset=utf-8');
+    else if (format === 'md') liteDownload(base + '.md', liteBuildBatchMd(job), 'text/markdown;charset=utf-8');
+    else if (format === 'pdf') { const html = liteBuildBatchHtml(job); if (!liteOpenPrintWindow(html)) liteDownload(base + '.html', html, 'text/html;charset=utf-8'); }
+    else liteDownload(base + '.json', JSON.stringify(job, null, 2), 'application/json;charset=utf-8');
+    liteTrackExport(format);
+  }
+
+  function exportSite(format) {
+    const sr = state.siteReport || liteLoadSiteReport();
+    if (!sr) return;
+    const stamp = liteNowIso().replace(/[:.]/g, '-');
+    const base = 'indexguard-site-' + stamp;
+    if (format === 'html') liteDownload(base + '.html', liteBuildSiteHtml(sr), 'text/html;charset=utf-8');
+    else if (format === 'md') liteDownload(base + '.md', liteBuildSiteMd(sr), 'text/markdown;charset=utf-8');
+    else if (format === 'pdf') { const html = liteBuildSiteHtml(sr); if (!liteOpenPrintWindow(html)) liteDownload(base + '.html', html, 'text/html;charset=utf-8'); }
+    else liteDownload(base + '.json', JSON.stringify(sr, null, 2), 'application/json;charset=utf-8');
     liteTrackExport(format);
   }
 
@@ -2212,8 +3452,21 @@ function liteBoot() {
       if (!state.report) return { ok: false, error: state.error || 'scan failed' };
       return { ok: true, report: state.report, metrics: state.metrics };
     },
-    evaluateSite,
-    getState: () => ({ version: LITE_VERSION, pageType: state.pageType, report: state.report, metrics: state.metrics }),
+    evaluateSite: liteEvaluateSite,
+    getState: () => ({ version: LITE_VERSION, pageType: state.pageType, report: state.report, metrics: state.metrics, view: state.view }),
+    setView: (view) => { if (!state.panel) openPanel(); setView(view); return state.view; },
+    parseBatchUrls: liteParseBatchUrls,
+    startBatch: (text, pageType) => liteStartBatch(text, pageType || state.pageType),
+    cancelBatch: liteCancelBatch,
+    getBatchJob: liteLoadBatchJob,
+    runSiteScan: (options) => liteRunSiteScan(options || {}, (options && options.hooks) || {}),
+    loadHistory: liteLoadHistory,
+    historyPush: liteHistoryPush,
+    loadSchedules: liteLoadSchedules,
+    addSchedule: liteAddSchedule,
+    scheduleTick: liteScheduleTick,
+    exportBackup: (overrides, pageType) => liteExportBackup(overrides || state.overrides, pageType || state.pageType),
+    importBackupData: liteImportBackupData,
   };
   try {
     Object.defineProperty(window, '__INDEXGUARD_LITE__', { value: api, configurable: true });
@@ -2222,6 +3475,16 @@ function liteBoot() {
   }
 
   if (LITE_COMMERCIAL_UI) refreshLicenseIfNeeded();
+
+  try {
+    setInterval(() => { try { liteBatchTick(state); } catch (e) {} }, 1000);
+  } catch (e) {}
+  try {
+    if (!window.__INDEXGUARD_SCHED_TIMER__) {
+      window.__INDEXGUARD_SCHED_TIMER__ = setInterval(() => { liteScheduleTick(); }, LITE_SCHEDULE_TICK_MS);
+      setTimeout(() => { liteScheduleTick(); }, 5000);
+    }
+  } catch (e) {}
 }
 
 liteBoot();

@@ -23,7 +23,7 @@ ul{margin:8px 0 0;padding-left:20px}li{margin:4px 0}.divider{height:1px;backgrou
 </head>
 <body>
 <header>
-  <div class="brand">IndexGuard Lite <span class="muted">v1.6.0</span></div>
+  <div class="brand">IndexGuard Lite <span class="muted">v1.7.0</span></div>
   <nav class="langs" aria-label="Language">
     <a href="#zh">中文</a><a href="#en">English</a>
     <a href="https://github.com/yysam123456-source/indexguard">GitHub</a>
@@ -42,7 +42,7 @@ ul{margin:8px 0 0;padding-left:20px}li{margin:4px 0}.divider{height:1px;backgrou
   <div class="grid">
     <div class="card"><h3>不止一个结论，给证据</h3><p>每条问题都展示实测值、判定条件、当前阈值、修复建议和复测方法；通过项与未测项也完整保留。</p></div>
     <div class="card"><h3>43 项阈值可调</h3><p>没有公开标准的数值全部给默认值，可逐项手填、搜索、恢复默认、导入导出；修改后按当前页指标就地重算，不用重扫。</p></div>
-    <div class="card"><h3>报告能带走</h3><p>支持导出单文件 HTML、Markdown 和 JSON 报告；同一 URL 保留上次扫描快照，显示分数变化、已修复项和新增项。</p></div>
+    <div class="card"><h3>免费轻量工作台</h3><p>单页体检之外：批量 URL ≤10、同源静态站点扫描 ≤50 页（含 5 条站点级规则）、历史 30 URL×10 快照对比、浏览器内定时复检 ≤3（最短 60 分钟）、备份导入导出与浏览器打印 PDF。渲染级万页全站、后台常驻、登录窗口、增量/断点续扫与品牌模板保留在桌面付费版。</p></div>
     <div class="card"><h3>匿名统计默认关闭</h3><p>设置页可选开启匿名使用统计，仅上报汇总字段与触发的规则 ID，不含 URL、页面内容、账号、设备标识或 IP 原始值；关闭后不再发送。</p></div>
   </div>
   <p class="muted">安装 Tampermonkey / Violentmonkey / ScriptCat 后点击安装，打开任意网页点右下角 IndexGuard 浮标即可扫描。</p>
@@ -62,7 +62,7 @@ ul{margin:8px 0 0;padding-left:20px}li{margin:4px 0}.divider{height:1px;backgrou
   <div class="grid">
     <div class="card"><h3>Evidence, not just a score</h3><p>Every issue shows the measured value, the rule condition, the threshold used, concrete fix steps and a verification method. Passed and unmeasured rules stay visible too.</p></div>
     <div class="card"><h3>43 editable thresholds</h3><p>No black box: adjust any threshold, search, reset one or all, and import/export your config. The report recalculates from the current page metrics without rescanning; settings stay in your browser.</p></div>
-    <div class="card"><h3>Reports you can take away</h3><p>Export a self-contained HTML report, Markdown or JSON. Compare two scans of the same URL to see fixed and newly introduced issues. No page content is sent to a server.</p></div>
+    <div class="card"><h3>Free lite workbench</h3><p>Beyond the single-page audit: batch up to 10 URLs, same-origin static site scans up to 50 pages (including 5 site-level rules), history with 30 URLs × 10 snapshots, in-browser schedules up to 3 jobs (min 60 min), backup import/export and print-to-PDF. Rendered full-site scans, background/tray jobs, login sessions, incremental/resume scanning and branded templates stay in the paid desktop edition.</p></div>
     <div class="card"><h3>Anonymous stats off by default</h3><p>Optional usage stats can be enabled in Settings. They send aggregate fields and triggered rule IDs only — no URL, page content, account, device ID or raw IP — and stop immediately when turned off.</p></div>
   </div>
   <p class="muted">Install Tampermonkey, Violentmonkey or ScriptCat, install IndexGuard Lite, open any page, click the IndexGuard bubble and run the scan.</p>
@@ -73,7 +73,7 @@ ul{margin:8px 0 0;padding-left:20px}li{margin:4px 0}.divider{height:1px;backgrou
 <section id="products">
   <h2>产品形态 / Product family</h2>
   <div class="grid">
-    <div class="card"><h3>Community · Userscript</h3><p>v1.6.0。免费单页本地体检，56 条普适规则、43 项阈值、三种报告；许可证入口当前隐藏，作为免费入口与用户验证层。</p></div>
+    <div class="card"><h3>Community · Userscript</h3><p>v1.7.0。免费轻量工作台：单页 56 条规则、43 项阈值与 G-DIR，批量 ≤10、同源静态站点 ≤50 页、历史 30×10、浏览器内定时 ≤3、备份与打印 PDF；许可证入口当前隐藏，作为免费入口与用户验证层。<br><span lang="en">Free lite workbench: full 56-rule single-page audit, batch up to 10 URLs, same-origin static site up to 50 pages, 30×10 history, up to 3 in-browser schedules, backup and print-to-PDF; license UI stays hidden.</span></p></div>
     <div class="card"><h3>Pro · Chrome Extension</h3><p>基础壳已建立，复用同一核心，加载即注入、单页扫描可用；商店上架与付费能力在路线中。</p></div>
     <div class="card"><h3>Studio · Desktop</h3><p>v0.2.0 本地验收 66/66 通过（功能/界面 63 项 + 压力验收 3 项）：单页打开即自动扫描、批量 URL 扫描（进度条/ETA/取消/失败页重试合并）、结果搜索筛选排序与展开证据、跨页高频问题排行、页面阈值分组搜索与自动保存、批量输入实时校验与 txt/csv 导入、定时任务卡片倒计时/历史/编辑、导出格式勾选与品牌实时预览、配置备份恢复；并支持站点 sitemap / robots / 渲染链接发现、站点级规则聚合、历史快照趋势、定时巡检（启停/改间隔/部分失败标记）、托盘常驻与通知，以及 HTML / Markdown / JSON / PDF 报告导出；站点级 5 项与页面级 43 项阈值均可手填覆盖；支持品牌报告模板、报告自动清理与可选 Pro 授权激活（默认不锁功能）；整站扫描区分标准模式（上限 50 页）与全站全量扫描 Pro（最高 50,000 URL、默认 10,000；支持 sitemap 展开、无 sitemap/SPA 同站链接深度扩展、GET 表单入口发现且不提交 POST、外部 URL 清单导入，路径包含/排除通配、跳过参数页、参数归一化、login 窗口共用会话、包含子域名、仅扫 ETag/Last-Modified 变化或上次有问题页面、失败页仅重试并合并、全站定时任务、每页间隔调节与暂停/断点续扫；页面明细写 full-scan-results.jsonl，万页基准 1.05 页/秒、预计约 2.6 小时，10,000 URL 发现/队列压测通过）。macOS 本地打包产出 .app / .zip / .dmg，Chrome 扩展可打 zip。</p></div>
     <div class="card"><h3>Team / Enterprise</h3><p>规划中：账号、云端报告、定时巡检、团队协作与 API；按规模与协作收费，免费单页能力保持可用。</p></div>
@@ -114,6 +114,6 @@ ul{margin:8px 0 0;padding-left:20px}li{margin:4px 0}.divider{height:1px;backgrou
     <img src="https://www.tinyshelf.co/badge/tinyshelf-badge-dark-f4d1216a.svg" alt="Featured on TinyShelf" width="216" height="64">
   </a>
 </div>
-<p class="foot">IndexGuard Lite v1.6.0 · MIT · <a href="https://github.com/yysam123456-source/indexguard/issues">Issues</a> · 本项目页面同时提供中文与英文内容 / This page is available in Chinese and English.</p>
+<p class="foot">IndexGuard Lite v1.7.0 · MIT · <a href="https://github.com/yysam123456-source/indexguard/issues">Issues</a> · 本项目页面同时提供中文与英文内容 / This page is available in Chinese and English.</p>
 </body>
 </html>

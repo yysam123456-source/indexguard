@@ -217,9 +217,9 @@ app.whenReady().then(async () => {
     const content = fs.readFileSync(path.join(ROOT, 'products/chrome-extension/content.js'), 'utf8');
     const desktopPkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8'));
     assert(core.includes('const LITE_COMMERCIAL_UI = false;'), 'LITE_COMMERCIAL_UI should be false');
-    assert(core.includes("const LITE_VERSION = '1.6.0';"), 'core version should be 1.6.0');
-    assert(manifest.version === '1.6.0', `manifest version ${manifest.version}`);
-    assert(content.includes("const LITE_VERSION = '1.6.0';"), 'chrome content.js should sync core');
+    assert(core.includes("const LITE_VERSION = '1.7.0';"), 'core version should be 1.7.0');
+    assert(manifest.version === '1.7.0', `manifest version ${manifest.version}`);
+    assert(content.includes("const LITE_VERSION = '1.7.0';"), 'chrome content.js should sync core');
     assert(desktopPkg.version === '0.2.0', `desktop version ${desktopPkg.version}`);
   });
 
@@ -232,7 +232,7 @@ app.whenReady().then(async () => {
       var text = host && host.shadowRoot ? host.shadowRoot.textContent : '';
       return { version: api.version, keys: Object.keys(api).sort(), text: text };
     })()`, true);
-    assert(info.version === '1.6.0', `api version ${info.version}`);
+    assert(info.version === '1.7.0', `api version ${info.version}`);
     for (const key of ['version', 'openPanel', 'closePanel', 'scan', 'evaluateSite', 'getState']) assert(info.keys.includes(key), `missing api key ${key}`);
     assert(!/许可证|授权码|套餐|Pricing|License/i.test(info.text), 'userscript panel should hide commercial UI');
     assert(info.text.includes('阈值'), 'threshold tab should remain visible');
@@ -442,7 +442,7 @@ app.whenReady().then(async () => {
         externalLinks: { github: !!document.getElementById('github'), homepage: !!document.getElementById('homepage') }
       };
     })()`);
-    assert(info.version === 'v1.6.0', `version text ${info.version}`);
+    assert(info.version === 'v1.7.0', `version text ${info.version}`);
     assert(info.reportDir === reportDir, `reportDir mismatch ${info.reportDir}`);
     assert(info.thresholdInputs.length === 5 && info.thresholdInputs.every((v) => v === ''), `threshold defaults should be empty: ${JSON.stringify(info.thresholdInputs)}`);
     assert(info.scheduleList.includes('暂无定时任务'), `initial schedule list ${info.scheduleList}`);

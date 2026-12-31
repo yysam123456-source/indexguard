@@ -14,7 +14,8 @@
     "accept:ux": "electron ux-acceptance.js",
     "accept:full": "electron full-scan-acceptance.js",
     "accept:layout": "electron layout-acceptance.js",
-    "accept:stress": "electron stress-acceptance.js"
+    "accept:stress": "electron stress-acceptance.js",
+    "accept:lite": "electron lite-acceptance.js"
   },
   "devDependencies": {
     "electron": "^33.0.0"
