@@ -43,6 +43,8 @@ function newJob(input, discovery) {
     lastmodFilteredOut: discovery.lastmodFilteredOut || 0,
     invalidSkipped: discovery.invalidSkipped || 0,
     sitemapRawCount: discovery.sitemapRawCount || 0,
+    changeMode: discovery.changeMode || (discovery.filters && discovery.filters.changeMode) || 'off',
+    changeFilteredOut: discovery.changeFilteredOut || 0,
     filters: discovery.filters || input.filters || null,
     notes: Array.isArray(discovery.notes) ? discovery.notes : [],
     depths,
@@ -60,7 +62,7 @@ function newJob(input, discovery) {
     maxDepth: Math.max(0, Math.min(10, Number.isFinite(Number.parseInt(input.maxDepth, 10)) ? Number.parseInt(input.maxDepth, 10) : 4)),
     settleMs: Math.max(0, Math.min(10000, Number.isFinite(Number.parseInt(input.settleMs, 10)) ? Number.parseInt(input.settleMs, 10) : 300)),
     retries: Math.max(0, Math.min(3, Number.isFinite(Number.parseInt(input.retries, 10)) ? Number.parseInt(input.retries, 10) : 1)),
-    filters: discovery.filters || input.filters || { includePatterns: [], excludePatterns: [], skipQuery: false, lastmodDays: 0 },
+    filters: discovery.filters || input.filters || { includePatterns: [], excludePatterns: [], skipQuery: false, lastmodDays: 0, dedupeParams: true, includeSubdomains: false, changeMode: 'off' },
     status: 'running',
     createdAt: now,
     updatedAt: now,
@@ -93,7 +95,7 @@ function loadJob(dir) {
     if (!job || job.schema !== JOB_SCHEMA) return null;
     if (!Array.isArray(job.queue) || !Array.isArray(job.seen)) return null;
     if (!job.depths || typeof job.depths !== 'object') job.depths = {};
-    if (!job.filters || typeof job.filters !== 'object') job.filters = { includePatterns: [], excludePatterns: [], skipQuery: false, lastmodDays: 0 };
+    if (!job.filters || typeof job.filters !== 'object') job.filters = { includePatterns: [], excludePatterns: [], skipQuery: false, lastmodDays: 0, dedupeParams: true, includeSubdomains: false, changeMode: 'off' };
     if (!Number.isFinite(Number(job.maxDepth))) job.maxDepth = 4;
     if (!Number.isFinite(Number(job.settleMs))) job.settleMs = 300;
     if (!Number.isFinite(Number(job.retries))) job.retries = 1;
@@ -102,10 +104,51 @@ function loadJob(dir) {
   } catch (e) { return null; }
 }
 
+function auxPaths(dir) {
+  return {
+    fingerprints: path.join(dir, 'full-scan-fingerprints.json'),
+    state: path.join(dir, 'full-scan-state.json'),
+  };
+}
+
 function clearJob(dir) {
   const files = jobPaths(dir);
   try { fs.rmSync(files.job, { force: true }); } catch (e) {}
   try { fs.rmSync(files.results, { force: true }); } catch (e) {}
+}
+
+function loadJsonMap(file) {
+  try {
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+  } catch (e) { return {}; }
+}
+
+function saveJsonMap(file, map) {
+  const dir = path.dirname(file);
+  fs.mkdirSync(dir, { recursive: true });
+  const tmp = `${file}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(map || {}), 'utf8');
+  fs.renameSync(tmp, file);
+}
+
+function loadFingerprints(dir) { return loadJsonMap(auxPaths(dir).fingerprints); }
+function saveFingerprints(dir, map) { saveJsonMap(auxPaths(dir).fingerprints, map); }
+function loadFullState(dir) { return loadJsonMap(auxPaths(dir).state); }
+function saveFullState(dir, map) { saveJsonMap(auxPaths(dir).state, map); }
+
+function recordStateFromReport(dir, report) {
+  const state = loadFullState(dir);
+  const now = new Date().toISOString();
+  for (const page of (report && report.pages) || []) {
+    if (!page || !page.url || !page.ok) continue;
+    state[page.url] = {
+      issueIds: (page.issues || []).map((i) => i.ruleId).filter(Boolean),
+      score: page.score != null ? page.score : null,
+      scannedAt: now,
+    };
+  }
+  saveFullState(dir, state);
 }
 
 function clearResults(dir) {
@@ -115,6 +158,12 @@ function clearResults(dir) {
 function appendResult(dir, record) {
   fs.mkdirSync(dir, { recursive: true });
   fs.appendFileSync(jobPaths(dir).results, `${JSON.stringify(record)}\n`, 'utf8');
+}
+
+function rewriteResults(dir, records) {
+  fs.mkdirSync(dir, { recursive: true });
+  const text = (records || []).map((r) => JSON.stringify(r)).join('\n');
+  fs.writeFileSync(jobPaths(dir).results, text ? `${text}\n` : '', 'utf8');
 }
 
 function readResults(dir) {
@@ -212,6 +261,13 @@ module.exports = {
   clearResults,
   appendResult,
   readResults,
+  rewriteResults,
+  auxPaths,
+  loadFingerprints,
+  saveFingerprints,
+  loadFullState,
+  saveFullState,
+  recordStateFromReport,
   dedupeResults,
   summarizeJob,
   compactFullReport,

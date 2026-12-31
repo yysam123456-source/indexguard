@@ -49,14 +49,14 @@
 - 定价页 + 升级入口：`docs/index.html#pricing` 中英双语，标注 early access / planned，不自称已开放自助结账
 - 匿名统计与商业化数据分开：许可证校验只发送授权码，不上报页面内容或匿名统计字段
 
-### M3 · Pro 付费功能（桌面端已完成，本地验收 57/57 通过）
+### M3 · Pro 付费功能（桌面端已完成，本地验收 66/66 通过）
 - [x] 批量 URL 扫描（串行队列，单次上限 50 URL）
-- [x] **全站全量扫描（Pro 付费能力）**：四种来源——自动（sitemap 优先，回退链接）、仅 sitemap（robots 最多 20 入口、sitemapindex 最多 200 文件/深度 3/每索引前 100 子项）、同站链接（无 sitemap/SPA，按渲染链接 BFS，深度 0–10 可调）、URL 清单（粘贴/导入 txt/csv/XML，最高 50,000，不扩展，可跨域）；最多 50,000 URL（默认 10,000），同域去重 + robots Disallow 过滤；支持包含/排除路径通配、跳过 `?` 参数、近 N 天 lastmod 增量过滤、每页间隔 0–10000ms；筛选全空明确报错不回退首页；支持暂停/断点继续/清空，每 25 页落盘，重启恢复；页面明细写 `full-scan-results.jsonl`，汇总报告保留精简页面列表/topIssues/站点评分；Pro 门禁 `assertPro`（`INDEXGUARD_ENFORCE_PRO=1` 时生效，默认不强制）
+- [x] **全站全量扫描（Pro 付费能力）**：四种来源——自动（sitemap 优先，回退链接）、仅 sitemap（robots 最多 20 入口、sitemapindex 最多 200 文件/深度 3/每索引前 100 子项）、同站链接（无 sitemap/SPA，按渲染链接 BFS，深度 0–10 可调）、URL 清单（粘贴/导入 txt/csv/XML，最高 50,000，不扩展，可跨域）；最多 50,000 URL（默认 10,000），同域去重 + robots Disallow 过滤；支持包含/排除路径通配、跳过 `?` 参数、参数归一化（忽略 utm/gclid/fbclid 并排序）、近 N 天 lastmod 过滤、增量模式（仅扫 ETag/Last-Modified 变化页面，或无验证器保守重扫；仅扫上次有问题页面）、登录窗口共用会话（Cookie 复用）、包含子域名、GET 表单入口发现（不自动提交 POST）、每页间隔 0–10000ms；筛选全空明确报错不回退首页；支持暂停/断点继续/清空，每 25 页落盘，重启恢复；支持仅重试失败页（只重扫失败 URL 并合并进原明细与报告）；支持全站全量定时任务（批量/站点/全站三种定时类型，可编辑 URL 清单/最多 URL 数/增量模式/阈值）；页面明细写 `full-scan-results.jsonl`，汇总报告保留精简页面列表/topIssues/站点评分；Pro 门禁 `assertPro`（`INDEXGUARD_ENFORCE_PRO=1` 时生效，默认不强制）
 - [x] 站点级 sitemap / robots 发现与同站链接 BFS 回退
 - [x] 站点级规则聚合（R-SEO-021 ~ R-SEO-025，普适规则）
 - [x] 站点级 5 项阈值可手填覆盖、留空用默认、非法值明确报错、恢复默认与本地持久化
 - [x] 历史快照对比（`history.json` 生成 delta：fixed / added / score 变化）
-- [x] 定时巡检（5–10080 分钟间隔，本地应用内常驻调度，立即运行、自动 tick、任务删除、重启恢复）
+- [x] 定时巡检（5–10080 分钟间隔，本地应用内常驻调度，立即运行、自动 tick、任务删除、重启恢复；支持批量 URL、标准站点与全站全量三种任务）
 - [x] HTML / Markdown / JSON / PDF 报告导出（默认目录 `userData/reports`，可用 `INDEXGUARD_REPORT_DIR` 覆盖）
 - [x] 页面级 43 项阈值接入批量 / 站点 / 定时任务（界面手填、留空默认、本地持久化、非法值报错）
 - [x] 批量重试（0–3 次，进度提示）与取消当前扫描（保留已完成页面报告）
@@ -66,7 +66,8 @@
 - [x] 托盘常驻与系统通知；报告按保留份数自动清理（`INDEXGUARD_REPORT_KEEP`，默认 30）
 - [x] 品牌报告模板（品牌名 / 报告标题 / Logo / 主题色 / 页脚，HTML / Markdown / JSON 生效）
 - [x] 桌面端授权 UI 与门禁开关（默认 `plan=free` 不锁功能；`INDEXGUARD_ENFORCE_PRO=1` 时对 Pro 功能生效；授权码格式校验 + Worker `/license/verify`）
-- [x] 桌面端界面与 IPC 全量验收（`npm run accept` 24/24 + `npm run accept:extra` 11/11 + `npm run accept:ux` 12/12 + `npm run accept:full` 7/7 + `npm run accept:layout` 3/3，共 57/57 通过；`smoke` / `smoke:batch` / `smoke:ui` 同步通过）
+- [x] 桌面端界面与 IPC 全量验收（`npm run accept` 24/24 + `npm run accept:extra` 11/11 + `npm run accept:ux` 12/12 + `npm run accept:full` 13/13 + `npm run accept:layout` 3/3 + `npm run accept:stress` 3/3，共 66/66 通过；`smoke` / `smoke:batch` / `smoke:ui` 同步通过）
+- [x] 产品功能缺口补齐（2026-12-31）：全站定时巡检（含任务编辑与立即运行）；全站失败页仅重试并合并明细；登录窗口共用会话；包含子域名；GET 表单入口发现且不提交 POST；参数归一化；基于 ETag/Last-Modified 的仅扫变化页面与基于历史状态的仅扫上次有问题页面；万页级压力脚本（10,000 URL sitemap 发现 279ms、10,000 URL 任务队列落盘约 1.3MB 并暂停/清空、120 页真实 Electron 渲染吞吐 1.05 页/秒，按该基准 1 万页约 2.6 小时，未在本机跑完整万页逐页渲染）
 - [x] 桌面端 UX 优化（2026-12-31）：单页打开即自动注入并扫描；进度条 + 预计剩余时间 + 取消；失败页一键重试并合并报告；结果按 URL 搜索、按状态筛选、按评分/问题数/URL 排序、逐行展开问题证据；跨页高频问题 Top 榜并写入 HTML/MD/JSON；43 项页面阈值按 6 组渲染、搜索过滤、修改高亮与自动保存；单页/批量/整站模式页签；批量输入实时校验统计与 txt/csv 导入；站点发现信息卡；定时任务卡片倒计时、最近运行历史、编辑 URL/页数/阈值；导出格式勾选与本地报告一键打开；品牌实时预览与恢复默认；首次引导与示例站点；配置/历史备份导出导入；Ctrl/Cmd+Enter 与 Esc 快捷键
 - [x] macOS 本地打包：ad-hoc 签名 `IndexGuard Studio.app`、`.zip`、`.dmg`（`npm run package:mac`）
 - [x] Chrome 扩展可上传 zip 打包（`npm run package:extension` → `dist/indexguard-chrome-v1.6.0.zip`）
@@ -90,12 +91,13 @@
 - `products/desktop/` v0.2.0：新增 `lib/site-crawler.js`、`lib/batch.js`、`lib/scheduler.js`，以及批量 / 站点 / 导出 / 定时巡检 UI 和 IPC；站点级 5 项阈值可配置；新增 `full-acceptance.js`（`npm run accept` 24/24 通过），覆盖核心 API、5 条站点规则逐一命中与阈值覆盖、URL 规范化、sitemap/sitemapindex/BFS、批量去重与部分失败、历史 fixed/added、4 种报告导出、UI 全链路、定时立即运行/自动 tick/删除/重启恢复；`smoke`、`smoke:batch`、`smoke:ui` 全部通过。
 - `products/chrome-extension/`：MV3 基础壳，`npm run build:products` 从核心同步 `content.js` 与版本号（当前 1.6.0）。
 - `docs/index.html`：落地页已补产品矩阵、中英双语定价区，文案已同步油猴商业化入口隐藏与桌面端 M3 状态。
-- 本轮增量（2026-12-31）：桌面端补齐页面级 43 项阈值透传、批量重试/取消、多快照历史、robots Disallow 过滤、SPA 渲染链接回退、定时任务 partial/error/启停/改间隔、托盘常驻与通知、报告自动清理、品牌报告模板、桌面授权 UI（默认不强制）、macOS 本地打包脚本与 Chrome 扩展 zip 打包脚本；新增 `extra-acceptance.js` 11 项端到端验收。2026-12-31 UX 全量优化后新增 `ux-acceptance.js` 12 项端到端验收；随后新增 `full-scan-acceptance.js` 7 项全站全量扫描验收（sitemapindex 展开/过滤/截断、路径/参数/lastmod 过滤与筛选全空、同站链接深度模式、URL 清单模式、Pro 门禁、54 页跨暂停续扫与明细 JSONL、汇总报告导出）与 `layout-acceptance.js` 3 项版式验收（隐藏空条/标签截断/按钮换行/块间距/横向溢出/来源切换/900px 窄窗），累计 57/57 通过。
+- 本轮增量（2026-12-31）：桌面端补齐页面级 43 项阈值透传、批量重试/取消、多快照历史、robots Disallow 过滤、SPA 渲染链接回退、定时任务 partial/error/启停/改间隔、托盘常驻与通知、报告自动清理、品牌报告模板、桌面授权 UI（默认不强制）、macOS 本地打包脚本与 Chrome 扩展 zip 打包脚本；新增 `extra-acceptance.js` 11 项端到端验收。2026-12-31 UX 全量优化后新增 `ux-acceptance.js` 12 项端到端验收；随后新增 `full-scan-acceptance.js` 13 项全站全量扫描验收（sitemapindex 展开/过滤/截断、路径/参数/lastmod 过滤与筛选全空、同站链接深度模式、GET 表单入口不提交 POST、URL 清单模式、Pro 门禁、54 页跨暂停续扫与明细 JSONL、汇总报告导出、参数归一化/子域名判断、登录态会话复用、增量变化/历史问题筛选、全站失败重试合并、全站定时任务创建/编辑/立即执行）与 `layout-acceptance.js` 3 项版式验收（隐藏空条/标签截断/按钮换行/块间距/横向溢出/来源切换/900px 窄窗/新增选项不溢出），并新增 `stress-acceptance.js` 3 项万页级压力验收；累计 66/66 通过。
 - 下一步优先级：**v1.6.0 发布与 OpenUserJS 补发 → Chrome 扩展商店提交（账号与费用就绪后）→ Apple 正式签名/公证（证书就绪后）→ 真实用户付费验证与支付接入**。
 
 ## 6. 边界
 
 - 桌面端定时巡检为本地应用内常驻调度：应用窗口打开期间生效，退出后不执行；云端定时任务尚在 M4 规划中。
+- 全站扫描不自动提交 POST 表单（避免写操作）；需要登录的页面先通过「打开登录窗口」人工完成登录/验证码后复用会话；万页逐页渲染实测基准为 1.05 页/秒（本机软件渲染环境 120 页），完整 1 万页逐页渲染约 2.6 小时，压力验收覆盖 10,000 URL 发现/队列落盘与 120 页真实吞吐，未在本机跑完整 1 万页渲染。
 - Chrome 扩展当前是可加载的基础壳，已可打成 zip；尚未提交商店审核（受账号与 $5 开发者费用阻断）。
 - 授权码校验已在油猴核心落地并保留，桌面/扩展随构建复用核心后具备同一底层能力，但当前对外 UI 隐藏，尚未做独立商店打包。
 - 规则仍保持普适，不引入特定站点规则；无通用标准的阈值均做成可配置项并给默认值。

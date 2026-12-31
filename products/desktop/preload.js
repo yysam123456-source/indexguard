@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('indexguardDesktop', {
   fullScanStart: (payload) => ipcRenderer.invoke('full-scan-start', payload),
   fullScanPause: () => ipcRenderer.invoke('full-scan-pause'),
   fullScanDiscard: () => ipcRenderer.invoke('full-scan-discard'),
+  openLoginWindow: (url) => ipcRenderer.invoke('open-login-window', { url }),
   cancelBatch: () => ipcRenderer.invoke('batch-cancel'),
   retryFailed: () => ipcRenderer.invoke('batch-retry-failed'),
   openReport: (base, format) => ipcRenderer.invoke('open-report', { base, format }),

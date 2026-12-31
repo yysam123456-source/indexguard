@@ -53,6 +53,9 @@
   .form-grid.filter-grid { grid-template-columns:minmax(0,1fr) minmax(0,1fr) 130px auto; align-items:end; }
   .form-grid.threshold-grid { grid-template-columns:repeat(5,minmax(0,1fr)); }
   .check-line { display:inline-flex; align-items:center; gap:7px; margin:0 0 10px; font-size:12px; color:#cfe0f7; white-space:nowrap; cursor:pointer; }
+  .option-checks { display:flex; flex-wrap:wrap; gap:8px 18px; align-items:center; margin-top:10px; }
+  .option-checks .check-line { margin:0; }
+  .login-hint { flex:1 1 260px; min-width:0; font-size:11.5px; color:var(--muted); line-height:1.55; }
   .row { display:flex; gap:10px; align-items:flex-end; }
   .row.wrap { flex-wrap:wrap; }
   .row.btns { margin-top:12px; align-items:center; }
@@ -296,6 +299,8 @@
       </div>
       <div class="action-bar">
         <button id="siteBtn" type="button" class="secondary">抓取站点并扫描</button>
+        <button id="openLoginBtn" type="button" class="ghost">打开登录窗口</button>
+        <span id="loginHint" class="login-hint">扫描需要登录的页面时，先用此处登录；登录窗口与扫描共用会话，登录后无需关闭窗口即可扫描。</span>
       </div>
     </div>
 
@@ -390,7 +395,19 @@
           <label for="fullLastmodDays" title="只扫描 sitemap lastmod 在近 N 天内的 URL；仅 sitemap / 自动模式有效，0 为不限">近 N 天更新</label>
           <input id="fullLastmodDays" type="number" min="0" max="3650" value="0">
         </div>
+        <div class="field">
+          <label for="fullChangeMode" title="基于 ETag / Last-Modified 仅重扫内容变化页面，或只复扫上次有问题的页面">增量模式</label>
+          <select id="fullChangeMode">
+            <option value="off">关闭（全量扫描）</option>
+            <option value="changed">仅扫内容变化（ETag / Last-Modified）</option>
+            <option value="issues">仅扫上次有问题页面</option>
+          </select>
+        </div>
+      </div>
+      <div class="option-checks">
         <label class="check-line" for="fullSkipQuery"><input id="fullSkipQuery" type="checkbox"> 跳过带 ? 参数链接</label>
+        <label class="check-line" for="fullDedupeParams" title="忽略 utm_*、gclid、fbclid 等跟踪参数并排序其余参数，避免动态参数空间膨胀"><input id="fullDedupeParams" type="checkbox" checked> 参数归一化（忽略跟踪参数并排序）</label>
+        <label class="check-line" for="fullIncludeSubdomains" title="允许扫描同一主域下的其他子域名（如 blog.example.com）；仍受 robots 与路径过滤约束"><input id="fullIncludeSubdomains" type="checkbox"> 包含子域名</label>
       </div>
 
       <div class="action-bar">
@@ -406,9 +423,11 @@
         <ul>
           <li><strong>标准站点扫描</strong>：单次最多 50 页；优先读 robots.txt 与 sitemap（最多 3 个文件、递归 2 层），有 sitemap 时只取起始页 + 前 N 条，不继续扩展；无 sitemap 才回退同站链接 BFS，最多 6 层。只扫同域名，遵守 robots Disallow，不覆盖需要登录、表单提交或动态参数生成的页面。</li>
           <li><strong>全站全量扫描</strong>：sitemap 最多读取 200 个文件、递归 3 层；无 sitemap 或选「同站链接」时从起始页按同站链接持续扩展，受链接深度和最多 URL 数约束；选「URL 清单」时按清单扫描、不扩展。最多 50,000 URL（默认 10,000），每页结果写入报告目录 <code>full-scan-results.jsonl</code>。</li>
-          <li><strong>筛选与增量</strong>：路径通配可限定栏目或排除标签/搜索页；勾选「跳过带 ? 参数链接」避免筛选页和分页参数膨胀；「近 N 天更新」按 sitemap lastmod 过滤（缺失 lastmod 的条目会被跳过），适合已收录站点的增量巡检。</li>
+          <li><strong>筛选与增量</strong>：路径通配可限定栏目或排除标签/搜索页；勾选「跳过带 ? 参数链接」避免筛选页和分页参数膨胀；「参数归一化」会忽略 utm_* / gclid / fbclid 等跟踪参数并排序其余参数，减少动态参数空间重复页；「近 N 天更新」按 sitemap lastmod 过滤（缺失 lastmod 的条目会被跳过）。</li>
+          <li><strong>登录态 / 子域名 / 变化页面</strong>：需要登录的站点先在标准站点卡填写 URL 并点「打开登录窗口」，登录后扫描复用同一会话；勾选「包含子域名」可把同主域子域名纳入扫描；「增量模式」可选仅扫 ETag / Last-Modified 变化页面（无验证器的页面保守重扫）或仅扫上次有问题的页面。</li>
+          <li><strong>失败重试</strong>：全站扫描完成后如存在失败页面，可点「仅重试失败页面」，只重扫失败 URL 并合并进原结果与明细文件，无需整站重跑。</li>
           <li><strong>速度与中断</strong>：每页间隔越大对目标站点越友好；1 万页按 300ms 间隔预计数小时。支持暂停 / 继续 / 清空，每 25 页落盘，应用重启后自动恢复未完成任务；可最小化到托盘后台运行。</li>
-          <li><strong>定时巡检</strong>：下方定时任务支持批量 URL 与标准站点扫描（≤50 页）；全站全量任务耗时较长，当前请在此手动启动或断点续扫。</li>
+          <li><strong>定时巡检</strong>：下方定时任务支持批量 URL、标准站点扫描（≤50 页）与全站全量扫描；在整站模式勾选「全站全量定时」即可沿用上方全站配置创建定时任务。</li>
         </ul>
       </details>
     </div>
@@ -491,10 +510,10 @@
   <section class="panel" id="schedulePanel">
     <div class="section-head">
       <h2>定时巡检</h2>
-      <span class="section-sub">Studio 打开期间自动执行；支持批量 URL 与标准站点扫描（≤50 页）</span>
+      <span class="section-sub">Studio 打开期间自动执行；支持批量 URL、标准站点（≤50 页）与全站全量扫描</span>
     </div>
-    <p class="hint" style="margin:0 0 12px">按固定间隔自动重扫并导出 HTML / Markdown / JSON / PDF 报告，与上次快照比较。任务卡片支持编辑 URL、页数、阈值、启停与查看最近报告 / 运行历史；全站全量任务请在上方手动启动或断点续扫。</p>
-    <div class="form-grid site-grid" style="grid-template-columns:150px auto;justify-content:start">
+    <p class="hint" style="margin:0 0 12px">按固定间隔自动重扫并导出 HTML / Markdown / JSON / PDF 报告，与上次快照比较。任务卡片支持编辑 URL、页数 / URL 数、阈值、启停与查看最近报告 / 运行历史；整站模式可勾选「全站全量定时」直接创建全站定时任务（沿用上方全站配置）。</p>
+    <div class="form-grid site-grid" style="grid-template-columns:150px auto auto;justify-content:start;align-items:end">
       <div class="field">
         <label for="intervalMinutes" title="间隔分钟（5–10080）">间隔（分钟）</label>
         <input id="intervalMinutes" type="number" min="5" max="10080" value="60">
@@ -502,6 +521,7 @@
       <div class="field" style="flex:0 0 auto">
         <button id="scheduleAddBtn" type="button" class="secondary">创建定时任务</button>
       </div>
+      <label class="check-line" id="scheduleFullLabel" for="scheduleFullMode" hidden style="margin:0 0 8px"><input id="scheduleFullMode" type="checkbox"> 全站全量定时（沿用上方全站配置）</label>
     </div>
     <div id="scheduleStatus" class="status" role="status" aria-live="polite"></div>
     <div id="scheduleList" class="meta-line">暂无定时任务。</div>
@@ -627,6 +647,9 @@
     show('fullScanBox', !isBatch);
     show('batchBtn', isBatch);
     show('siteBtn', !isBatch);
+    const scheduleFullLabel = $('scheduleFullLabel');
+    if (scheduleFullLabel) scheduleFullLabel.hidden = isBatch;
+    if (isBatch && $('scheduleFullMode')) $('scheduleFullMode').checked = false;
     const pt = $('pageTypeBlock');
     if (pt) { if (isBatch) { $('batchOptions').appendChild(pt); pt.style.flex = '0 0 150px'; } else { $('siteFormRow').appendChild(pt); pt.style.flex = ''; } }
     const formRow = $('siteFormRow');
@@ -785,6 +808,9 @@
     } else if (p.phase === 'full-discover') {
       setFullStatus(p.message || '正在完整读取 robots.txt / sitemap / sitemapindex…', 'info');
       showProgress({ running: true, start: progressState.phase === 'discover' && progressState.start ? progressState.start : Date.now(), total: 0, completed: 0, phase: 'discover', label: p.message || '正在发现全站 URL…' });
+    } else if (p.phase === 'full-diff') {
+      setFullStatus(p.message || '正在按增量模式筛选变化页面…', 'info');
+      showProgress({ running: true, start: progressState.start || Date.now(), total: 0, completed: 0, phase: 'discover', label: p.message || '正在按增量模式筛选变化页面…' });
     } else if (p.phase === 'full-progress') {
       const label = p.retryAttempt ? `重试全站页面 ${p.index}/${p.total}（第 ${p.retryAttempt} 次）：${p.url}` : `全站扫描 ${p.index}/${p.total}：${p.url}`;
       setFullStatus(`${label} · 已成功 ${p.ok} · 失败 ${p.failed}`, 'info');
@@ -819,18 +845,17 @@
     $('exportAllBtn').title = lastReport ? (busy ? '正在处理中' : '按勾选格式导出当前报告') : '请先完成一次批量、站点或全站扫描';
     const isFull = !!(lastReport && lastReport.fullScan);
     const failed = lastReport && lastReport.summary ? lastReport.summary.failed : 0;
-    $('retryFailedBtn').title = isFull ? '全站全量任务请用「继续上次全站任务」或重新开始' : (busy ? '正在处理中' : (failed > 0 ? `重新扫描 ${failed} 个失败页面并与当前结果合并` : '当前没有失败页面需要重试'));
+    $('retryFailedBtn').title = busy ? '正在处理中' : (failed > 0 ? (isFull ? `只重试全站扫描失败的 ${failed} 个页面，并合并进原结果与明细` : `重新扫描 ${failed} 个失败页面并与当前结果合并`) : '当前没有失败页面需要重试');
     $('openReportDirBtn').title = '在文件管理器中打开报告目录';
     $('fullScanBtn').title = '按完整 sitemap / 同站链接扫描，最高 50,000 个 URL（Pro）';
     $('fullScanPauseBtn').title = '在当前页面完成后暂停，进度会保存，可稍后继续';
   }
   function updateRetryButton() {
     const btn = $('retryFailedBtn');
-    const isFull = !!(lastReport && lastReport.fullScan);
     const failed = lastReport && lastReport.summary ? Number(lastReport.summary.failed || 0) : 0;
-    btn.disabled = busy || !failed || isFull;
+    btn.disabled = busy || !failed;
     if (!btn.disabled) $('runActions').hidden = false;
-    btn.textContent = (!isFull && failed) ? `仅重试失败页面（${failed}）` : '仅重试失败页面';
+    btn.textContent = failed ? `仅重试失败页面（${failed}）` : '仅重试失败页面';
     updateButtonTitles();
   }
   function setBusy(value, activeBtnId) {
@@ -943,6 +968,8 @@
     ];
     if (d.filteredOut) chips.push(['路径/参数过滤', `${d.filteredOut} 个`]);
     if (d.lastmodFilteredOut) chips.push(['lastmod 过滤', `${d.lastmodFilteredOut} 个`]);
+    if (d.changeFilteredOut) chips.push(['增量跳过', `${d.changeFilteredOut} 个`]);
+    if (d.filters && d.filters.changeMode && d.filters.changeMode !== 'off') chips.push(['增量模式', d.filters.changeMode === 'changed' ? '仅扫内容变化' : '仅扫上次有问题页面']);
     if (d.truncated) chips.push(['截断', '已达到最多 URL 数']);
     if (rendered) chips.push(['渲染回退', '已使用（SPA 动态链接）']);
     for (const [k, v] of chips) {
@@ -1434,7 +1461,8 @@
       siteEl.textContent = '';
     }
     renderDiscovery(result.discovery ? { ...result.discovery, urls: new Array(result.totalPlanned || s.total || 0), source: result.source } : null);
-    $('fullScanResult').textContent = `全站结果：共 ${result.totalPlanned || s.total} 个 URL（来源 ${result.source}），已扫描 ${s.total} 页；全量明细保存在报告目录 ${result.detailFile || 'full-scan-results.jsonl'}（每行一个页面的完整结果）${(result.failedSamples || []).length ? `；失败示例：${result.failedSamples.slice(0, 3).map((x) => x.url).join('、')}` : ''}。可点击下方「导出报告」导出汇总报告。`;
+    const changeSkipped = result.discovery && result.discovery.changeFilteredOut ? `；增量筛选跳过 ${result.discovery.changeFilteredOut} 页` : '';
+    $('fullScanResult').textContent = `全站结果：共 ${result.totalPlanned || s.total} 个 URL（来源 ${result.source}${changeSkipped}），已扫描 ${s.total} 页；全量明细保存在报告目录 ${result.detailFile || 'full-scan-results.jsonl'}（每行一个页面的完整结果）${(result.failedSamples || []).length ? `；失败示例：${result.failedSamples.slice(0, 3).map((x) => x.url).join('、')}` : ''}。${s.failed ? '可点击「仅重试失败页面」只补扫失败 URL。' : '可点击下方「导出报告」导出汇总报告。'}`;
     $('exportFiles').textContent = '';
     $('exportBar').hidden = false;
     $('reportDirHint').hidden = false;
@@ -1448,7 +1476,17 @@
       if (!res || !res.ok) return;
       if (res.job) {
         renderFullJobState(res.job);
-        if (res.job.status === 'done') setFullStatus(`最近一次全站扫描已完成：${res.job.startUrl} · ${res.job.ok}/${res.job.totalPlanned} 页成功，${res.job.failed} 页失败。`, 'ok');
+        if (res.job.status === 'done') {
+          if (res.job.failed > 0) {
+            if (!lastReport || !lastReport.fullScan) {
+              lastReport = { fullScan: true, summary: { total: res.job.totalPlanned, ok: res.job.ok, failed: res.job.failed, avgScore: '—', totalIssues: '—', fixed: '—', added: '—' }, topIssues: [], pages: [], siteEvaluation: null };
+              updateRetryButton();
+            }
+            setFullStatus(`最近一次全站扫描已完成：${res.job.startUrl} · ${res.job.ok}/${res.job.totalPlanned} 页成功，${res.job.failed} 页失败，可点击「仅重试失败页面」只补扫失败 URL。`, 'info');
+          } else {
+            setFullStatus(`最近一次全站扫描已完成：${res.job.startUrl} · ${res.job.ok}/${res.job.totalPlanned} 页成功，${res.job.failed} 页失败。`, 'ok');
+          }
+        }
       }
     } catch (e) {}
   }
@@ -1479,6 +1517,9 @@
       excludePatterns: $('fullExcludePaths').value.trim(),
       skipQuery: $('fullSkipQuery').checked,
       lastmodDays,
+      dedupeParams: $('fullDedupeParams').checked,
+      includeSubdomains: $('fullIncludeSubdomains').checked,
+      changeMode: $('fullChangeMode').value || 'off',
     };
     setBusy(true, 'fullScanBtn');
     lastReport = null;
@@ -1517,6 +1558,14 @@
     }
     setBusy(false);
   }
+  $('openLoginBtn').addEventListener('click', async () => {
+    const url = $('siteUrl').value.trim() || $('batchUrls').value.split(/\r?\n/).map((x) => x.trim()).find(Boolean) || '';
+    if (!url) { $('loginHint').textContent = '请先填写站点起始 URL，再打开登录窗口。'; $('siteUrl').focus(); return; }
+    $('loginHint').textContent = '正在打开登录窗口…';
+    const res = await api.openLoginWindow(url);
+    if (!res || !res.ok) { $('loginHint').textContent = `打开登录窗口失败：${res && res.error || 'unknown error'}`; return; }
+    $('loginHint').textContent = '登录窗口已打开：登录后关闭或保持窗口，扫描会自动复用该登录状态（刷新 / 验证码如有人机步骤请手动完成）。';
+  });
   $('fullScanBtn').addEventListener('click', () => runFullScan(false));
   $('fullScanResumeBtn').addEventListener('click', () => runFullScan(true));
   $('fullScanPauseBtn').addEventListener('click', async () => {
@@ -1552,6 +1601,13 @@
     setBatchStatus(`正在重试 ${failed} 个失败页面…`, 'info');
     const result = await api.retryFailed();
     if (!result || !result.ok) { setBatchStatus(`重试失败：${result && result.error || 'unknown error'}`); setBusy(false); return; }
+    if (result.fullScan) {
+      renderFullJobState(result.job);
+      renderFullDone(result);
+      const rs = result.summary || {};
+      setBatchStatus(`全站失败重试完成：当前 ${rs.ok}/${rs.total} 页成功${rs.failed ? `，仍有 ${rs.failed} 个失败` : ''}。`, rs.failed ? '' : 'ok');
+      return;
+    }
     renderReport(result.report);
     setBatchStatus(`失败重试完成：当前 ${result.report.summary.ok}/${result.report.summary.total} 个页面成功${result.report.summary.failed ? `，仍有 ${result.report.summary.failed} 个失败` : ''}。`, result.report.summary.failed ? '' : 'ok');
   }
@@ -1762,13 +1818,18 @@
     const details = document.createElement('details');
     details.className = 'task-edit';
     const summary = document.createElement('summary');
-    summary.textContent = '编辑任务（URL / 页数 / 阈值）';
+    summary.textContent = task.kind === 'full' ? '编辑任务（URL / URL 数 / 阈值）' : '编辑任务（URL / 页数 / 阈值）';
     details.appendChild(summary);
     const body = document.createElement('div');
     body.className = 'edit-body';
 
     let urlControl;
-    if (task.kind === 'site') {
+    if (task.kind === 'full' && task.scanMode === 'list') {
+      urlControl = document.createElement('textarea');
+      urlControl.value = task.urlList || '';
+      urlControl.setAttribute('data-task-url', '1');
+      body.appendChild(makeField('URL 清单（每行一个）', urlControl));
+    } else if (task.kind === 'site' || task.kind === 'full') {
       urlControl = document.createElement('input');
       urlControl.type = 'url';
       urlControl.value = task.startUrl || '';
@@ -1784,9 +1845,10 @@
     const grid = document.createElement('div');
     grid.className = 'edit-grid';
     const maxInput = document.createElement('input');
-    maxInput.type = 'number'; maxInput.min = '1'; maxInput.max = '50'; maxInput.value = String(task.maxPages || 20);
+    maxInput.type = 'number'; maxInput.min = '1'; maxInput.max = task.kind === 'full' ? '50000' : '50';
+    maxInput.value = String(task.kind === 'full' ? (task.maxUrls || 10000) : (task.maxPages || 20));
     maxInput.setAttribute('data-task-max', '1');
-    const maxWrap = makeField('最多页数', maxInput);
+    const maxWrap = makeField(task.kind === 'full' ? '最多 URL 数' : '最多页数', maxInput);
     maxWrap.style.flex = '0 0 120px';
     grid.appendChild(maxWrap);
     for (const key of SITE_THRESHOLD_KEYS) {
@@ -1822,12 +1884,20 @@
     saveBtn.addEventListener('click', async () => {
       const payload = {
         id: task.id,
-        maxPages: Number(maxInput.value) || task.maxPages,
         thresholdOverrides: taskSiteThresholds(body),
         pageThresholdOverrides: useCurrent.checked ? currentPageThresholdOverrides() : (task.pageThresholdOverrides || {}),
       };
-      if (task.kind === 'site') payload.startUrl = urlControl.value.trim();
-      else payload.urls = urlControl.value;
+      if (task.kind === 'full') {
+        payload.maxUrls = Number(maxInput.value) || task.maxUrls || 10000;
+        if (task.scanMode === 'list') payload.urlList = urlControl.value;
+        else payload.startUrl = urlControl.value.trim();
+      } else if (task.kind === 'site') {
+        payload.maxPages = Number(maxInput.value) || task.maxPages;
+        payload.startUrl = urlControl.value.trim();
+      } else {
+        payload.maxPages = Number(maxInput.value) || task.maxPages;
+        payload.urls = urlControl.value;
+      }
       saveBtn.disabled = true;
       const res = await api.scheduleUpdate(payload);
       saveBtn.disabled = false;
@@ -1850,7 +1920,8 @@
       card.className = 'card schedule-card';
       const title = document.createElement('div');
       title.className = 'schedule-card-title';
-      title.textContent = `${task.kind === 'site' ? '站点' : '批量'} · ${task.startUrl || (task.urls && task.urls[0]) || '—'}`;
+      const kindLabel = task.kind === 'site' ? '站点' : (task.kind === 'full' ? `全站 · ≤${task.maxUrls || 10000} URL · ${task.scanMode || 'auto'}` : '批量');
+      title.textContent = `${kindLabel} · ${task.startUrl || (task.urls && task.urls[0]) || '—'}`;
       card.appendChild(title);
       const meta = document.createElement('div');
       meta.className = 'meta-line';
@@ -1946,15 +2017,59 @@
     const urls = $('batchUrls').value.trim();
     let kind = '';
     if (activeMode === 'batch') kind = urls ? 'batch' : '';
-    else if (activeMode === 'site') kind = site ? 'site' : '';
-    else kind = site ? 'site' : (urls ? 'batch' : '');
-    if (!kind) { setScheduleStatus('请先填写站点起始 URL 或批量 URL'); return; }
+    else if (activeMode === 'site') {
+      if ($('scheduleFullMode') && $('scheduleFullMode').checked) kind = 'full';
+      else kind = site ? 'site' : '';
+    } else kind = site ? 'site' : (urls ? 'batch' : '');
+    if (!kind) { setScheduleStatus('请先填写站点起始 URL、批量 URL，或勾选「全站全量定时」'); return; }
+    const intervalMinutes = Number($('intervalMinutes').value) || 60;
+    if (kind === 'full') {
+      const scanMode = $('fullSource').value || 'auto';
+      const urlList = $('fullUrlList').value.trim();
+      if (scanMode === 'list' && !urlList) { setScheduleStatus('全站清单定时任务需要粘贴 URL 清单或导入文件'); return; }
+      if (scanMode !== 'list' && !site) { setScheduleStatus('全站定时任务需要填写站点起始 URL'); return; }
+      const maxUrls = Number($('fullMaxUrls').value) || 10000;
+      if (!Number.isFinite(maxUrls) || maxUrls < 1 || maxUrls > 50000) { setScheduleStatus('最多 URL 数需在 1–50000 之间'); return; }
+      const rawDays = Number($('fullLastmodDays').value);
+      const lastmodDays = Number.isFinite(rawDays) ? Math.max(0, Math.min(3650, rawDays)) : 0;
+      const filters = {
+        includePatterns: $('fullIncludePaths').value.trim(),
+        excludePatterns: $('fullExcludePaths').value.trim(),
+        skipQuery: $('fullSkipQuery').checked,
+        lastmodDays,
+        dedupeParams: $('fullDedupeParams').checked,
+        includeSubdomains: $('fullIncludeSubdomains').checked,
+        changeMode: $('fullChangeMode').value || 'off',
+      };
+      setScheduleStatus('正在创建全站定时任务…', 'info');
+      const rawInterval = Number($('fullIntervalMs').value);
+      const rawDepth = Number($('fullMaxDepth').value);
+      const res = await api.scheduleAdd({
+        kind: 'full',
+        startUrl: site,
+        urlList,
+        scanMode,
+        maxUrls,
+        maxDepth: Number.isFinite(rawDepth) ? Math.max(0, Math.min(10, rawDepth)) : 4,
+        settleMs: Number.isFinite(rawInterval) ? Math.max(0, Math.min(10000, rawInterval)) : 300,
+        filters,
+        intervalMinutes,
+        pageType: $('pageType').value,
+        thresholdOverrides: readSiteThresholds(),
+        pageThresholdOverrides: currentPageThresholdOverrides(),
+      });
+      saveSiteThresholds();
+      if (!res || !res.ok) { setScheduleStatus(`创建失败：${res && res.error || 'unknown error'}`); return; }
+      renderSchedules(res.tasks);
+      setScheduleStatus(`已创建全站定时任务：每 ${res.task.intervalMinutes} 分钟自动巡检（最多 ${res.task.maxUrls} URL，增量模式 ${res.task.filters.changeMode === 'off' ? '关闭' : (res.task.filters.changeMode === 'changed' ? '仅扫变化' : '仅扫有问题')}）。`, 'ok');
+      return;
+    }
     setScheduleStatus('正在创建定时任务…', 'info');
     const res = await api.scheduleAdd({
       kind,
       startUrl: kind === 'site' ? site : '',
       urls: kind === 'batch' ? urls : '',
-      intervalMinutes: Number($('intervalMinutes').value) || 60,
+      intervalMinutes,
       maxPages: Number($('maxPages').value) || 10,
       pageType: $('pageType').value,
       thresholdOverrides: readSiteThresholds(),

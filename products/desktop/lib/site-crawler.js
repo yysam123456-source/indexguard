@@ -128,6 +128,46 @@ async function extractRenderedLinks(url) {
 }
 
 
+
+const TRACKING_PARAM_RE = /^(utm_[a-z0-9_]+|gclid|dclid|fbclid|msclkid|yclid|igshid|mc_cid|mc_eid|_ga|spm)$/i;
+const MULTI_LABEL_SUFFIXES = new Set(['com.cn', 'net.cn', 'org.cn', 'gov.cn', 'edu.cn', 'co.uk', 'org.uk', 'ac.uk', 'co.jp', 'ne.jp', 'or.jp', 'com.au', 'net.au', 'org.au', 'co.kr', 'com.hk', 'com.tw', 'com.sg', 'com.my', 'co.nz', 'com.br', 'com.mx', 'co.in']);
+
+function registrableDomain(host) {
+  const h = String(host || '').toLowerCase().replace(/\.$/, '');
+  if (!h || h === 'localhost' || /^\d{1,3}(\.\d{1,3}){3}$/.test(h) || h.includes(':')) return h;
+  const parts = h.split('.');
+  if (parts.length <= 2) return h;
+  const last2 = parts.slice(-2).join('.');
+  if (MULTI_LABEL_SUFFIXES.has(last2) && parts.length >= 3) return parts.slice(-3).join('.');
+  return last2;
+}
+
+function isHostAllowed(host, startHost, includeSubdomains) {
+  const h = String(host || '').toLowerCase();
+  const base = String(startHost || '').toLowerCase();
+  if (h === base) return true;
+  if (!includeSubdomains) return false;
+  if (!base || base === 'localhost' || /^\d{1,3}(\.\d{1,3}){3}$/.test(base) || base.includes(':') || h.includes(':')) return false;
+  if (h.endsWith(`.${base}`)) return true;
+  return registrableDomain(h) === registrableDomain(base);
+}
+
+function canonicalizeCrawlUrl(rawUrl, options = {}) {
+  let u;
+  try { u = new URL(rawUrl); } catch (e) { return rawUrl; }
+  u.hash = '';
+  if (options && options.dedupeParams === false) return u.toString();
+  const kept = [];
+  for (const [key, value] of u.searchParams.entries()) {
+    if (TRACKING_PARAM_RE.test(key)) continue;
+    kept.push([key, value]);
+  }
+  kept.sort((a, b) => a[0] === b[0] ? String(a[1]).localeCompare(String(b[1])) : a[0].localeCompare(b[0]));
+  u.search = '';
+  for (const [key, value] of kept) u.searchParams.append(key, value);
+  return u.toString();
+}
+
 function parsePatternList(value) {
   if (Array.isArray(value)) return value.map((x) => String(x || '').trim()).filter(Boolean);
   return String(value == null ? '' : value).split(/[\n,]+/).map((x) => x.trim()).filter(Boolean);
@@ -172,22 +212,38 @@ function normalizeFilters(options = {}) {
     excludePatterns: parsePatternList(options.excludePatterns),
     skipQuery: !!options.skipQuery,
     lastmodDays,
+    dedupeParams: options.dedupeParams !== false,
+    includeSubdomains: !!options.includeSubdomains,
+    changeMode: ['off', 'changed', 'issues'].includes(options.changeMode) ? options.changeMode : 'off',
   };
+}
+
+function pushLink(out, raw, baseUrl) {
+  const value = decodeXml(String(raw || '')).trim();
+  if (!value || /^(javascript|mailto|tel|data):/i.test(value)) return;
+  try {
+    const u = new URL(value, baseUrl);
+    if (!/^https?:$/.test(u.protocol)) return;
+    u.hash = '';
+    out.push(u.toString());
+  } catch (e) {}
 }
 
 function extractLinks(html, baseUrl) {
   const out = [];
+  const text = String(html || '');
   const re = /href\s*=\s*["']([^"'#]+)["']/gi;
   let m;
-  while ((m = re.exec(String(html || '')))) {
-    const raw = decodeXml(m[1]).trim();
-    if (!raw || /^(javascript|mailto|tel|data):/i.test(raw)) continue;
-    try {
-      const u = new URL(raw, baseUrl);
-      if (!/^https?:$/.test(u.protocol)) continue;
-      u.hash = '';
-      out.push(u.toString());
-    } catch (e) {}
+  while ((m = re.exec(text))) pushLink(out, m[1], baseUrl);
+  // GET 表单 action 也作为可抓取入口；不自动提交 POST 表单，避免触发写操作。
+  const formRe = /<form\b[^>]*>/gi;
+  while ((m = formRe.exec(text))) {
+    const tag = m[0];
+    const methodMatch = tag.match(/\bmethod\s*=\s*["']?([a-z]+)/i);
+    const method = methodMatch ? methodMatch[1].toLowerCase() : 'get';
+    if (method !== 'get') continue;
+    const actionMatch = tag.match(/\baction\s*=\s*["']([^"']+)["']/i);
+    if (actionMatch) pushLink(out, actionMatch[1], baseUrl);
   }
   return [...new Set(out)];
 }
@@ -372,9 +428,9 @@ async function discoverFullSiteUrls(startRaw, options = {}) {
         if (entries.length >= limit) { result.truncated = true; break; }
         try {
           const u = new URL(entry.loc, mapUrl);
-          if (u.host !== start.host) continue;
+          if (!isHostAllowed(u.host, start.host, filters.includeSubdomains)) continue;
           u.hash = '';
-          const key = u.toString();
+          const key = filters.dedupeParams === false ? u.toString() : canonicalizeCrawlUrl(u.toString(), filters);
           if (isDisallowed(key, robotsRules)) { result.disallowedSkipped += 1; continue; }
           if (seenRaw.has(key)) continue;
           seenRaw.add(key);
@@ -426,4 +482,4 @@ async function discoverFullSiteUrls(startRaw, options = {}) {
   return result;
 }
 
-module.exports = { normalizeUrl, discoverSiteUrls, discoverFullSiteUrls, extractLinks, extractLocs, extractUrlEntries, fetchText, parseRobots, isDisallowed, parsePatternList, urlMatchesFilters, normalizeFilters };
+module.exports = { normalizeUrl, discoverSiteUrls, discoverFullSiteUrls, extractLinks, extractLocs, extractUrlEntries, fetchText, parseRobots, isDisallowed, parsePatternList, urlMatchesFilters, normalizeFilters, canonicalizeCrawlUrl, isHostAllowed, registrableDomain };

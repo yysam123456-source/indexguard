@@ -2,7 +2,7 @@ const { app, BrowserWindow, ipcMain, shell, Tray, Menu, Notification, nativeImag
 const path = require('node:path');
 const fs = require('node:fs');
 const batch = require('./lib/batch');
-const { discoverSiteUrls, discoverFullSiteUrls, normalizeUrl: normalizeCrawlerUrl, isDisallowed, urlMatchesFilters, normalizeFilters } = require('./lib/site-crawler');
+const { discoverSiteUrls, discoverFullSiteUrls, normalizeUrl: normalizeCrawlerUrl, isDisallowed, urlMatchesFilters, normalizeFilters, canonicalizeCrawlUrl, isHostAllowed } = require('./lib/site-crawler');
 const fullScan = require('./lib/full-scan');
 const scheduler = require('./lib/scheduler');
 
@@ -19,6 +19,7 @@ const coreVersion = () => {
 
 let dashboardWindow = null;
 const auditWindows = new Set();
+const loginWindows = new Set();
 let lastBatchReport = null;
 let lastBatchOptions = null;
 let trayHintShown = false;
@@ -242,7 +243,7 @@ function buildFullScanListDiscovery(payload, maxUrls) {
     const text = String(raw || '').trim();
     if (!text) continue;
     let normalized;
-    try { normalized = normalizeCrawlerUrl(text); } catch (e) { invalidSkipped += 1; continue; }
+    try { normalized = canonicalizeCrawlUrl(normalizeCrawlerUrl(text), filters); } catch (e) { invalidSkipped += 1; continue; }
     if (!urlMatchesFilters(normalized, filters)) { filteredOut += 1; continue; }
     if (seen.has(normalized)) continue;
     if (urls.length >= maxUrls) { truncated = true; break; }
@@ -262,6 +263,95 @@ function buildFullScanListDiscovery(payload, maxUrls) {
   };
 }
 
+
+async function prefilterFullScanUrls(urls, discovery, dir) {
+  const filters = (discovery && discovery.filters) || {};
+  const mode = filters.changeMode || 'off';
+  if (mode === 'off' || !urls.length) return urls;
+  if (mode === 'issues') {
+    const state = fullScan.loadFullState(dir);
+    const kept = urls.filter((u) => state[u] && Array.isArray(state[u].issueIds) && state[u].issueIds.length > 0);
+    const note = `历史问题筛选：保留 ${kept.length}/${urls.length} 个上次有问题的页面`;
+    if (!kept.length) throw new Error('增量模式：历史记录中没有上次有问题的页面，请关闭增量模式进行全量扫描 / No previously problematic pages');
+    discovery.notes = Array.isArray(discovery.notes) ? discovery.notes : [];
+    discovery.notes.push(note);
+    discovery.changeMode = mode;
+    discovery.changeFilteredOut = urls.length - kept.length;
+    return kept;
+  }
+  const fps = fullScan.loadFingerprints(dir);
+  const results = new Array(urls.length);
+  let cursor = 0;
+  let finished = 0;
+  const stats = { changed: 0, added: 0, unknown: 0, unchanged: 0, error: 0 };
+  const concurrency = Math.min(8, urls.length);
+  async function worker() {
+    while (true) {
+      const idx = cursor;
+      cursor += 1;
+      if (idx >= urls.length) return;
+      const url = urls[idx];
+      let include = true;
+      let meta = null;
+      try {
+        const res = await fetch(url, {
+          method: 'HEAD',
+          redirect: 'follow',
+          signal: AbortSignal.timeout(8000),
+          headers: { 'user-agent': 'IndexGuardStudio/0.2 (+https://craftisle.com/indexguard-lite)' },
+        });
+        if (!res.ok) {
+          stats.error += 1;
+          meta = fps[url] || null;
+        } else {
+          meta = {
+            etag: res.headers.get('etag') || '',
+            lastModified: res.headers.get('last-modified') || '',
+            contentLength: res.headers.get('content-length') || '',
+          };
+          const hasValidators = !!(meta.etag || meta.lastModified || meta.contentLength);
+          const prev = fps[url];
+          if (!hasValidators) {
+            stats.unknown += 1;
+          } else if (!prev || !(prev.etag || prev.lastModified || prev.contentLength)) {
+            stats.added += 1;
+          } else {
+            const changed = (meta.etag && prev.etag && meta.etag !== prev.etag)
+              || (meta.lastModified && prev.lastModified && meta.lastModified !== prev.lastModified)
+              || (meta.contentLength && prev.contentLength && meta.contentLength !== prev.contentLength);
+            if (changed) stats.changed += 1;
+            else { stats.unchanged += 1; include = false; }
+          }
+        }
+      } catch (e) {
+        stats.error += 1;
+        meta = fps[url] || null;
+      }
+      results[idx] = { url, include, meta };
+      finished += 1;
+      if (finished % 50 === 0 || finished === urls.length) {
+        sendProgress({ phase: 'full-diff', message: `增量筛选 ${finished}/${urls.length}（变化 ${stats.changed} · 新增 ${stats.added} · 未变化 ${stats.unchanged}）…`, done: finished, total: urls.length });
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: concurrency }, worker));
+  const nextMap = {};
+  const kept = [];
+  for (const item of results) {
+    if (!item) continue;
+    if (item.include) kept.push(item.url);
+    if (item.meta && (item.meta.etag || item.meta.lastModified || item.meta.contentLength)) nextMap[item.url] = item.meta;
+  }
+  fullScan.saveFingerprints(dir, nextMap);
+  const note = `内容变更筛选：变化 ${stats.changed} · 新增 ${stats.added} · 无法判断 ${stats.unknown}（无 ETag/Last-Modified，保守重扫）· 未变化跳过 ${stats.unchanged} · 请求失败 ${stats.error}（保守重扫）`;
+  discovery.notes = Array.isArray(discovery.notes) ? discovery.notes : [];
+  discovery.notes.push(note);
+  discovery.changeMode = mode;
+  discovery.changeFilteredOut = urls.length - kept.length;
+  if (!kept.length) throw new Error('增量模式：没有发现内容变化的页面（仍可检查 ETag/Last-Modified 状态）；如需全量重扫请将增量模式设为关闭 / No changed pages');
+  return kept;
+}
+
 async function runFullScanJob(payload = {}) {
   if (batchRunning) throw new Error('已有扫描任务正在运行 / A scan job is already running');
   let job = null;
@@ -271,6 +361,29 @@ async function runFullScanJob(payload = {}) {
     if (job.status === 'done') throw new Error('上次全站扫描已完成，请开始新任务 / Last full scan is already complete');
     job.status = 'running';
     if (!job.startedAt) job.startedAt = Date.now();
+  } else if (payload.retryFailed) {
+    job = fullScan.loadJob(reportDir());
+    if (!job) throw new Error('没有可重试的全站扫描任务 / No full-scan job to retry');
+    if (job.status !== 'done') throw new Error('全站任务尚未完成，请先继续或等待完成 / Full scan is not complete yet');
+    const failedUrls = [...new Set((job.failedUrls || []).map((x) => x && x.url).filter(Boolean))];
+    if (!failedUrls.length) throw new Error('没有失败页面可重试 / No failed pages to retry');
+    const all = fullScan.dedupeResults(fullScan.readResults(reportDir()));
+    const failedSet = new Set(failedUrls);
+    const kept = all.filter((r) => r && r.ok && !failedSet.has(r.url));
+    fullScan.rewriteResults(reportDir(), kept);
+    job.queue = failedUrls;
+    job.seen = Array.from(new Set([...(job.seen || []), ...failedUrls]));
+    job.completed = kept.length;
+    job.ok = kept.length;
+    job.failed = 0;
+    job.failedUrls = [];
+    job.totalPlanned = kept.length + failedUrls.length;
+    job.retryMode = true;
+    job.status = 'running';
+    job.startedAt = Date.now();
+    job.current = '';
+    fullScan.saveJob(reportDir(), job);
+    lastBatchReport = null;
   } else {
     const maxUrls = fullScan.clampMaxUrls(payload.maxUrls);
     const rawMode = String(payload.scanMode || 'auto').toLowerCase();
@@ -290,11 +403,15 @@ async function runFullScanJob(payload = {}) {
         excludePatterns: (payload.filters && payload.filters.excludePatterns) || [],
         skipQuery: !!(payload.filters && payload.filters.skipQuery),
         lastmodDays: (payload.filters && payload.filters.lastmodDays) || 0,
+        dedupeParams: !(payload.filters && payload.filters.dedupeParams === false),
+        includeSubdomains: !!(payload.filters && payload.filters.includeSubdomains),
+        changeMode: (payload.filters && payload.filters.changeMode) || 'off',
         onProgress: (p) => sendProgress(p),
       });
       if (!discovery.urls.length && scanMode === 'sitemap') throw new Error('未发现可用的 sitemap URL，或 sitemap URL 被筛选条件全部过滤；请调整路径 / lastmod 条件，或改用「自动」「同站链接」模式 / No sitemap URLs found');
       if (!discovery.urls.length) throw new Error('筛选后没有可扫描的 URL，请检查包含/排除路径或近 N 天更新条件 / No URLs left after filters');
     }
+    discovery.urls = await prefilterFullScanUrls(discovery.urls, discovery, reportDir());
     job = fullScan.newJob({
       startUrl,
       maxUrls,
@@ -340,20 +457,21 @@ async function runFullScanJob(payload = {}) {
       }
       result.attempts = attempts;
       // Full-site link mode: keep expanding same-host links from every scanned page up to maxUrls.
-      if (job.source === 'links' && result.ok && Array.isArray(result.links)) {
+      if (!job.retryMode && job.source === 'links' && result.ok && Array.isArray(result.links)) {
         const baseDepth = Number(job.depths[url] || 0);
         const maxDepth = Number.isFinite(Number(job.maxDepth)) ? Number(job.maxDepth) : 4;
         const seenSet = new Set(job.seen);
+        const filters = job.filters || {};
         for (const link of result.links) {
           if (job.seen.length >= job.maxUrls) break;
           if (baseDepth + 1 > maxDepth) break;
           let normalized;
-          try { normalized = normalizeCrawlerUrl(link); } catch (e) { continue; }
+          try { normalized = canonicalizeCrawlUrl(normalizeCrawlerUrl(link), filters); } catch (e) { continue; }
           let parsed;
           try { parsed = new URL(normalized); } catch (e) { continue; }
-          if (parsed.host !== job.host) continue;
+          if (!isHostAllowed(parsed.host, job.host, !!filters.includeSubdomains)) continue;
           if (isDisallowed(normalized, job.robotsRules || { disallow: [], allow: [] })) continue;
-          if (!urlMatchesFilters(normalized, job.filters || {})) continue;
+          if (!urlMatchesFilters(normalized, filters)) continue;
           if (seenSet.has(normalized)) continue;
           seenSet.add(normalized);
           job.seen.push(normalized);
@@ -365,11 +483,12 @@ async function runFullScanJob(payload = {}) {
       let sameHostLinks = [];
       if (Array.isArray(result.links)) {
         const seenLinks = new Set();
+        const filters = job.filters || {};
         for (const link of result.links) {
           if (sameHostLinks.length >= 200) break;
           let normalized;
-          try { normalized = normalizeCrawlerUrl(link); } catch (e) { continue; }
-          try { if (new URL(normalized).host !== job.host) continue; } catch (e) { continue; }
+          try { normalized = canonicalizeCrawlUrl(normalizeCrawlerUrl(link), filters); } catch (e) { continue; }
+          try { if (!isHostAllowed(new URL(normalized).host, job.host, !!filters.includeSubdomains)) continue; } catch (e) { continue; }
           if (seenLinks.has(normalized)) continue;
           seenLinks.add(normalized);
           sameHostLinks.push(normalized);
@@ -429,6 +548,7 @@ async function runFullScanJob(payload = {}) {
     report.siteMetrics = batch.computeSiteMetrics(job.startUrl, results, discovery);
     report.siteEvaluation = await batch.evaluateSiteInWindow(report.siteMetrics, job.thresholdOverrides || {});
     lastBatchReport = report;
+    try { fullScan.recordStateFromReport(reportDir(), report); } catch (e) {}
     const out = fullScan.publicResult(job, report);
     sendProgress({ phase: 'full-done', message: `全站扫描完成：${report.summary.ok}/${report.summary.total} 页成功${report.summary.failed ? `，${report.summary.failed} 页失败` : ''}`, summary: report.summary, completed: job.completed, total: job.totalPlanned });
     return out;
@@ -457,6 +577,25 @@ function saveSchedules(list) {
 }
 
 async function executeScheduleTask(task) {
+  if (task.kind === 'full') {
+    sendProgress({ phase: 'full-discover', message: '定时巡检：启动全站全量扫描…', startUrl: task.startUrl });
+    const res = await runFullScanJob({
+      startUrl: task.startUrl,
+      urlList: task.urlList,
+      scanMode: task.scanMode || 'auto',
+      maxUrls: task.maxUrls,
+      maxDepth: task.maxDepth,
+      settleMs: task.settleMs,
+      retries: task.retries,
+      pageType: task.pageType,
+      filters: task.filters || {},
+      thresholdOverrides: task.thresholdOverrides || {},
+      pageThresholdOverrides: task.pageThresholdOverrides || {},
+    });
+    if (!res || !res.ok) return res;
+    if (!lastBatchReport) throw new Error('全站扫描报告生成失败 / Full-scan report missing');
+    return { ...res, report: lastBatchReport };
+  }
   const common = {
     pageType: task.pageType,
     maxPages: task.maxPages,
@@ -640,8 +779,14 @@ app.whenReady().then(() => {
     try {
       assertPro('失败重试 / Retry failed');
       if (batchRunning) throw new Error('已有批量任务正在运行 / A batch job is already running');
-      if (!lastBatchReport) throw new Error('尚未生成批量报告 / No batch report yet');
-      if (lastBatchReport.fullScan) throw new Error('全站全量扫描不支持仅重试失败页，请重新运行或等待后续版本 / Full-scan retry not supported');
+      if (lastBatchReport && lastBatchReport.fullScan) return await runFullScanJob({ retryFailed: true });
+      if (!lastBatchReport) {
+        const job = fullScan.loadJob(reportDir());
+        if (job && job.status === 'done' && Array.isArray(job.failedUrls) && job.failedUrls.length) {
+          return await runFullScanJob({ retryFailed: true });
+        }
+        throw new Error('尚未生成批量报告 / No batch report yet');
+      }
       const failed = (lastBatchReport.pages || []).filter((p) => !p.ok).map((p) => p.url);
       if (!failed.length) return { ok: false, error: '没有失败页面可重试 / No failed pages to retry' };
       const base = lastBatchOptions || {};
@@ -688,6 +833,36 @@ app.whenReady().then(() => {
     if (batchRunning) return { ok: false, error: '扫描正在运行，无法清空任务 / A scan is running' };
     fullScan.clearJob(reportDir());
     return { ok: true };
+  });
+  ipcMain.handle('open-login-window', async (_event, payload = {}) => {
+    try {
+      const url = normalizeUrl(payload.url || '');
+      const origin = new URL(url).origin;
+      let win = [...loginWindows].find((w) => !w.isDestroyed() && w.__indexguardOrigin === origin);
+      if (win) {
+        if (win.isMinimized()) win.restore();
+        win.show();
+        win.focus();
+        win.loadURL(url).catch(() => {});
+        return { ok: true, reused: true };
+      }
+      win = new BrowserWindow({
+        show: process.env.INDEXGUARD_SMOKE !== '1',
+        width: 1200,
+        height: 850,
+        title: `登录 · ${url}`,
+        autoHideMenuBar: true,
+        backgroundColor: '#ffffff',
+        webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+      });
+      win.__indexguardOrigin = origin;
+      loginWindows.add(win);
+      win.on('closed', () => loginWindows.delete(win));
+      await win.loadURL(url).catch(() => {});
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: String(error && error.message || error) };
+    }
   });
   ipcMain.handle('open-report', async (_event, payload = {}) => {
     try {
@@ -812,7 +987,31 @@ app.whenReady().then(() => {
         if (payload.thresholdOverrides && typeof payload.thresholdOverrides === 'object') next.thresholdOverrides = payload.thresholdOverrides;
         if (payload.pageThresholdOverrides && typeof payload.pageThresholdOverrides === 'object') next.pageThresholdOverrides = payload.pageThresholdOverrides;
         if (payload.maxPages != null) next.maxPages = scheduler.clampInt(payload.maxPages, 1, 50, task.maxPages || 20);
-        if (next.kind === 'site') {
+        if (next.kind === 'full') {
+          if (payload.scanMode != null) {
+            const mode = String(payload.scanMode).toLowerCase();
+            next.scanMode = ['auto', 'sitemap', 'links', 'list'].includes(mode) ? mode : next.scanMode || 'auto';
+          }
+          if (payload.maxUrls != null) next.maxUrls = scheduler.clampInt(payload.maxUrls, 1, 50000, task.maxUrls || 10000);
+          if (payload.maxDepth != null) next.maxDepth = scheduler.clampInt(payload.maxDepth, 0, 10, task.maxDepth != null ? task.maxDepth : 4);
+          if (payload.settleMs != null) next.settleMs = scheduler.clampInt(payload.settleMs, 0, 10000, task.settleMs != null ? task.settleMs : 300);
+          if (payload.retries != null) next.retries = scheduler.clampInt(payload.retries, 0, 3, task.retries != null ? task.retries : 1);
+          if (payload.filters && typeof payload.filters === 'object') next.filters = scheduler.normalizeFullFilters({ ...(task.filters || {}), ...payload.filters });
+          if (payload.urlList != null) {
+            const lines = Array.isArray(payload.urlList) ? payload.urlList : String(payload.urlList).split(/\r?\n/);
+            next.urlList = lines.map((x) => String(x || '').trim()).filter(Boolean).slice(0, 50000).join('\n');
+          }
+          if (payload.startUrl != null) {
+            const start = String(payload.startUrl).trim();
+            if (start && next.scanMode !== 'list') next.startUrl = start;
+          }
+          if (next.scanMode === 'list') {
+            if (!String(next.urlList || '').trim()) throw new Error('URL 清单不能为空 / urlList required');
+            next.startUrl = String(next.urlList).split('\n')[0].trim();
+          } else if (!String(next.startUrl || '').trim()) {
+            throw new Error('站点地址不能为空 / startUrl required');
+          }
+        } else if (next.kind === 'site') {
           if (payload.startUrl != null) {
             const start = String(payload.startUrl).trim();
             if (!start) throw new Error('站点地址不能为空 / startUrl required');

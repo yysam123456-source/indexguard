@@ -61,7 +61,19 @@ async function scanOne(url, options = {}) {
     dbg('scanned', result && result.ok);
     let links = [];
     try {
-      links = await win.webContents.executeJavaScript(`Array.from(document.querySelectorAll('a[href]')).map((a) => a.href)`, true);
+      links = await win.webContents.executeJavaScript(`(function(){
+        const out = Array.from(document.querySelectorAll('a[href]')).map((a) => a.href);
+        for (const form of document.querySelectorAll('form[action]')) {
+          const method = String(form.getAttribute('method') || 'get').toLowerCase();
+          if (method !== 'get') continue;
+          try {
+            const action = form.getAttribute('action') || '';
+            if (!action || /^javascript:/i.test(action)) continue;
+            out.push(new URL(action, location.href).toString());
+          } catch (e) {}
+        }
+        return out;
+      })()`, true);
       if (!Array.isArray(links)) links = [];
     } catch (e) { links = []; }
     if (!result || !result.ok || !result.report) {

@@ -31,7 +31,7 @@
 
 - **Community Userscript**：`indexguard-lite.user.js`，免费单页本地体检（当前主形态）。
 - **Pro Chrome Extension**：`products/chrome-extension/`，MV3 基础壳，复用同一核心；`npm run build:products` 同步脚本。
-- **Studio Desktop**：`products/desktop/`，Electron 桌面端，除单页审计外已支持批量 URL 扫描、站点 sitemap / robots / 静态+渲染链接发现、站点级规则聚合、多快照历史趋势对比、定时巡检（部分失败标记、启停、改间隔、重启恢复）、失败重试与取消，以及 HTML / Markdown / JSON / PDF 报告导出；站点级 5 项与页面级 43 项阈值均可在界面手填覆盖或恢复默认；支持报告品牌模板（品牌名/标题/Logo/主题色/页脚）、报告自动清理、托盘常驻与系统通知、可选 Pro 授权激活（默认不锁功能，`INDEXGUARD_ENFORCE_PRO=1` 开启门禁）（UX 优化后新增单页自动注入并自动扫描、进度条/ETA/取消与失败页重试、结果搜索/筛选/排序/展开与跨页高频问题排行、页面阈值分组搜索与自动保存、模式页签、批量输入实时校验与 txt/csv 导入、站点发现可视化、定时任务卡片倒计时/运行历史/编辑、导出格式勾选与可点开报告、品牌实时预览/重置、首次引导、备份导出/导入与快捷键；全量验收 57/57 通过，v0.2.0）。macOS 本地打包产出 `dist/IndexGuard Studio.app`、`.zip`、`.dmg`；Chrome 扩展包产出 `dist/indexguard-chrome-v1.6.0.zip`。
+- **Studio Desktop**：`products/desktop/`，Electron 桌面端，除单页审计外已支持批量 URL 扫描、站点 sitemap / robots / 静态+渲染链接发现、站点级规则聚合、多快照历史趋势对比、定时巡检（部分失败标记、启停、改间隔、重启恢复）、失败重试与取消，以及 HTML / Markdown / JSON / PDF 报告导出；站点级 5 项与页面级 43 项阈值均可在界面手填覆盖或恢复默认；支持报告品牌模板（品牌名/标题/Logo/主题色/页脚）、报告自动清理、托盘常驻与系统通知、可选 Pro 授权激活（默认不锁功能，`INDEXGUARD_ENFORCE_PRO=1` 开启门禁）（UX 优化后新增单页自动注入并自动扫描、进度条/ETA/取消与失败页重试、结果搜索/筛选/排序/展开与跨页高频问题排行、页面阈值分组搜索与自动保存、模式页签、批量输入实时校验与 txt/csv 导入、站点发现可视化、定时任务卡片倒计时/运行历史/编辑、导出格式勾选与可点开报告、品牌实时预览/重置、首次引导、备份导出/导入与快捷键；全量验收 66/66 通过（功能/界面 63 项 + 万页级压力 3 项），v0.2.0）。macOS 本地打包产出 `dist/IndexGuard Studio.app`、`.zip`、`.dmg`；Chrome 扩展包产出 `dist/indexguard-chrome-v1.6.0.zip`。
 
 ### 整站扫描：标准模式 vs 全站全量扫描（Pro）
 
@@ -39,16 +39,17 @@
 | --- | --- | --- |
 | 页面上限 | 1–50 页（界面默认 10） | 1–50,000 URL，默认 10,000（界面可改） |
 | 发现方式 | robots.txt → 最多 3 个 sitemap、sitemapindex 递归 2 层、最多 6 个 map；有 sitemap 只取起始页 + 前 N 条且不做 BFS；无 sitemap 才同站链接 BFS（最多 6 层） | 四种来源：自动（sitemap 优先，无 sitemap 回退链接）/ 仅 sitemap（最多 20 个入口、200 个文件、深度 3、每个索引前 100 个子项）/ 同站链接（无 sitemap 或 SPA，按页面渲染链接扩展，受 0–10 层深度约束）/ URL 清单（粘贴或导入 txt / csv / sitemap XML，不扩展链接，可跨域） |
-| 范围 | 只扫同 host；遵守 robots Disallow / Allow；不覆盖动态、表单、登录页、子域名 | 同左；按 URL 去重并过滤 robots Disallow / 跨域 |
+| 范围 | 只扫同 host；遵守 robots Disallow / Allow；不覆盖动态、表单、登录页、子域名 | 支持登录窗口共用会话、包含子域名、GET 表单入口发现（不自动提交 POST）、参数归一化（忽略 utm/gclid 等并排序）、按 URL 去重并过滤 robots Disallow / 跨域 |
 | 速度与暂停续扫 | 固定节奏，不支持续扫 | 每页间隔可设 0–10000ms（更友好地访问慢站点）；支持暂停 / 继续 / 清空，每 25 页落盘，退出后重启自动恢复未完成任务 |
-| 结果 | 页面明细与站点汇总完整写入报告 | 页面明细逐行写入 `reportDir/full-scan-results.jsonl`；汇总报告（HTML/MD/JSON）保留精简页面列表、topIssues、站点评分与站点级规则；全站报告不支持"仅重试失败页" |
+| 结果 | 页面明细与站点汇总完整写入报告 | 页面明细逐行写入 `reportDir/full-scan-results.jsonl`；汇总报告（HTML/MD/JSON）保留精简页面列表、topIssues、站点评分与站点级规则；支持「仅重试失败页面」只补扫失败 URL 并合并进原结果与明细 |
 
 **面向不同站点的扫描方式（全站全量扫描卡片里选择）**
 
 - **大站全量**：来源选「自动（优先 sitemap）」或「仅 sitemap」，最多 URL 数设 10000–50000；1 万页按 300ms 间隔预计数小时，可暂停/续扫/托盘后台运行。
-- **无 sitemap / SPA 站点**：来源选「同站链接（无 sitemap / SPA）」，页面加载后会从渲染 DOM 提取站内链接持续扩展，设置链接深度（0–10，默认 4）和最多 URL 数。不会遍历无限参数空间。
-- **指定栏目 / 避开标签与搜索页**：在「包含路径」填 `/blog/*, /docs/*`，在「排除路径」填 `/tag/*, /search/*`（支持 `*` 通配符，逗号或换行分隔）；勾选「跳过带 ? 参数链接」可避免筛选页、分页参数导致 URL 膨胀。
-- **只扫近期更新（增量）**：填「近 N 天更新」按 sitemap `lastmod` 过滤；缺失或过旧 `lastmod` 的 URL 会跳过，适合已收录稳定站点的周期性复查。链接/清单模式没有 lastmod 信息，不启用该条件。
+- **无 sitemap / SPA 站点**：来源选「同站链接（无 sitemap / SPA）」，页面加载后会从渲染 DOM 提取站内链接持续扩展，设置链接深度（0–10，默认 4）和最多 URL 数；同时会提取 GET 表单 action 作为入口，不自动提交 POST 表单。
+- **指定栏目 / 避开标签与搜索页**：在「包含路径」填 `/blog/*, /docs/*`，在「排除路径」填 `/tag/*, /search/*`（支持 `*` 通配符，逗号或换行分隔）；勾选「跳过带 ? 参数链接」可避免筛选页、分页参数导致 URL 膨胀；「参数归一化」会忽略 utm_* / gclid / fbclid 等跟踪参数并排序其余参数，避免无限动态参数空间重复页。
+- **只扫近期更新 / 变化页面（增量）**：填「近 N 天更新」按 sitemap `lastmod` 过滤；「增量模式」可选**仅扫内容变化（ETag / Last-Modified）**或**仅扫上次有问题页面**。变化模式首次全扫后保存指纹，下次用 HEAD 对比验证器只重扫变化/新增/无法判断的页面（无验证器时保守重扫）；链接/清单模式没有 lastmod 信息，不启用 lastmod 条件。
+- **登录态 / 子域名**：需要登录的站点先在标准站点卡填写 URL 并点「打开登录窗口」，登录窗口与扫描共用持久会话，登录后扫描自动复用 Cookie；勾选「包含子域名」可把同一主域下的子域名纳入范围（仍受 robots 与路径过滤约束，IP/localhost 不扩子域）。
 - **外部 URL 清单**：来源选「URL 清单（粘贴 / 导入）」，粘贴每行一个 URL 或导入 txt / csv / sitemap XML，最高 50,000 条；清单模式按导入顺序去重扫描、不扩展链接，可跨域名；支持排除路径与跳过参数。
 - **慢站点 / 生产环境**：把「每页间隔（毫秒）」调大（最高 10000ms）降低访问频率；仍遵守 robots.txt Disallow。标准站点扫描保持 ≤50 页、固定节奏，适合小站快检。
 
@@ -56,7 +57,7 @@
 
 **付费点与门禁现状**：全站全量扫描属于 Pro 能力，主进程入口统一走 `assertPro('全站全量扫描 / Full-site scan')`。与桌面端其他 Pro 能力一致，默认不强制（`INDEXGUARD_ENFORCE_PRO` 不为 `1` 时免费用户也能用）；设置 `INDEXGUARD_ENFORCE_PRO=1` 后，未激活 Pro 授权会被拒绝并提示升级。授权码需管理员手工签发，自助结账尚未开放。
 
-**English**: Standard site scan is capped at 50 pages (sitemap up to 3 files / sitemapindex depth 2, or same-host BFS depth 6). **Full-site scan (Pro)** supports four sources: auto (sitemap first, links fallback), sitemap-only (up to 200 sitemap files, depth 3), same-host links (for no-sitemap / SPA sites, rendered links expanded to a configurable depth 0–10), and imported URL lists (paste or import txt/csv/sitemap XML, up to 50,000 URLs, no link expansion, cross-domain allowed). It supports include/exclude path wildcards, skipping query-string URLs, sitemap `lastmod` incremental filter (last N days), per-page delay 0–10,000ms, pause/resume across restarts, up to 50,000 URLs (default 10,000), per-page details in `full-scan-results.jsonl`, and a compact HTML/MD/JSON summary. To scan a 10k+ page site: Site mode → choose source → set start URL or URL list → set max URLs → Start; expect hours for 10k pages, tray is fine. If filters match nothing the app reports “no URLs left after filters” instead of silently scanning the homepage. Pro gating follows the same switch as other desktop Pro features (`INDEXGUARD_ENFORCE_PRO=1` enforces; default is not enforced). Self-serve checkout is not open yet; license keys are issued manually.
+**English**: Standard site scan is capped at 50 pages (sitemap up to 3 files / sitemapindex depth 2, or same-host BFS depth 6). **Full-site scan (Pro)** supports four sources: auto (sitemap first, links fallback), sitemap-only (up to 200 sitemap files, depth 3), same-host links (for no-sitemap / SPA sites, rendered links and GET form actions expanded to a configurable depth 0–10; POST forms are never submitted automatically), and imported URL lists (paste or import txt/csv/sitemap XML, up to 50,000 URLs, no link expansion, cross-domain allowed). It supports include/exclude path wildcards, skipping query-string URLs, query canonicalization (drops utm_*/gclid/fbclid and sorts remaining params), sitemap `lastmod` filter, incremental modes (content changes via ETag/Last-Modified HEAD comparison, or previously problematic pages only), shared login window session (cookies reused by scans), optional subdomain scope, per-page delay 0–10,000ms, pause/resume across restarts, up to 50,000 URLs (default 10,000), retry-failed-only for full jobs (failed URLs rescanned and merged into the original detail JSONL and report), per-page details in `full-scan-results.jsonl`, scheduled full-site jobs, a compact HTML/MD/JSON summary, and a 66/66 local acceptance suite (63 functional/UI + 3 stress checks: 10,000-URL discovery/queue and a 120-page real-render throughput benchmark). To scan a 10k+ page site: Site mode → choose source → set start URL or URL list → set max URLs → Start; expect hours for 10k pages, tray is fine. If filters match nothing the app reports “no URLs left after filters” instead of silently scanning the homepage. Pro gating follows the same switch as other desktop Pro features (`INDEXGUARD_ENFORCE_PRO=1` enforces; default is not enforced). Self-serve checkout is not open yet; license keys are issued manually.
 - **Team / Enterprise**：规划中，路线见 [docs/commercialization-roadmap.md](docs/commercialization-roadmap.md)。
 - **授权底座（v1.6.0）**：授权码、套餐与 Worker 校验底座保留在核心中，但油猴版当前通过 `LITE_COMMERCIAL_UI = false` 隐藏许可证与套餐入口，保持免费单页体检完整；收费能力待后续阶段再启用。套餐说明见 [定价区](https://yysam123456-source.github.io/indexguard/#pricing)。
 

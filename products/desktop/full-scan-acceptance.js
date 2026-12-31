@@ -70,10 +70,40 @@ app.whenReady().then(async () => {
   cleanups.push(() => { try { fs.rmSync(reportDir, { recursive: true, force: true }); } catch (e) {} });
 
   let BASE = '';
+  let etagVersions = { '/etag/a': 'v1', '/etag/b': 'v1' };
+  let flakyFail = true;
+  let privateAuthed = false;
   const server = await startServer((req, res) => {
     const base = `http://127.0.0.1:${server.address().port}`;
     BASE = base;
     const pathname = new URL(req.url, base).pathname;
+    if (pathname === '/login') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'set-cookie': 'sid=ok; Path=/; Max-Age=3600' });
+      res.end('<!doctype html><html><head><title>Login</title></head><body><h1>Login OK</h1></body></html>');
+      return;
+    }
+    if (pathname === '/private/page') {
+      const cookie = String(req.headers.cookie || '');
+      if (!cookie.includes('sid=ok')) return send(res, 403, 'text/html; charset=utf-8', '<!doctype html><html><head><title>Denied</title></head><body>login required</body></html>');
+      privateAuthed = true;
+      return send(res, 200, 'text/html; charset=utf-8', pageHtml(base, 777));
+    }
+    if (pathname === '/flaky') {
+      if (flakyFail) { try { req.socket.destroy(); } catch (e) {} return; }
+      return send(res, 200, 'text/html; charset=utf-8', pageHtml(base, 55));
+    }
+    if (pathname === '/etag/a' || pathname === '/etag/b') {
+      const etag = `"${etagVersions[pathname] || 'v1'}"`;
+      const html = `<!doctype html><html><head><title>Etag ${pathname}</title></head><body></body></html>`;
+      if (req.method === 'HEAD') {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', etag, 'content-length': Buffer.byteLength(html) });
+        res.end();
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', etag });
+      res.end(html);
+      return;
+    }
     if (pathname === '/robots.txt') return send(res, 200, 'text/plain', `User-agent: *\nDisallow: /private\nSitemap: ${base}/sitemap.xml\n`);
     if (pathname === '/sitemap.xml') return send(res, 200, 'application/xml', `<?xml version="1.0"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><sitemap><loc>${base}/sitemap-1.xml</loc></sitemap><sitemap><loc>${base}/sitemap-2.xml</loc></sitemap></sitemapindex>`);
     if (pathname === '/sitemap-1.xml') {
@@ -91,6 +121,8 @@ app.whenReady().then(async () => {
       return send(res, 200, 'application/xml', `<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${items.join('')}</urlset>`);
     }
     if (pathname === '/links/') return send(res, 200, 'text/html; charset=utf-8', `<!doctype html><html><head><title>Links Home</title><meta name="description" content="links"></head><body><a href="/links/a">A</a><a href="/links/b">B</a><a href="/links/tag/x">Tag</a><a href="/links/param?x=1">Param</a><a href="https://example.org/out">Out</a></body></html>`);
+    if (pathname === '/forms/') return send(res, 200, 'text/html; charset=utf-8', `<!doctype html><html><head><title>Forms Home</title><meta name="description" content="forms"></head><body><a href="/forms/page">Page</a><form method="get" action="/forms/search"><input name="q"></form><form method="post" action="/forms/submit"><input name="x"></form></body></html>`);
+    if (pathname === '/forms/page' || pathname === '/forms/search' || pathname === '/forms/submit') return send(res, 200, 'text/html; charset=utf-8', pageHtml(base, 88));
     if (pathname === '/links/a') return send(res, 200, 'text/html; charset=utf-8', `<!doctype html><html><head><title>Links A</title><meta name="description" content="links"></head><body><a href="/links/a/child">Child</a></body></html>`);
     if (pathname === '/links/b') return send(res, 200, 'text/html; charset=utf-8', `<!doctype html><html><head><title>Links B</title><meta name="description" content="links"></head><body><a href="/links/a">Dup</a><a href="/links/b?q=2">Query</a></body></html>`);
     if (pathname === '/links/tag/x' || pathname === '/links/a/child' || pathname === '/links/param') return send(res, 200, 'text/html; charset=utf-8', pageHtml(base, 99));
@@ -153,6 +185,18 @@ app.whenReady().then(async () => {
     assert(urls.length === 3, `links detail line count expected 3, got ${urls.length}`);
     assert(urls.some((u) => u.endsWith('/links/a')) && urls.some((u) => u.endsWith('/links/b')), `links URLs missing a/b: ${urls.join(',')}`);
     assert(!urls.some((u) => u.includes('/tag/') || u.includes('?') || u.includes('/child') || u.includes('example.org')), `links filter leaked: ${urls.join(',')}`);
+    await executeDashboard(`window.indexguardDesktop.fullScanDiscard()`);
+  });
+
+  await runTest(results, '表单 / 交互入口：发现 GET 表单 action，不自动提交 POST 表单', async () => {
+    const started = await executeDashboard(`window.indexguardDesktop.fullScanStart({ startUrl:${JSON.stringify(`${BASE}/forms/`)}, scanMode:'links', maxUrls:20, maxDepth:1, filters:{includePatterns:'/forms/*'}, settleMs:10, pageType:'website' })`);
+    assert(started && started.ok, `forms link scan start failed: ${JSON.stringify(started)}`);
+    const done = await poll(async () => { const st = await executeDashboard(`window.indexguardDesktop.fullScanStatus()`); return st && st.job && st.job.status === 'done' ? st.job : null; }, 30000, 'forms link scan done');
+    assert(done.totalPlanned === 3 && done.ok === 3, `forms link scan expected 3 pages (home+page+GET search), got ${JSON.stringify({ planned: done.totalPlanned, ok: done.ok })}`);
+    const records = fs.readFileSync(path.join(reportDir, 'full-scan-results.jsonl'), 'utf8').trim().split(/\r?\n/).map((l) => JSON.parse(l));
+    const urls = records.map((r) => r.url);
+    assert(urls.some((u) => u.endsWith('/forms/search')), `GET form action not discovered: ${urls.join(',')}`);
+    assert(!urls.some((u) => u.endsWith('/forms/submit')), `POST form must not be auto-submitted: ${urls.join(',')}`);
     await executeDashboard(`window.indexguardDesktop.fullScanDiscard()`);
   });
 
@@ -255,6 +299,106 @@ app.whenReady().then(async () => {
     const afterDiscard = await executeDashboard(`window.indexguardDesktop.fullScanStatus()`);
     assert(afterDiscard && afterDiscard.ok && !afterDiscard.job, `job file should be cleared: ${JSON.stringify(afterDiscard)}`);
     exportedDone = true;
+  });
+
+
+  await runTest(results, '抓取边界：参数归一化（忽略跟踪参数并排序）与子域名范围判断', async () => {
+    const norm = crawler.canonicalizeCrawlUrl(`${BASE}/p/1?utm_source=x&b=2&a=1&fbclid=zzz#frag`, { dedupeParams: true });
+    assert(norm === `${BASE}/p/1?a=1&b=2`, `canonicalize mismatch: ${norm}`);
+    const raw = crawler.canonicalizeCrawlUrl(`${BASE}/p/1?b=2&a=1`, { dedupeParams: false });
+    assert(raw === `${BASE}/p/1?b=2&a=1`, `dedupeParams=false should keep original query: ${raw}`);
+    assert(crawler.isHostAllowed('blog.example.com', 'www.example.com', true), 'subdomain should be allowed when enabled');
+    assert(crawler.isHostAllowed('example.com', 'www.example.com', true), 'bare domain should be in scope');
+    assert(!crawler.isHostAllowed('blog.example.com', 'www.example.com', false), 'subdomain blocked by default');
+    assert(!crawler.isHostAllowed('evil.com', 'www.example.com', true), 'unrelated domain blocked');
+    assert(!crawler.isHostAllowed('sub.127.0.0.1', '127.0.0.1', true), 'IP should not expand to subdomain');
+    const dedupedList = await executeDashboard(`window.indexguardDesktop.fullScanStart({ scanMode:'list', urlList:${JSON.stringify(`${BASE}/p/1?utm_source=a\n${BASE}/p/1?utm_medium=b\n${BASE}/p/1?b=2&a=1\n${BASE}/p/1?a=1&b=2`)}, maxUrls:20, settleMs:10, pageType:'website' })`);
+    assert(dedupedList && dedupedList.ok, `dedupe list start failed: ${JSON.stringify(dedupedList)}`);
+    assert(dedupedList.totalPlanned === 2, `query canonicalization should dedupe to 2 URLs, got ${dedupedList.totalPlanned}`);
+    await executeDashboard(`window.indexguardDesktop.fullScanDiscard()`);
+  });
+
+  await runTest(results, '登录态：打开登录窗口后扫描复用同一会话访问受保护页面', async () => {
+    const opened = await executeDashboard(`window.indexguardDesktop.openLoginWindow(${JSON.stringify(`${BASE}/login`)})`);
+    assert(opened && opened.ok, `open login window failed: ${JSON.stringify(opened)}`);
+    const loginWin = await poll(() => BrowserWindow.getAllWindows().find((w) => !w.isDestroyed() && w.webContents.getURL().includes('/login')), 10000, 'login window opened');
+    await sleep(250);
+    try { loginWin.close(); } catch (e) {}
+    const started = await executeDashboard(`window.indexguardDesktop.fullScanStart({ scanMode:'list', urlList:${JSON.stringify(`${BASE}/private/page`)}, maxUrls:5, settleMs:10, pageType:'website' })`);
+    assert(started && started.ok, `private page scan start failed: ${JSON.stringify(started)}`);
+    const done = await poll(async () => {
+      const st = await executeDashboard(`window.indexguardDesktop.fullScanStatus()`);
+      return st && st.job && st.job.status === 'done' ? st.job : null;
+    }, 30000, 'private page scan done');
+    assert(done.ok === 1 && done.failed === 0, `private scan result mismatch: ${JSON.stringify(done)}`);
+    assert(privateAuthed === true, 'protected page should receive login cookie from shared session');
+    await executeDashboard(`window.indexguardDesktop.fullScanDiscard()`);
+  });
+
+  await runTest(results, '增量模式：仅扫内容变化页面（ETag）与仅扫上次有问题页面', async () => {
+    const list = `${BASE}/etag/a\n${BASE}/etag/b`;
+    const first = await executeDashboard(`window.indexguardDesktop.fullScanStart({ scanMode:'list', urlList:${JSON.stringify(list)}, maxUrls:10, settleMs:10, pageType:'website', filters:{changeMode:'changed'} })`);
+    assert(first && first.ok && first.totalPlanned === 2, `first changed-mode scan should include both new URLs: ${JSON.stringify(first)}`);
+    await poll(async () => { const st = await executeDashboard(`window.indexguardDesktop.fullScanStatus()`); return st && st.job && st.job.status === 'done'; }, 30000, 'first changed scan done');
+    const unchanged = await executeDashboard(`window.indexguardDesktop.fullScanStart({ scanMode:'list', urlList:${JSON.stringify(list)}, maxUrls:10, settleMs:10, pageType:'website', filters:{changeMode:'changed'} })`);
+    assert(unchanged && unchanged.ok === false && String(unchanged.error).includes('没有发现内容变化的页面'), `unchanged incremental should stop early: ${JSON.stringify(unchanged)}`);
+    etagVersions['/etag/a'] = 'v2';
+    const changed = await executeDashboard(`window.indexguardDesktop.fullScanStart({ scanMode:'list', urlList:${JSON.stringify(list)}, maxUrls:10, settleMs:10, pageType:'website', filters:{changeMode:'changed'} })`);
+    assert(changed && changed.ok && changed.totalPlanned === 1, `changed-only scan should plan 1 changed URL, got ${JSON.stringify(changed)}`);
+    await poll(async () => { const st = await executeDashboard(`window.indexguardDesktop.fullScanStatus()`); return st && st.job && st.job.status === 'done'; }, 30000, 'changed scan done');
+    const records = fs.readFileSync(path.join(reportDir, 'full-scan-results.jsonl'), 'utf8').trim().split(/\r?\n/).map((l) => JSON.parse(l));
+    assert(records.length === 1 && records[0].url === `${BASE}/etag/a`, `changed scan should only scan /etag/a: ${records.map((r) => r.url).join(',')}`);
+    const issuesStarted = await executeDashboard(`window.indexguardDesktop.fullScanStart({ scanMode:'list', urlList:${JSON.stringify(list)}, maxUrls:10, settleMs:10, pageType:'website', filters:{changeMode:'issues'} })`);
+    assert(issuesStarted && issuesStarted.ok && issuesStarted.totalPlanned >= 1 && issuesStarted.totalPlanned <= 2, `issues incremental scan mismatch: ${JSON.stringify(issuesStarted)}`);
+    await poll(async () => { const st = await executeDashboard(`window.indexguardDesktop.fullScanStatus()`); return st && st.job && st.job.status === 'done'; }, 30000, 'issues scan done');
+    const issueRecords = fs.readFileSync(path.join(reportDir, 'full-scan-results.jsonl'), 'utf8').trim().split(/\r?\n/).map((l) => JSON.parse(l));
+    assert(issueRecords.length >= 1 && issueRecords.every((r) => r.report && Array.isArray(r.report.issues) && r.report.issues.length > 0), 'issues mode should only include pages with issues');
+    const discovery = await executeDashboard(`window.indexguardDesktop.fullScanStatus()`);
+    assert(discovery.job && discovery.job.discovery && discovery.job.discovery.changeMode === 'issues', `issues changeMode not persisted: ${JSON.stringify(discovery.job && discovery.job.discovery)}`);
+    await executeDashboard(`window.indexguardDesktop.fullScanDiscard()`);
+  });
+
+  await runTest(results, '全站失败重试：只重扫失败 URL 并合并进原结果与明细', async () => {
+    flakyFail = true;
+    const urls = `${BASE}/flaky\n${BASE}/p/1`;
+    const started = await executeDashboard(`window.indexguardDesktop.fullScanStart({ scanMode:'list', urlList:${JSON.stringify(urls)}, maxUrls:10, settleMs:10, pageType:'website' })`);
+    assert(started && started.ok, `flaky list start failed: ${JSON.stringify(started)}`);
+    const done1 = await poll(async () => { const st = await executeDashboard(`window.indexguardDesktop.fullScanStatus()`); return st && st.job && st.job.status === 'done' ? st.job : null; }, 30000, 'flaky first scan done');
+    assert(done1.totalPlanned === 2 && done1.ok === 1 && done1.failed === 1, `expected 1 ok / 1 failed, got ${JSON.stringify(done1)}`);
+    flakyFail = false;
+    const retried = await executeDashboard(`window.indexguardDesktop.retryFailed()`);
+    assert(retried && retried.ok && retried.fullScan === true, `full retry failed: ${JSON.stringify(retried)}`);
+    assert(retried.summary && retried.summary.ok === 2 && retried.summary.total === 2 && retried.summary.failed === 0, `retry summary mismatch: ${JSON.stringify(retried.summary)}`);
+    const afterJob = await executeDashboard(`window.indexguardDesktop.fullScanStatus()`);
+    assert(afterJob.job && afterJob.job.status === 'done' && afterJob.job.ok === 2 && afterJob.job.failed === 0 && afterJob.job.completed === 2, `job after retry mismatch: ${JSON.stringify(afterJob.job)}`);
+    const records = fs.readFileSync(path.join(reportDir, 'full-scan-results.jsonl'), 'utf8').trim().split(/\r?\n/).map((l) => JSON.parse(l));
+    assert(records.length === 2 && records.every((r) => r.ok), `detail JSONL after retry should have 2 ok records, got ${records.length}`);
+    assert(records.some((r) => r.url === `${BASE}/flaky` && r.ok), 'flaky URL should be merged as ok');
+    const noRetry = await executeDashboard(`window.indexguardDesktop.retryFailed()`);
+    assert(noRetry && noRetry.ok === false, `second retry with no failures should return not ok: ${JSON.stringify(noRetry)}`);
+    await executeDashboard(`window.indexguardDesktop.fullScanDiscard()`);
+  });
+
+  await runTest(results, '全站定时巡检：创建全站定时任务、编辑配置并立即执行', async () => {
+    const list = `${BASE}/p/1\n${BASE}/p/2`;
+    const created = await executeDashboard(`window.indexguardDesktop.scheduleAdd({ kind:'full', scanMode:'list', urlList:${JSON.stringify(list)}, startUrl:${JSON.stringify(`${BASE}/p/1`)}, maxUrls:50, maxDepth:3, settleMs:10, intervalMinutes:30, pageType:'website', filters:{changeMode:'off', dedupeParams:true, includeSubdomains:false, skipQuery:false} })`);
+    assert(created && created.ok && created.task && created.task.kind === 'full', `full schedule create failed: ${JSON.stringify(created)}`);
+    assert(created.task.maxUrls === 50 && created.task.scanMode === 'list' && created.task.filters.dedupeParams === true, `full schedule fields mismatch: ${JSON.stringify(created.task)}`);
+    const updated = await executeDashboard(`window.indexguardDesktop.scheduleUpdate({ id:${JSON.stringify(created.task.id)}, maxUrls:12, filters:{changeMode:'issues'} })`);
+    assert(updated && updated.ok, `full schedule update failed: ${JSON.stringify(updated)}`);
+    const updatedTask = updated.tasks.find((t) => t.id === created.task.id);
+    assert(updatedTask.maxUrls === 12 && updatedTask.filters.changeMode === 'issues' && updatedTask.filters.dedupeParams === true, `full schedule updated fields mismatch: ${JSON.stringify(updatedTask)}`);
+    const restored = await executeDashboard(`window.indexguardDesktop.scheduleUpdate({ id:${JSON.stringify(created.task.id)}, filters:{changeMode:'off'} })`);
+    assert(restored && restored.ok, 'restore full schedule filter failed');
+    const ran = await executeDashboard(`window.indexguardDesktop.scheduleRunNow(${JSON.stringify(created.task.id)})`);
+    assert(ran && ran.ok && ran.reportBase, `full schedule run failed: ${JSON.stringify(ran)}`);
+    assert(ran.summary && ran.summary.ok === 2 && ran.summary.total === 2, `full schedule run summary mismatch: ${JSON.stringify(ran.summary)}`);
+    const listRes = await executeDashboard(`window.indexguardDesktop.scheduleList()`);
+    const task = listRes.find((t) => t.id === created.task.id);
+    assert(task && task.lastStatus === 'ok' && task.lastReportBase === ran.reportBase && task.runHistory.length === 1, `full schedule task state mismatch: ${JSON.stringify(task)}`);
+    assert(fs.existsSync(path.join(reportDir, `${ran.reportBase}.json`)) && fs.existsSync(path.join(reportDir, `${ran.reportBase}.html`)), 'scheduled full report files missing');
+    await executeDashboard(`window.indexguardDesktop.scheduleRemove(${JSON.stringify(created.task.id)})`);
+    await executeDashboard(`window.indexguardDesktop.fullScanDiscard()`);
   });
 
   const failed = results.filter((r) => !r.ok);
