@@ -32,6 +32,7 @@ function readCore() {
 async function scanOne(url, options = {}) {
   const dbg = (...a) => { if (process.env.IG_DEBUG) console.log('[scanOne]', ...a); };
   const pageType = options.pageType || 'website';
+  const overrides = options.pageThresholdOverrides && typeof options.pageThresholdOverrides === 'object' ? options.pageThresholdOverrides : {};
   const win = new BrowserWindow({
     show: false,
     width: 1280,
@@ -52,7 +53,7 @@ async function scanOne(url, options = {}) {
       win.webContents.executeJavaScript(`(async () => {
         const api = window.__INDEXGUARD_LITE__;
         if (!api || typeof api.scan !== 'function') return { ok: false, error: 'core api unavailable' };
-        return await api.scan({ pageType: ${JSON.stringify(pageType)} });
+        return await api.scan({ pageType: ${JSON.stringify(pageType)}, overrides: ${JSON.stringify(overrides)} });
       })()`, true),
       options.scanTimeoutMs || 25000,
       `扫描超时：${url}`,
@@ -98,13 +99,22 @@ async function runBatchScan(rawUrls, options = {}) {
   const queue = urls.slice(0, maxPages);
   if (!queue.length) throw new Error('没有可扫描的有效 URL / No valid URLs');
   const results = [];
+  const retries = options.retries == null ? 1 : Math.max(0, Math.min(3, Number.parseInt(options.retries, 10) || 0));
   for (let i = 0; i < queue.length; i += 1) {
+    if (typeof options.shouldCancel === 'function' && options.shouldCancel()) break;
     const url = queue[i];
     if (typeof options.onProgress === 'function') options.onProgress({ phase: 'start', index: i + 1, total: queue.length, url });
-    const result = await scanOne(url, options);
+    let result = await scanOne(url, options);
+    let attempts = 1;
+    while (!result.ok && attempts <= retries) {
+      attempts += 1;
+      if (typeof options.onProgress === 'function') options.onProgress({ phase: 'retry', index: i + 1, total: queue.length, url, attempt: attempts, error: result.error || '' });
+      result = await scanOne(url, options);
+    }
+    result.attempts = attempts;
     results.push(result);
     if (typeof options.onProgress === 'function') {
-      options.onProgress({ phase: result.ok ? 'done' : 'error', index: i + 1, total: queue.length, url, ok: result.ok, score: result.ok ? result.report.score : null, grade: result.ok ? result.report.grade : null, error: result.error || '' });
+      options.onProgress({ phase: result.ok ? 'done' : 'error', index: i + 1, total: queue.length, url, ok: result.ok, score: result.ok ? result.report.score : null, grade: result.ok ? result.report.grade : null, error: result.error || '', attempts });
     }
   }
   return results;
@@ -199,6 +209,9 @@ function snapshotOf(report) {
   };
 }
 
+const MAX_HISTORY_URLS = 500;
+const MAX_HISTORY_SNAPSHOTS = 20;
+
 function loadHistory(dir) {
   try { return JSON.parse(fs.readFileSync(path.join(dir, 'history.json'), 'utf8')) || {}; } catch (e) { return {}; }
 }
@@ -206,7 +219,9 @@ function loadHistory(dir) {
 function saveHistory(dir, history) {
   try {
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'history.json'), JSON.stringify(history, null, 2), 'utf8');
+    const entries = Object.entries(history || {}).sort((a, b) => Date.parse((b[1] && b[1].scannedAt) || 0) - Date.parse((a[1] && a[1].scannedAt) || 0));
+    const trimmed = entries.length > MAX_HISTORY_URLS ? Object.fromEntries(entries.slice(0, MAX_HISTORY_URLS)) : history;
+    fs.writeFileSync(path.join(dir, 'history.json'), JSON.stringify(trimmed, null, 2), 'utf8');
   } catch (e) {}
 }
 
@@ -215,6 +230,11 @@ function enrichWithHistory(results, dir) {
   for (const item of results) {
     if (!item.ok || !item.report) continue;
     const prev = history[item.url] || (item.finalUrl ? history[item.finalUrl] : null);
+    const snap = snapshotOf(item.report);
+    const snapshots = Array.isArray(prev && prev.snapshots)
+      ? prev.snapshots.slice()
+      : prev ? [{ score: prev.score, grade: prev.grade, issueIds: prev.issueIds || [], scannedAt: prev.scannedAt }] : [];
+    const trend = snapshots.concat([snap]).slice(-5).map((s) => s.score);
     if (prev) {
       const nowIds = (item.report.issues || []).map((i) => i.ruleId);
       const prevIds = Array.isArray(prev.issueIds) ? prev.issueIds : [];
@@ -225,11 +245,15 @@ function enrichWithHistory(results, dir) {
         scoreDelta: round1(item.report.score - prev.score),
         fixed: prevIds.filter((id) => !nowIds.includes(id)),
         added: nowIds.filter((id) => !prevIds.includes(id)),
+        snapshotCount: snapshots.length + 1,
+        trend,
       };
     } else {
       item.delta = null;
     }
-    history[item.url] = snapshotOf(item.report);
+    snapshots.push(snap);
+    while (snapshots.length > MAX_HISTORY_SNAPSHOTS) snapshots.shift();
+    history[item.url] = { ...snap, snapshots };
   }
   saveHistory(dir, history);
   return results;
@@ -292,9 +316,23 @@ function buildBatchReport({ startUrl, source, discovery, results }) {
   };
 }
 
-function renderBatchHtml(report) {
+function normalizeBranding(raw = {}) {
+  const input = raw && typeof raw === 'object' ? raw : {};
+  const color = /^#[0-9a-f]{3,8}$/i.test(String(input.color || '').trim()) ? String(input.color).trim() : '#0f172a';
+  const logo = /^(https?:\/\/|data:image\/)/i.test(String(input.logoUrl || '').trim()) ? String(input.logoUrl).trim() : '';
+  return {
+    brandName: String(input.brandName || 'IndexGuard Studio').trim().slice(0, 80) || 'IndexGuard Studio',
+    reportTitle: String(input.reportTitle || '批量站点体检报告 / Batch Audit Report').trim().slice(0, 120) || '批量站点体检报告 / Batch Audit Report',
+    footer: String(input.footer || '报告由 IndexGuard Studio 本地生成，仅包含体检指标与规则证据，不包含页面正文内容。').trim().slice(0, 300),
+    color,
+    logoUrl: logo,
+  };
+}
+
+function renderBatchHtml(report, brandingInput) {
   const s = report.summary;
   const site = report.siteEvaluation;
+  const brand = normalizeBranding(brandingInput);
   const siteHtml = site && !site.error ? `
     <section class="card"><h2>站点级规则 / Site-level rules (${escapeHtml(site.evaluated)}/${escapeHtml(site.total)})</h2>
       <ul>${(site.issues || []).map((i) => `<li><span class="sev">${escapeHtml(i.severity)}</span> ${escapeHtml(i.ruleId)} ${escapeHtml(i.name)} <small>${escapeHtml(i.verify || '')}</small></li>`).join('') || '<li>无站点级问题 / No site-level issues</li>'}</ul>
@@ -310,22 +348,24 @@ function renderBatchHtml(report) {
       ${p.issues.length ? `<ul>${p.issues.map((i) => `<li><span class="sev">${escapeHtml(i.severity)}</span> ${escapeHtml(i.ruleId)} ${escapeHtml(i.name)}<br><small>验证：${escapeHtml(i.verify || '')}</small></li>`).join('')}</ul>` : '<p class="muted">无问题 / No issues</p>'}
     </details>`).join('');
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>IndexGuard 批量体检报告</title>
-<style>body{font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:#0f172a;background:#f8fafc;max-width:1060px;margin:0 auto;padding:32px 22px;line-height:1.65}h1{margin:0 0 6px;font-size:1.8rem}h2{font-size:1.15rem;margin:0 0 10px}.meta,.muted,small{color:#64748b}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:18px 0}.stat,.card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:14px}.stat b{display:block;font-size:1.45rem}.card{margin:12px 0}table{width:100%;border-collapse:collapse;background:#fff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden}th,td{padding:9px 10px;border-bottom:1px solid #e2e8f0;text-align:left;vertical-align:top;font-size:13px}th{background:#f1f5f9}.url{word-break:break-all}.sev{display:inline-block;background:#fee2e2;color:#991b1b;border-radius:5px;padding:1px 6px;font-weight:700;font-size:11px}.bad{color:#b91c1c}ul{margin:6px 0 0;padding-left:20px}li{margin:5px 0}details summary{cursor:pointer}@media print{body{padding:0}.card{break-inside:avoid}}</style></head><body>
-<h1>IndexGuard Studio · 批量站点体检报告 / Batch Audit Report</h1>
+<style>:root{--brand:${escapeHtml(brand.color)}}body{font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:#0f172a;background:#f8fafc;max-width:1060px;margin:0 auto;padding:32px 22px;line-height:1.65}h1{margin:0 0 6px;font-size:1.8rem;color:var(--brand)}.brandbar{display:flex;align-items:center;gap:10px;margin-bottom:12px;color:var(--brand);font-weight:800}.brandbar img{max-height:32px;max-width:160px}h2{font-size:1.15rem;margin:0 0 10px}.meta,.muted,small{color:#64748b}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:18px 0}.stat,.card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:14px}.stat b{display:block;font-size:1.45rem}.card{margin:12px 0}table{width:100%;border-collapse:collapse;background:#fff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden}th,td{padding:9px 10px;border-bottom:1px solid #e2e8f0;text-align:left;vertical-align:top;font-size:13px}th{background:#f1f5f9}.url{word-break:break-all}.sev{display:inline-block;background:#fee2e2;color:#991b1b;border-radius:5px;padding:1px 6px;font-weight:700;font-size:11px}.bad{color:#b91c1c}ul{margin:6px 0 0;padding-left:20px}li{margin:5px 0}details summary{cursor:pointer}@media print{body{padding:0}.card{break-inside:avoid}}</style></head><body>
+${brand.logoUrl ? `<div class="brandbar"><img src="${escapeHtml(brand.logoUrl)}" alt="logo">${escapeHtml(brand.brandName)}</div>` : `<div class="brandbar">${escapeHtml(brand.brandName)}</div>`}
+<h1>${escapeHtml(brand.reportTitle)}</h1>
 <p class="meta">生成时间 / Generated: ${escapeHtml(report.generatedAt)} · 来源 / Source: ${escapeHtml(report.source)} · 起始 URL: ${escapeHtml(report.startUrl || '—')}</p>
 <div class="cards"><div class="stat">页面 / Pages<b>${escapeHtml(s.ok)}/${escapeHtml(s.total)}</b></div><div class="stat">平均分 / Avg score<b>${escapeHtml(s.avgScore)}</b></div><div class="stat">问题 / Issues<b>${escapeHtml(s.totalIssues)}</b></div><div class="stat">修复 / 新增<b>${escapeHtml(s.fixed)} / ${escapeHtml(s.added)}</b></div></div>
 <p class="muted">规则引擎：IndexGuard Lite v1.6.0 · 56 条普适规则 · 本地运行 · 不上传页面内容</p>
 ${siteHtml}
 <section class="card"><h2>页面总览 / Page overview</h2><table><thead><tr><th>URL</th><th>评分 / Score</th><th>问题 / Issues</th><th>G-DIR</th><th>对比上次 / Delta</th></tr></thead><tbody>${rows}</tbody></table></section>
 ${details}
-<p class="muted">报告由 IndexGuard Studio 本地生成，仅包含体检指标与规则证据，不包含页面正文内容。</p>
+<p class="muted">${escapeHtml(brand.footer)}</p>
 </body></html>`;
 }
 
-function renderBatchMarkdown(report) {
+function renderBatchMarkdown(report, brandingInput) {
   const s = report.summary;
+  const brand = normalizeBranding(brandingInput);
   const lines = [];
-  lines.push('# IndexGuard Studio · 批量站点体检报告 / Batch Audit Report', '');
+  lines.push(`# ${brand.brandName} · ${brand.reportTitle}`, '');
   lines.push(`- 生成时间 / Generated: ${report.generatedAt}`);
   lines.push(`- 来源 / Source: ${report.source}`);
   lines.push(`- 起始 URL: ${report.startUrl || '—'}`);
@@ -352,6 +392,7 @@ function renderBatchMarkdown(report) {
     for (const i of p.issues) lines.push(`- [${i.severity}] ${i.ruleId} ${i.name}${i.verify ? ` — 验证：${i.verify}` : ''}`);
     lines.push('');
   }
+  lines.push('', `---`, brand.footer);
   return lines.join('\n');
 }
 
@@ -366,13 +407,14 @@ async function renderBatchPdf(htmlPath, pdfPath) {
   }
 }
 
-async function exportBatchReport(report, dir, formats = ['html', 'md', 'json', 'pdf']) {
+async function exportBatchReport(report, dir, formats = ['html', 'md', 'json', 'pdf'], branding = {}) {
   fs.mkdirSync(dir, { recursive: true });
   const stamp = String(report.generatedAt || new Date().toISOString()).replace(/[:.]/g, '-');
   const base = `indexguard-batch-${stamp}`;
   const files = {};
   const wanted = new Set(formats.map((f) => String(f).toLowerCase()));
-  const html = renderBatchHtml(report);
+  const brand = normalizeBranding(branding);
+  const html = renderBatchHtml(report, brand);
   if (wanted.has('html') || wanted.has('pdf')) {
     const htmlPath = path.join(dir, `${base}.html`);
     fs.writeFileSync(htmlPath, html, 'utf8');
@@ -385,18 +427,41 @@ async function exportBatchReport(report, dir, formats = ['html', 'md', 'json', '
   }
   if (wanted.has('md')) {
     const mdPath = path.join(dir, `${base}.md`);
-    fs.writeFileSync(mdPath, renderBatchMarkdown(report), 'utf8');
+    fs.writeFileSync(mdPath, renderBatchMarkdown(report, brand), 'utf8');
     files.md = mdPath;
   }
   if (wanted.has('json')) {
     const jsonPath = path.join(dir, `${base}.json`);
-    fs.writeFileSync(jsonPath, JSON.stringify(report, null, 2), 'utf8');
+    fs.writeFileSync(jsonPath, JSON.stringify({ ...report, branding: brand }, null, 2), 'utf8');
     files.json = jsonPath;
   }
   return { base, dir, files };
 }
 
+function pruneReports(dir, keep = 30) {
+  const limit = Math.max(1, Number.parseInt(keep, 10) || 30);
+  let names = [];
+  try { names = fs.readdirSync(dir); } catch (e) { return { deleted: 0, kept: 0 }; }
+  const bases = new Map();
+  for (const name of names) {
+    const m = name.match(/^(indexguard-batch-.+)\.(html|md|json|pdf)$/);
+    if (!m) continue;
+    const base = m[1];
+    const full = path.join(dir, name);
+    const prev = bases.get(base);
+    const mtime = fs.statSync(full).mtimeMs;
+    if (!prev || mtime > prev.mtime) bases.set(base, { mtime, files: new Set(prev ? prev.files : []) });
+    bases.get(base).files.add(full);
+  }
+  const ordered = [...bases.entries()].sort((a, b) => b[1].mtime - a[1].mtime);
+  let deleted = 0;
+  for (const [, entry] of ordered.slice(limit)) {
+    for (const file of entry.files) { try { fs.unlinkSync(file); deleted += 1; } catch (e) {} }
+  }
+  return { deleted, kept: Math.min(ordered.length, limit) };
+}
+
 module.exports = {
   scanOne, runBatchScan, evaluateSiteInWindow, computeSiteMetrics, buildBatchReport,
-  enrichWithHistory, renderBatchHtml, renderBatchMarkdown, exportBatchReport,
+  enrichWithHistory, renderBatchHtml, renderBatchMarkdown, exportBatchReport, normalizeBranding, pruneReports,
 };

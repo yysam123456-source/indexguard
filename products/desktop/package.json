@@ -9,7 +9,8 @@
     "smoke": "electron smoke.js",
     "smoke:batch": "electron batch-smoke.js",
     "smoke:ui": "electron ui-smoke.js",
-    "accept": "electron full-acceptance.js"
+    "accept": "electron full-acceptance.js",
+    "accept:extra": "electron extra-acceptance.js"
   },
   "devDependencies": {
     "electron": "^33.0.0"

@@ -2,16 +2,25 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('indexguardDesktop', {
   coreVersion: () => ipcRenderer.invoke('core-version'),
+  thresholdSchema: () => ipcRenderer.invoke('threshold-schema'),
   openAudit: (url) => ipcRenderer.invoke('open-audit', url),
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
   reportDir: () => ipcRenderer.invoke('report-dir'),
   openReportDir: () => ipcRenderer.invoke('open-report-dir'),
   runBatch: (payload) => ipcRenderer.invoke('batch-scan', payload),
   runSiteScan: (payload) => ipcRenderer.invoke('site-scan', payload),
+  cancelBatch: () => ipcRenderer.invoke('batch-cancel'),
   exportBatch: (payload) => ipcRenderer.invoke('export-batch', payload),
+  brandingGet: () => ipcRenderer.invoke('branding-get'),
+  brandingSave: (payload) => ipcRenderer.invoke('branding-save', payload),
+  licenseGet: () => ipcRenderer.invoke('license-get'),
+  licenseActivate: (key) => ipcRenderer.invoke('license-activate', key),
+  licenseClear: () => ipcRenderer.invoke('license-clear'),
   scheduleList: () => ipcRenderer.invoke('schedule-list'),
   scheduleAdd: (payload) => ipcRenderer.invoke('schedule-add', payload),
   scheduleRemove: (id) => ipcRenderer.invoke('schedule-remove', id),
+  scheduleToggle: (id) => ipcRenderer.invoke('schedule-toggle', id),
+  scheduleUpdate: (payload) => ipcRenderer.invoke('schedule-update', payload),
   scheduleRunNow: (id) => ipcRenderer.invoke('schedule-run-now', id),
   onSchedulesUpdated: (handler) => {
     if (typeof handler !== 'function') return () => {};

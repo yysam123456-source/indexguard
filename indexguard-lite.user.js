@@ -2201,7 +2201,14 @@ function liteBoot() {
     closePanel,
     scan: async (options = {}) => {
       if (options && options.pageType) state.pageType = options.pageType;
-      await runScan();
+      const hasOverrides = options && options.overrides && typeof options.overrides === 'object' && !Array.isArray(options.overrides);
+      const prevOverrides = state.overrides;
+      if (hasOverrides) state.overrides = options.overrides;
+      try {
+        await runScan();
+      } finally {
+        if (hasOverrides) state.overrides = prevOverrides;
+      }
       if (!state.report) return { ok: false, error: state.error || 'scan failed' };
       return { ok: true, report: state.report, metrics: state.metrics };
     },

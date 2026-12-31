@@ -49,7 +49,7 @@
 - 定价页 + 升级入口：`docs/index.html#pricing` 中英双语，标注 early access / planned，不自称已开放自助结账
 - 匿名统计与商业化数据分开：许可证校验只发送授权码，不上报页面内容或匿名统计字段
 
-### M3 · Pro 付费功能（桌面端已完成，本地验收通过）
+### M3 · Pro 付费功能（桌面端已完成，本地验收 35/35 通过）
 - [x] 批量 URL 扫描（串行队列，单次上限 50 URL）
 - [x] 站点级 sitemap / robots 发现与同站链接 BFS 回退
 - [x] 站点级规则聚合（R-SEO-021 ~ R-SEO-025，普适规则）
@@ -57,10 +57,20 @@
 - [x] 历史快照对比（`history.json` 生成 delta：fixed / added / score 变化）
 - [x] 定时巡检（5–10080 分钟间隔，本地应用内常驻调度，立即运行、自动 tick、任务删除、重启恢复）
 - [x] HTML / Markdown / JSON / PDF 报告导出（默认目录 `userData/reports`，可用 `INDEXGUARD_REPORT_DIR` 覆盖）
-- [x] 桌面端界面与 IPC 全量验收（`npm run accept` 24/24 通过；`smoke` / `smoke:batch` / `smoke:ui` 同步通过）
-- [ ] 品牌报告模板
-- [ ] Chrome 扩展商店上架准备
-- [ ] 授权 UI 在桌面端重新开放（待商业模式确认）
+- [x] 页面级 43 项阈值接入批量 / 站点 / 定时任务（界面手填、留空默认、本地持久化、非法值报错）
+- [x] 批量重试（0–3 次，进度提示）与取消当前扫描（保留已完成页面报告）
+- [x] 多快照历史（每个 URL 最多 20 条，delta 带 snapshotCount 与近 5 次趋势）
+- [x] robots.txt Disallow/Allow/通配过滤（sitemap 与 BFS 都跳过）；SPA 无静态链接时渲染回退发现
+- [x] 定时巡检可靠性：部分失败标 `partial`、全部失败标 `error`、任务启用/停用、修改间隔、重启恢复
+- [x] 托盘常驻与系统通知；报告按保留份数自动清理（`INDEXGUARD_REPORT_KEEP`，默认 30）
+- [x] 品牌报告模板（品牌名 / 报告标题 / Logo / 主题色 / 页脚，HTML / Markdown / JSON 生效）
+- [x] 桌面端授权 UI 与门禁开关（默认 `plan=free` 不锁功能；`INDEXGUARD_ENFORCE_PRO=1` 时对 Pro 功能生效；授权码格式校验 + Worker `/license/verify`）
+- [x] 桌面端界面与 IPC 全量验收（`npm run accept` 24/24 + `npm run accept:extra` 11/11，共 35/35 通过；`smoke` / `smoke:batch` / `smoke:ui` 同步通过）
+- [x] macOS 本地打包：ad-hoc 签名 `IndexGuard Studio.app`、`.zip`、`.dmg`（`npm run package:mac`）
+- [x] Chrome 扩展可上传 zip 打包（`npm run package:extension` → `dist/indexguard-chrome-v1.6.0.zip`）
+- [ ] Chrome 扩展商店提交（需开发者账号与一次性 $5 费用，待账号就绪）
+- [ ] macOS 正式 Developer ID 签名与公证（需 Apple Developer 证书，当前仅 ad-hoc 本地可用）
+- [ ] 真实支付 / 订阅自助结账（当前授权码由管理员手工签发）
 
 ### M4 · Team / Cloud
 - 账号体系、项目与站点
@@ -78,12 +88,13 @@
 - `products/desktop/` v0.2.0：新增 `lib/site-crawler.js`、`lib/batch.js`、`lib/scheduler.js`，以及批量 / 站点 / 导出 / 定时巡检 UI 和 IPC；站点级 5 项阈值可配置；新增 `full-acceptance.js`（`npm run accept` 24/24 通过），覆盖核心 API、5 条站点规则逐一命中与阈值覆盖、URL 规范化、sitemap/sitemapindex/BFS、批量去重与部分失败、历史 fixed/added、4 种报告导出、UI 全链路、定时立即运行/自动 tick/删除/重启恢复；`smoke`、`smoke:batch`、`smoke:ui` 全部通过。
 - `products/chrome-extension/`：MV3 基础壳，`npm run build:products` 从核心同步 `content.js` 与版本号（当前 1.6.0）。
 - `docs/index.html`：落地页已补产品矩阵、中英双语定价区，文案已同步油猴商业化入口隐藏与桌面端 M3 状态。
-- 下一步优先级：**v1.6.0 发布与 OpenUserJS 补发 → Chrome 扩展商店上架准备 → 品牌报告模板 → 真实用户付费验证**。
+- 本轮增量（2026-12-31）：桌面端补齐页面级 43 项阈值透传、批量重试/取消、多快照历史、robots Disallow 过滤、SPA 渲染链接回退、定时任务 partial/error/启停/改间隔、托盘常驻与通知、报告自动清理、品牌报告模板、桌面授权 UI（默认不强制）、macOS 本地打包脚本与 Chrome 扩展 zip 打包脚本；新增 `extra-acceptance.js` 11 项端到端验收，累计 35/35 通过。
+- 下一步优先级：**v1.6.0 发布与 OpenUserJS 补发 → Chrome 扩展商店提交（账号与费用就绪后）→ Apple 正式签名/公证（证书就绪后）→ 真实用户付费验证与支付接入**。
 
 ## 6. 边界
 
 - 桌面端定时巡检为本地应用内常驻调度：应用窗口打开期间生效，退出后不执行；云端定时任务尚在 M4 规划中。
-- Chrome 扩展当前是基础壳，不是最终商店包；尚未提交商店审核。
+- Chrome 扩展当前是可加载的基础壳，已可打成 zip；尚未提交商店审核（受账号与 $5 开发者费用阻断）。
 - 授权码校验已在油猴核心落地并保留，桌面/扩展随构建复用核心后具备同一底层能力，但当前对外 UI 隐藏，尚未做独立商店打包。
 - 规则仍保持普适，不引入特定站点规则；无通用标准的阈值均做成可配置项并给默认值。
 - 不接入需要付费的第三方服务；商业化基础设施优先复用 Cloudflare Worker / D1 现有免费额度。

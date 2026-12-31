@@ -52,6 +52,81 @@ function extractUrlEntries(xml) {
   return entries;
 }
 
+function parseRobots(text) {
+  const sitemaps = [];
+  const disallow = [];
+  const allow = [];
+  let block = { agents: [], disallow: [], allow: [] };
+  const blocks = [];
+  const flush = () => { if (block.agents.length || block.disallow.length || block.allow.length) blocks.push(block); block = { agents: [], disallow: [], allow: [] }; };
+  for (const rawLine of String(text || '').split(/\r?\n/)) {
+    const line = rawLine.replace(/#.*$/, '').trim();
+    if (!line) continue;
+    const m = line.match(/^([a-z-]+)\s*:\s*(.*)$/i);
+    if (!m) continue;
+    const key = m[1].toLowerCase();
+    const value = m[2].trim();
+    if (key === 'user-agent') {
+      if (block.disallow.length || block.allow.length) flush();
+      block.agents.push(value.toLowerCase());
+    } else if (key === 'disallow') {
+      if (value) block.disallow.push(value);
+    } else if (key === 'allow') {
+      if (value) block.allow.push(value);
+    } else if (key === 'sitemap') {
+      if (value) sitemaps.push(decodeXml(value));
+    }
+  }
+  flush();
+  for (const b of blocks) {
+    const applies = b.agents.some((a) => a === '*' || a.includes('indexguard'));
+    if (!applies) continue;
+    disallow.push(...b.disallow);
+    allow.push(...b.allow);
+  }
+  return { sitemaps, disallow, allow };
+}
+
+function ruleMatches(pathname, rule) {
+  if (!rule) return false;
+  const anchored = rule.endsWith('$');
+  const core = anchored ? rule.slice(0, -1) : rule;
+  const regex = new RegExp('^' + core.split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + (anchored ? '$' : ''));
+  return regex.test(pathname);
+}
+
+function isDisallowed(url, rules) {
+  if (!rules || (!rules.disallow.length && !rules.allow.length)) return false;
+  let pathname;
+  try { pathname = new URL(url).pathname + new URL(url).search; } catch (e) { return false; }
+  let matched = '';
+  for (const rule of rules.disallow) if (ruleMatches(pathname, rule) && rule.length > matched.length) matched = rule;
+  if (!matched) return false;
+  let allowed = '';
+  for (const rule of rules.allow) if (ruleMatches(pathname, rule) && rule.length >= matched.length && rule.length >= allowed.length) allowed = rule;
+  return !allowed;
+}
+
+async function extractRenderedLinks(url) {
+  let BrowserWindow;
+  try { ({ BrowserWindow } = require('electron')); } catch (e) { return []; }
+  if (!BrowserWindow) return [];
+  const win = new BrowserWindow({ show: false, width: 1024, height: 768, webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
+  try {
+    await Promise.race([
+      win.loadURL(url),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('render timeout')), 7000)),
+    ]);
+    await new Promise((r) => setTimeout(r, 350));
+    const links = await win.webContents.executeJavaScript(`Array.from(document.querySelectorAll('a[href]')).map((a) => a.href)`, true);
+    return Array.isArray(links) ? links : [];
+  } catch (e) {
+    return [];
+  } finally {
+    if (!win.isDestroyed()) win.destroy();
+  }
+}
+
 function extractLinks(html, baseUrl) {
   const out = [];
   const re = /href\s*=\s*["']([^"'#]+)["']/gi;
@@ -76,18 +151,18 @@ async function discoverSiteUrls(startRaw, maxPages = 20) {
   const limit = Math.max(1, Math.min(50, Number.parseInt(maxPages, 10) || 20));
   const result = {
     startUrl, urls: [], depths: {}, source: 'links',
-    robotsStatus: 0, sitemapStatus: 0, sitemapUrlCount: 0, sitemapLastmodCount: 0, notes: [],
+    robotsStatus: 0, sitemapStatus: 0, sitemapUrlCount: 0, sitemapLastmodCount: 0, disallowedSkipped: 0, notes: [],
   };
+  let robotsRules = { disallow: [], allow: [] };
 
   let sitemapUrls = [];
   try {
     const robots = await fetchText(origin + '/robots.txt');
     result.robotsStatus = robots.status;
     if (robots.ok) {
-      for (const line of robots.text.split(/\r?\n/)) {
-        const m = line.match(/^\s*sitemap\s*:\s*(\S+)\s*$/i);
-        if (m) sitemapUrls.push(decodeXml(m[1]));
-      }
+      const parsed = parseRobots(robots.text);
+      sitemapUrls = parsed.sitemaps;
+      robotsRules = { disallow: parsed.disallow, allow: parsed.allow };
     }
   } catch (e) { result.notes.push('robots.txt 不可读'); }
   if (!sitemapUrls.length) sitemapUrls = [origin + '/sitemap.xml'];
@@ -112,6 +187,7 @@ async function discoverSiteUrls(startRaw, maxPages = 20) {
           const u = new URL(entry.loc, mapUrl);
           if (u.host !== start.host) continue;
           u.hash = '';
+          if (isDisallowed(u.toString(), robotsRules)) { result.disallowedSkipped += 1; continue; }
           sitemapEntries.push({ loc: u.toString(), lastmod: entry.lastmod });
         } catch (e) {}
       }
@@ -151,10 +227,17 @@ async function discoverSiteUrls(startRaw, maxPages = 20) {
       if (!page.ok) continue;
       html = page.text;
     } catch (e) { continue; }
-    for (const link of extractLinks(html, item.url)) {
+    let rawLinks = extractLinks(html, item.url);
+    if (!rawLinks.length) {
+      const rendered = await extractRenderedLinks(item.url);
+      rawLinks = extractLinks(rendered.map((u) => `<a href="${u}"></a>`).join(''), item.url);
+      if (rawLinks.length) result.notes.push('rendered fallback used');
+    }
+    for (const link of rawLinks) {
       let u;
       try { u = new URL(link); } catch (e) { continue; }
       if (u.host !== start.host) continue;
+      if (isDisallowed(u.toString(), robotsRules)) { result.disallowedSkipped += 1; continue; }
       const normalized = u.toString();
       if (seen.has(normalized) || seen.size >= limit) continue;
       const depth = item.depth + 1;
@@ -170,4 +253,4 @@ async function discoverSiteUrls(startRaw, maxPages = 20) {
   return result;
 }
 
-module.exports = { normalizeUrl, discoverSiteUrls, extractLinks, extractLocs, extractUrlEntries, fetchText };
+module.exports = { normalizeUrl, discoverSiteUrls, extractLinks, extractLocs, extractUrlEntries, fetchText, parseRobots, isDisallowed };

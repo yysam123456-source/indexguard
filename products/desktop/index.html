@@ -54,6 +54,19 @@
   .badge.bad { background:#7f1d1d; color:#fecaca; }
   .meta-line { font-size:12px; color:var(--muted); margin-top:8px; word-break:break-all; }
   .foot { display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-top:22px; color:#6f84a3; font-size:12px; }
+  details.panel > summary { cursor:pointer; font-weight:700; color:#dbeafe; }
+  details.panel[open] > summary { margin-bottom:12px; }
+  .th-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; max-height:340px; overflow:auto; padding-right:4px; }
+  .th-item { background:#0c1728; border:1px solid #1e2d47; border-radius:10px; padding:8px 10px; }
+  .th-item .k { font-size:11px; color:#7f95b5; word-break:break-all; }
+  .th-item .l { font-size:12px; color:#cfe0f7; margin:2px 0 4px; }
+  .th-item input[type=number], .th-item input[type=text], .th-item select { width:100%; padding:6px 8px; font-size:12px; border-radius:8px; }
+  input[type=text] { background:#091321; color:var(--ink); border:1px solid #2b3b57; border-radius:12px; padding:12px 13px; font-size:14px; outline:none; width:100%; font-family:inherit; }
+  input.mini { width:72px; padding:7px 8px; font-size:12px; border-radius:8px; }
+  .schedule-actions { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .schedule-actions input { width:78px; padding:7px 8px; font-size:12px; border-radius:8px; }
+  .schedule-actions button { padding:7px 11px; font-size:12px; }
+  @media (max-width:760px) { .th-grid { grid-template-columns:1fr; } }
   .foot a { color:#7dd3fc; text-decoration:none; }
   @media (max-width:760px) { .wrap { padding:34px 18px; } h1 { font-size:1.9rem; } .row { flex-direction:column; align-items:stretch; } .grid, .summary { grid-template-columns:1fr; } .field, .field.small, .field.type { flex:1 1 auto; } input[type=number] { width:100%; } }
 </style>
@@ -131,11 +144,21 @@
         <button id="resetSiteThresholdsBtn" type="button" class="ghost">恢复默认阈值</button>
       </div>
     </div>
-    <p class="hint" style="margin:8px 0 0">站点级规则阈值均可留空使用默认值，或手填覆盖后重新扫描；留空项不写入覆盖。页面级阈值在单页审计窗口的「阈值」标签中调整。</p>
+    <p class="hint" style="margin:8px 0 0">站点级规则阈值均可留空使用默认值，或手填覆盖后重新扫描；留空项不写入覆盖。</p>
+
+    <details class="panel" id="pageThresholdsPanel" style="margin-top:14px;background:#0c1728">
+      <summary>页面级阈值（43 项，可选；留空使用默认值）</summary>
+      <div id="pageThresholdFields" class="th-grid"></div>
+      <div class="row btns">
+        <button id="resetPageThresholdsBtn" type="button" class="ghost">恢复默认页面阈值</button>
+        <span id="pageThresholdStatus" class="hint" style="margin:0"></span>
+      </div>
+    </details>
 
     <div class="row btns">
       <button id="batchBtn" type="button">批量扫描 URL</button>
       <button id="siteBtn" type="button" class="secondary">抓取站点并扫描</button>
+      <button id="cancelBatchBtn" type="button" class="ghost" disabled>取消当前扫描</button>
     </div>
     <div id="batchStatus" class="status" role="status" aria-live="polite"></div>
 
@@ -178,6 +201,37 @@
     <div id="scheduleList" class="meta-line"></div>
   </section>
 
+  <details class="panel" id="brandingPanel" style="background:#0c1728">
+    <summary>报告品牌模板（可选）</summary>
+    <div class="row wrap">
+      <div class="field"><label for="brandName">品牌名称</label><input id="brandName" type="text" placeholder="IndexGuard Studio"></div>
+      <div class="field"><label for="brandTitle">报告标题</label><input id="brandTitle" type="text" placeholder="批量站点体检报告 / Batch Audit Report"></div>
+    </div>
+    <div class="row wrap" style="margin-top:10px">
+      <div class="field"><label for="brandLogo">Logo URL（http/https 或 data:image）</label><input id="brandLogo" type="text" placeholder="https://example.com/logo.png"></div>
+      <div class="field small"><label for="brandColor">主题色（#hex）</label><input id="brandColor" type="text" placeholder="#0f172a"></div>
+    </div>
+    <label for="brandFooter" style="margin-top:10px">页脚说明</label>
+    <input id="brandFooter" type="text" placeholder="报告由 IndexGuard Studio 本地生成">
+    <div class="row btns">
+      <button id="saveBrandingBtn" type="button" class="secondary">保存品牌设置</button>
+      <span id="brandingStatus" class="hint" style="margin:0"></span>
+    </div>
+  </details>
+
+  <details class="panel" id="licensePanel" style="background:#0c1728">
+    <summary>Pro 授权（可选）</summary>
+    <p class="hint" style="margin:0 0 10px">授权码由管理员手工签发；默认不锁定功能，设置环境变量 <code>INDEXGUARD_ENFORCE_PRO=1</code> 后启用 Pro 门禁。油猴版不展示商业化入口。</p>
+    <div class="row wrap">
+      <div class="field"><label for="licenseKey">授权码</label><input id="licenseKey" type="text" placeholder="IG1-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false"></div>
+      <div class="field" style="display:flex;align-items:flex-end;gap:8px;flex:0 0 auto;min-width:0">
+        <button id="activateLicenseBtn" type="button" class="secondary">激活</button>
+        <button id="clearLicenseBtn" type="button" class="ghost">清除</button>
+      </div>
+    </div>
+    <div id="licenseStatus" class="hint" style="margin:8px 0 0"></div>
+  </details>
+
   <div class="foot">
     <span>Core version: <strong id="version">loading…</strong></span>
     <span><a href="#" id="github">GitHub / Issues</a> · <a href="#" id="homepage">产品主页</a></span>
@@ -205,6 +259,8 @@
     else if (p.phase === 'start') setBatchStatus(`正在扫描 ${p.index}/${p.total}：${p.url}`, 'info');
     else if (p.phase === 'done') setBatchStatus(`已完成 ${p.index}/${p.total}：${p.url} · ${p.score} 分（${p.grade}）`, 'ok');
     else if (p.phase === 'error') setBatchStatus(`扫描失败 ${p.index}/${p.total}：${p.url} · ${p.error}`, '');
+    else if (p.phase === 'retry') setBatchStatus(`重试 ${p.index}/${p.total}（第 ${p.attempt} 次）：${p.url} · ${p.error}`, 'info');
+    else if (p.phase === 'cancelled') setBatchStatus(p.message || '扫描已取消', '');
     else if (p.phase === 'schedule') { setBatchStatus(p.message || '定时巡检开始…', 'info'); setScheduleStatus(p.message || '定时巡检开始…', 'info'); }
     else if (p.phase === 'schedule-done') { setBatchStatus(p.message || '', p.ok ? 'ok' : ''); setScheduleStatus(p.message || '', p.ok ? 'ok' : ''); }
   });
@@ -228,7 +284,16 @@
     busy = value;
     $('batchBtn').disabled = value;
     $('siteBtn').disabled = value;
+    $('cancelBatchBtn').disabled = !value;
     $('exportAllBtn').disabled = value || !lastReport;
+  }
+
+  function deltaText(delta) {
+    if (!delta) return '首次扫描';
+    const fixedIds = (delta.fixed || []).slice(0, 4).join(', ');
+    const addedIds = (delta.added || []).slice(0, 4).join(', ');
+    const trend = Array.isArray(delta.trend) && delta.trend.length > 1 ? ` · 趋势 ${delta.trend.join('→')}` : '';
+    return `${delta.scoreDelta > 0 ? '+' : ''}${delta.scoreDelta}（修复 ${delta.fixed.length}${fixedIds ? `: ${fixedIds}` : ''} / 新增 ${delta.added.length}${addedIds ? `: ${addedIds}` : ''}）${trend}`;
   }
 
   function gradeClass(grade) {
@@ -269,7 +334,7 @@
         const tdIssues = document.createElement('td'); tdIssues.textContent = p.issues.length; tr.appendChild(tdIssues);
         const tdGdir = document.createElement('td'); tdGdir.textContent = p.admission || '—'; tr.appendChild(tdGdir);
         const tdDelta = document.createElement('td');
-        tdDelta.textContent = p.delta ? `${p.delta.scoreDelta > 0 ? '+' : ''}${p.delta.scoreDelta}（修复 ${p.delta.fixed.length} / 新增 ${p.delta.added.length}）` : '首次扫描';
+        tdDelta.textContent = deltaText(p.delta);
         tr.appendChild(tdDelta);
       }
       body.appendChild(tr);
@@ -314,6 +379,130 @@
   }
   loadSiteThresholds();
 
+  const PAGE_THRESHOLD_STORAGE = 'indexguard.pageThresholds.v1';
+  async function initPageThresholds() {
+    const schema = await window.indexguardDesktop.thresholdSchema();
+    const items = (schema && schema.items) || {};
+    const saved = (() => { try { return JSON.parse(localStorage.getItem(PAGE_THRESHOLD_STORAGE) || '{}') || {}; } catch (e) { return {}; } })();
+    const grid = $('pageThresholdFields');
+    grid.innerHTML = '';
+    for (const key of Object.keys(items).sort()) {
+      const item = items[key] || {};
+      const wrap = document.createElement('div');
+      wrap.className = 'th-item';
+      const label = document.createElement('div');
+      label.className = 'l';
+      label.textContent = item.label || key;
+      const meta = document.createElement('div');
+      meta.className = 'k';
+      meta.textContent = `${key} · 默认 ${item.default}${item.unit ? ` ${item.unit}` : ''}${item.grade ? ` · ${item.grade}` : ''}`;
+      wrap.appendChild(label); wrap.appendChild(meta);
+      let control;
+      const isBool = item.type === 'boolean' || typeof item.default === 'boolean';
+      const isEnum = Array.isArray(item.enum);
+      if (isBool || isEnum) {
+        control = document.createElement('select');
+        control.setAttribute('data-page-threshold', key);
+        control.setAttribute('data-page-kind', isBool ? 'boolean' : 'string');
+        const defOpt = document.createElement('option');
+        defOpt.value = '';
+        defOpt.textContent = '默认';
+        control.appendChild(defOpt);
+        const opts = isBool ? ['true', 'false'] : item.enum;
+        for (const opt of opts) {
+          const o = document.createElement('option');
+          o.value = String(opt);
+          o.textContent = String(opt);
+          control.appendChild(o);
+        }
+        control.value = saved[key] == null ? '' : (isBool ? String(saved[key]) : String(saved[key]));
+      } else {
+        control = document.createElement('input');
+        control.type = 'number';
+        control.step = 'any';
+        if (item.min != null) control.min = item.min;
+        if (item.max != null) control.max = item.max;
+        control.placeholder = `默认 ${item.default}`;
+        control.setAttribute('data-page-threshold', key);
+        control.setAttribute('data-page-kind', 'number');
+        control.value = saved[key] == null ? '' : String(saved[key]);
+      }
+      wrap.appendChild(control);
+      grid.appendChild(wrap);
+    }
+    const count = document.querySelectorAll('[data-page-threshold]').length;
+    $('pageThresholdStatus').textContent = `已加载 ${count} 项页面级阈值，留空使用默认值。`;
+  }
+  function readPageThresholds() {
+    const out = {};
+    document.querySelectorAll('[data-page-threshold]').forEach((el) => {
+      const key = el.getAttribute('data-page-threshold');
+      const kind = el.getAttribute('data-page-kind');
+      const raw = String(el.value || '').trim();
+      if (!raw) return;
+      if (kind === 'boolean') out[key] = raw === 'true';
+      else if (kind === 'number') { const n = Number(raw); if (Number.isFinite(n)) out[key] = n; }
+      else out[key] = raw;
+    });
+    return out;
+  }
+  function savePageThresholds() {
+    try { localStorage.setItem(PAGE_THRESHOLD_STORAGE, JSON.stringify(readPageThresholds())); } catch (e) {}
+  }
+  initPageThresholds().catch(() => { $('pageThresholdStatus').textContent = '页面级阈值加载失败。'; });
+
+  async function loadBrandingForm() {
+    try {
+      const b = await window.indexguardDesktop.brandingGet();
+      $('brandName').value = b.brandName || '';
+      $('brandTitle').value = b.reportTitle || '';
+      $('brandLogo').value = b.logoUrl || '';
+      $('brandColor').value = b.color || '';
+      $('brandFooter').value = b.footer || '';
+    } catch (e) {}
+  }
+  loadBrandingForm();
+  $('saveBrandingBtn').addEventListener('click', async () => {
+    const res = await window.indexguardDesktop.brandingSave({
+      brandName: $('brandName').value,
+      reportTitle: $('brandTitle').value,
+      logoUrl: $('brandLogo').value,
+      color: $('brandColor').value,
+      footer: $('brandFooter').value,
+    });
+    if (res && res.ok) {
+      $('brandingStatus').textContent = `已保存品牌：${res.branding.brandName}`;
+      $('brandingStatus').style.color = '#86efac';
+    } else {
+      $('brandingStatus').textContent = `保存失败：${res && res.error || 'unknown error'}`;
+      $('brandingStatus').style.color = '#fca5a5';
+    }
+  });
+
+  async function refreshLicense() {
+    try {
+      const lic = await window.indexguardDesktop.licenseGet();
+      const enforcement = lic.enforcement ? '（Pro 门禁已启用）' : '（门禁未启用）';
+      $('licenseStatus').textContent = lic.pro
+        ? `当前套餐：${lic.planName} · 授权码 ${lic.keyMasked} · 到期 ${lic.expiresAt || '长期'} ${enforcement}`
+        : `当前套餐：Community（免费）${enforcement}`;
+    } catch (e) { $('licenseStatus').textContent = '授权状态读取失败。'; }
+  }
+  refreshLicense();
+  $('activateLicenseBtn').addEventListener('click', async () => {
+    const key = $('licenseKey').value.trim();
+    if (!key) { $('licenseStatus').textContent = '请输入授权码。'; return; }
+    $('licenseStatus').textContent = '正在验证授权码…';
+    const res = await window.indexguardDesktop.licenseActivate(key);
+    if (!res || !res.ok) { $('licenseStatus').textContent = `激活失败：${res && res.error || 'unknown error'}`; return; }
+    $('licenseKey').value = '';
+    await refreshLicense();
+  });
+  $('clearLicenseBtn').addEventListener('click', async () => {
+    await window.indexguardDesktop.licenseClear();
+    await refreshLicense();
+  });
+
   async function runBatchUrls() {
     if (busy) return;
     const urls = $('batchUrls').value.trim();
@@ -323,11 +512,14 @@
     $('exportAllBtn').disabled = true;
     const thresholdOverrides = readSiteThresholds();
     saveSiteThresholds();
+    const pageThresholdOverrides = readPageThresholds();
+    savePageThresholds();
     setBatchStatus('正在准备批量扫描…', 'info');
-    const result = await window.indexguardDesktop.runBatch({ urls, pageType: $('pageType').value, thresholdOverrides });
+    const result = await window.indexguardDesktop.runBatch({ urls, pageType: $('pageType').value, thresholdOverrides, pageThresholdOverrides });
     if (!result || !result.ok) { setBatchStatus(`批量扫描失败：${result && result.error || 'unknown error'}`); setBusy(false); return; }
     renderReport(result.report);
-    setBatchStatus(`批量扫描完成：${result.report.summary.ok}/${result.report.summary.total} 个页面成功。`, 'ok');
+    if (result.cancelled) setBatchStatus(`批量扫描已取消：已完成 ${result.report.summary.total} 个页面。`, '');
+    else setBatchStatus(`批量扫描完成：${result.report.summary.ok}/${result.report.summary.total} 个页面成功。`, 'ok');
   }
 
   async function runSite() {
@@ -339,11 +531,14 @@
     $('exportAllBtn').disabled = true;
     const thresholdOverrides = readSiteThresholds();
     saveSiteThresholds();
+    const pageThresholdOverrides = readPageThresholds();
+    savePageThresholds();
     setBatchStatus('正在读取 robots.txt / sitemap.xml 并发现站内页面…', 'info');
-    const result = await window.indexguardDesktop.runSiteScan({ startUrl, maxPages: Number($('maxPages').value) || 10, pageType: $('pageType').value, thresholdOverrides });
+    const result = await window.indexguardDesktop.runSiteScan({ startUrl, maxPages: Number($('maxPages').value) || 10, pageType: $('pageType').value, thresholdOverrides, pageThresholdOverrides });
     if (!result || !result.ok) { setBatchStatus(`站点扫描失败：${result && result.error || 'unknown error'}`); setBusy(false); return; }
     renderReport(result.report);
-    setBatchStatus(`站点扫描完成：${result.report.summary.ok}/${result.report.summary.total} 个页面成功（来源：${result.report.source}）。`, 'ok');
+    if (result.cancelled) setBatchStatus(`站点扫描已取消：已完成 ${result.report.summary.total} 个页面。`, '');
+    else setBatchStatus(`站点扫描完成：${result.report.summary.ok}/${result.report.summary.total} 个页面成功（来源：${result.report.source}）。`, 'ok');
   }
 
   async function exportBatch() {
@@ -378,10 +573,11 @@
       meta.className = 'meta-line';
       const next = task.nextRunAt ? new Date(task.nextRunAt).toLocaleString() : '—';
       const last = task.lastRunAt ? new Date(task.lastRunAt).toLocaleString() : '尚未运行';
-      meta.textContent = `每 ${task.intervalMinutes} 分钟 · 下次：${next} · 上次：${last} · 状态：${task.lastStatus}${task.lastError ? `（${task.lastError}）` : ''}${task.lastReportBase ? ` · 报告：${task.lastReportBase}` : ''}`;
+      const statusLabel = task.lastStatus === 'ok' ? '成功' : task.lastStatus === 'partial' ? '部分失败' : task.lastStatus === 'error' ? '失败' : task.lastStatus;
+      meta.textContent = `每 ${task.intervalMinutes} 分钟 · ${task.enabled === false ? '已停用' : '已启用'} · 下次：${next} · 上次：${last} · 状态：${statusLabel}${task.lastError ? `（${task.lastError}）` : ''}${task.lastReportBase ? ` · 报告：${task.lastReportBase}` : ''}`;
       card.appendChild(meta);
       const actions = document.createElement('div');
-      actions.className = 'row btns';
+      actions.className = 'schedule-actions';
       const runBtn = document.createElement('button');
       runBtn.type = 'button';
       runBtn.className = 'secondary';
@@ -392,12 +588,35 @@
         try {
           const res = await window.indexguardDesktop.scheduleRunNow(task.id);
           if (!res || !res.ok) { setScheduleStatus(`运行失败：${res && res.error || 'unknown error'}`); return; }
-          setScheduleStatus(`运行完成，报告：${res.reportBase || '已生成'}`, 'ok');
+          setScheduleStatus(`运行完成${res.partial ? '（部分失败）' : ''}，报告：${res.reportBase || '已生成'}`, 'ok');
         } catch (error) {
           setScheduleStatus(`运行失败：${String(error && error.message || error)}`);
         } finally {
           runBtn.disabled = false;
         }
+      });
+      const intervalInput = document.createElement('input');
+      intervalInput.type = 'number';
+      intervalInput.min = '5';
+      intervalInput.max = '10080';
+      intervalInput.value = String(task.intervalMinutes);
+      intervalInput.title = '间隔分钟（5–10080）';
+      const saveIntervalBtn = document.createElement('button');
+      saveIntervalBtn.type = 'button';
+      saveIntervalBtn.className = 'ghost';
+      saveIntervalBtn.textContent = '保存间隔';
+      saveIntervalBtn.addEventListener('click', async () => {
+        const res = await window.indexguardDesktop.scheduleUpdate({ id: task.id, intervalMinutes: Number(intervalInput.value) });
+        if (res && res.ok) { renderSchedules(res.tasks); setScheduleStatus('已更新任务间隔。', 'ok'); }
+        else setScheduleStatus(`更新失败：${res && res.error || 'unknown error'}`);
+      });
+      const toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = 'ghost';
+      toggleBtn.textContent = task.enabled === false ? '启用' : '停用';
+      toggleBtn.addEventListener('click', async () => {
+        const res = await window.indexguardDesktop.scheduleToggle(task.id);
+        if (res && res.ok) { renderSchedules(res.tasks); setScheduleStatus(task.enabled === false ? '已启用任务。' : '已停用任务。', 'ok'); }
       });
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
@@ -408,6 +627,9 @@
         if (res && res.ok) { renderSchedules(res.tasks); setScheduleStatus('已删除定时任务。', 'ok'); }
       });
       actions.appendChild(runBtn);
+      actions.appendChild(intervalInput);
+      actions.appendChild(saveIntervalBtn);
+      actions.appendChild(toggleBtn);
       actions.appendChild(delBtn);
       card.appendChild(actions);
       box.appendChild(card);
@@ -428,8 +650,10 @@
       maxPages: Number($('maxPages').value) || 10,
       pageType: $('pageType').value,
       thresholdOverrides: readSiteThresholds(),
+      pageThresholdOverrides: readPageThresholds(),
     });
     saveSiteThresholds();
+    savePageThresholds();
     if (!res || !res.ok) { setScheduleStatus(`创建失败：${res && res.error || 'unknown error'}`); return; }
     renderSchedules(res.tasks);
     setScheduleStatus(`已创建：每 ${res.task.intervalMinutes} 分钟自动巡检。`, 'ok');
@@ -437,6 +661,16 @@
 
   $('batchBtn').addEventListener('click', runBatchUrls);
   $('siteBtn').addEventListener('click', runSite);
+  $('cancelBatchBtn').addEventListener('click', async () => {
+    setBatchStatus('正在取消当前扫描…', 'info');
+    await window.indexguardDesktop.cancelBatch();
+  });
+  $('resetPageThresholdsBtn').addEventListener('click', () => {
+    document.querySelectorAll('[data-page-threshold]').forEach((el) => { el.value = ''; });
+    try { localStorage.removeItem(PAGE_THRESHOLD_STORAGE); } catch (e) {}
+    $('pageThresholdStatus').textContent = '页面级阈值已恢复默认。';
+    setBatchStatus('页面级阈值已恢复默认。', 'ok');
+  });
   $('resetSiteThresholdsBtn').addEventListener('click', () => {
     document.querySelectorAll('[data-site-threshold]').forEach((input) => { input.value = ''; });
     try { localStorage.removeItem(SITE_THRESHOLD_STORAGE); } catch (e) {}

@@ -5,6 +5,8 @@
   "description": "IndexGuard Lite userscript + product shells (Chrome extension / desktop base)",
   "scripts": {
     "build:products": "node scripts/build-products.mjs",
-    "check:products": "node --check products/desktop/main.js && node --check products/desktop/preload.js && node --check scripts/build-products.mjs && node -e \"JSON.parse(require('fs').readFileSync('products/chrome-extension/manifest.json','utf8')); console.log('manifest ok')\""
+    "check:products": "node --check products/desktop/main.js && node --check products/desktop/preload.js && node --check scripts/build-products.mjs && node -e \"JSON.parse(require('fs').readFileSync('products/chrome-extension/manifest.json','utf8')); console.log('manifest ok')\"",
+    "package:mac": "node scripts/package-mac.mjs",
+    "package:extension": "node scripts/package-extension.mjs"
   }
 }
