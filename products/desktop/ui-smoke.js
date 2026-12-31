@@ -7,6 +7,8 @@ const os = require('node:os');
 const path = require('node:path');
 
 const reportDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ig-ui-smoke-'));
+const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ig-ui-smoke-user-'));
+app.setPath('userData', userDataDir);
 process.env.INDEXGUARD_SMOKE = '1';
 process.env.INDEXGUARD_REPORT_DIR = reportDir;
 
@@ -117,12 +119,14 @@ app.whenReady().then(async () => {
     console.log('UI_SMOKE=' + JSON.stringify({ ok: true, pages: afterSite.pages, site: afterSite.site, scheduleStatus: afterTasks[0].lastStatus, reports: fs.readdirSync(reportDir).length }));
     server.close();
     fs.rmSync(reportDir, { recursive: true, force: true });
+    fs.rmSync(userDataDir, { recursive: true, force: true });
     await app.quit();
     process.exit(0);
   } catch (error) {
     console.error('UI_SMOKE_ERR=' + (error && error.stack || error));
     try { server.close(); } catch (e) {}
     try { fs.rmSync(reportDir, { recursive: true, force: true }); } catch (e) {}
+    try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch (e) {}
     await app.quit();
     process.exit(1);
   }

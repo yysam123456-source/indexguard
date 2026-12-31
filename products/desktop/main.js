@@ -53,7 +53,7 @@ async function runBatch(payload = {}) {
     if (startUrl || discovery) {
       const siteMetrics = batch.computeSiteMetrics(startUrl || (results[0] && results[0].url), results, discovery);
       report.siteMetrics = siteMetrics;
-      report.siteEvaluation = await batch.evaluateSiteInWindow(siteMetrics);
+      report.siteEvaluation = await batch.evaluateSiteInWindow(siteMetrics, payload.thresholdOverrides || {});
     }
     lastBatchReport = report;
     return { ok: true, report, reportDir: dir };
@@ -83,9 +83,9 @@ async function executeScheduleTask(task) {
     sendProgress({ phase: 'discover', message: '定时巡检：正在发现站点 URL…', startUrl: task.startUrl });
     const discovery = await discoverSiteUrls(task.startUrl, task.maxPages);
     if (!discovery.urls.length) throw new Error('未发现可扫描的站内页面 / No same-host pages discovered');
-    return await runBatch({ urls: discovery.urls, pageType: task.pageType, maxPages: task.maxPages, startUrl: discovery.startUrl, discovery });
+    return await runBatch({ urls: discovery.urls, pageType: task.pageType, maxPages: task.maxPages, startUrl: discovery.startUrl, discovery, thresholdOverrides: task.thresholdOverrides || {} });
   }
-  return await runBatch({ urls: task.urls, pageType: task.pageType, maxPages: task.maxPages });
+  return await runBatch({ urls: task.urls, pageType: task.pageType, maxPages: task.maxPages, thresholdOverrides: task.thresholdOverrides || {} });
 }
 
 async function runScheduleTask(task, options = {}) {
@@ -154,6 +154,7 @@ async function openAudit(rawUrl) {
   const url = normalizeUrl(rawUrl);
   const core = fs.readFileSync(CORE_PATH, 'utf8');
   const win = new BrowserWindow({
+    show: process.env.INDEXGUARD_SMOKE !== '1',
     width: 1440,
     height: 960,
     title: `IndexGuard · ${url}`,
@@ -206,6 +207,7 @@ app.whenReady().then(() => {
         urls: payload.urls || '',
         pageType: payload.pageType || 'website',
         maxPages: payload.maxPages || 50,
+        thresholdOverrides: payload.thresholdOverrides || {},
       });
     } catch (error) {
       return { ok: false, error: String(error && error.message || error) };
@@ -224,6 +226,7 @@ app.whenReady().then(() => {
         maxPages,
         startUrl: discovery.startUrl,
         discovery,
+        thresholdOverrides: payload.thresholdOverrides || {},
       });
       return { ...res, discovery };
     } catch (error) {
@@ -268,8 +271,10 @@ app.whenReady().then(() => {
     }
   });
   createDashboard();
-  scheduleTimer = setInterval(() => { tickSchedules().catch(() => {}); }, 30000);
-  setTimeout(() => { tickSchedules().catch(() => {}); }, 4000);
+  const tickMs = Math.max(100, Number.parseInt(process.env.INDEXGUARD_SCHEDULE_TICK_MS, 10) || 30000);
+  const firstTickMs = Math.max(0, Number.parseInt(process.env.INDEXGUARD_SCHEDULE_FIRST_TICK_MS, 10) || 4000);
+  scheduleTimer = setInterval(() => { tickSchedules().catch(() => {}); }, tickMs);
+  setTimeout(() => { tickSchedules().catch(() => {}); }, firstTickMs);
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createDashboard();
   });

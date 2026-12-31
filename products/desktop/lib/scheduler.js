@@ -26,6 +26,7 @@ function normalizeTask(input = {}, now = Date.now()) {
     lastStatus: input.lastStatus || 'pending',
     lastError: input.lastError || '',
     lastReportBase: input.lastReportBase || '',
+    thresholdOverrides: input.thresholdOverrides && typeof input.thresholdOverrides === 'object' && !Array.isArray(input.thresholdOverrides) ? input.thresholdOverrides : {},
     nextRunAt: input.nextRunAt || new Date(now + intervalMinutes * 60 * 1000).toISOString(),
   };
 }

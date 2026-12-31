@@ -2175,7 +2175,7 @@ function liteBoot() {
     liteTrackExport(format);
   }
 
-  function evaluateSite(site = {}) {
+  function evaluateSite(site = {}, options = {}) {
     const batchIds = new Set(__RULES__.rules.filter((r) => r.scope === 'batch').map((r) => r.id));
     const metrics = {
       meta: { url: site.url || '', pageType: site.pageType || 'website', lang: site.lang || 'en', scannedAt: new Date().toISOString(), tier: 'T2' },
@@ -2183,11 +2183,16 @@ function liteBoot() {
       seo: site.seo && typeof site.seo === 'object' ? site.seo : {},
       site: site.site && typeof site.site === 'object' ? site.site : {},
     };
-    const r = evaluate(metrics, __RULES__, __THRESHOLDS__, { mode: 'batch', deviceTier: 'T2', overrides: {} });
+    const overrides = options && options.overrides && typeof options.overrides === 'object' ? options.overrides : {};
+    const r = evaluate(metrics, __RULES__, __THRESHOLDS__, { mode: 'batch', deviceTier: 'T2', overrides });
     const issues = r.issues.filter((i) => batchIds.has(i.ruleId));
     const passed = r.passed.filter((i) => batchIds.has(i.ruleId));
     const notMeasured = r.notMeasured.filter((i) => batchIds.has(i.ruleId));
-    return { mode: 'batch', issues, passed, notMeasured, evaluated: issues.length + passed.length, total: batchIds.size };
+    return {
+      mode: 'batch', issues, passed, notMeasured,
+      evaluated: issues.length + passed.length, total: batchIds.size,
+      thresholdsHash: r.thresholdsHash, isDefaultThresholds: r.isDefaultThresholds, thresholdDiff: r.thresholdDiff || [],
+    };
   }
 
   const api = {

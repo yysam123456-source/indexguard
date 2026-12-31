@@ -106,6 +106,33 @@
       </div>
     </div>
 
+    <div class="row wrap" style="margin-top:12px">
+      <div class="field small">
+        <label for="thSitemapMin">sitemap 最少 URL 数（检查 lastmod）</label>
+        <input id="thSitemapMin" type="number" min="1" max="1000" placeholder="默认 50" data-site-threshold="seo.sitemapMinUrlsForLastmod">
+      </div>
+      <div class="field small">
+        <label for="thOrphanShare">孤儿页占比上限（0–1）</label>
+        <input id="thOrphanShare" type="number" step="0.01" min="0" max="1" placeholder="默认 0.1" data-site-threshold="seo.orphanShareMax">
+      </div>
+      <div class="field small">
+        <label for="thCrawlDepth">最大点击深度</label>
+        <input id="thCrawlDepth" type="number" min="1" max="6" placeholder="默认 3" data-site-threshold="seo.crawlDepthMax">
+      </div>
+      <div class="field small">
+        <label for="thDupTitle">重复标题最少页数</label>
+        <input id="thDupTitle" type="number" min="2" max="10" placeholder="默认 2" data-site-threshold="seo.dupTitleMinCount">
+      </div>
+      <div class="field small">
+        <label for="thThinShare">薄页占比上限（0–1）</label>
+        <input id="thThinShare" type="number" step="0.01" min="0" max="1" placeholder="默认 0.1" data-site-threshold="seo.thinShareMax">
+      </div>
+      <div class="field" style="display:flex;align-items:flex-end">
+        <button id="resetSiteThresholdsBtn" type="button" class="ghost">恢复默认阈值</button>
+      </div>
+    </div>
+    <p class="hint" style="margin:8px 0 0">站点级规则阈值均可留空使用默认值，或手填覆盖后重新扫描；留空项不写入覆盖。页面级阈值在单页审计窗口的「阈值」标签中调整。</p>
+
     <div class="row btns">
       <button id="batchBtn" type="button">批量扫描 URL</button>
       <button id="siteBtn" type="button" class="secondary">抓取站点并扫描</button>
@@ -253,12 +280,39 @@
     if (site && !site.error) {
       const issueText = (site.issues || []).length ? ` · 站点级问题：${site.issues.map((i) => `${i.ruleId} ${i.name}`).join('；')}` : ' · 无站点级问题';
       siteEl.textContent = `站点级规则：${site.evaluated}/${site.total} 已评估${issueText}${(site.notMeasured || []).length ? ` · 未测：${site.notMeasured.map((i) => i.ruleId).join(', ')}` : ''}`;
+    } else if (site && site.error) {
+      siteEl.textContent = `站点级规则计算失败：${site.error}`;
     } else {
       siteEl.textContent = '';
     }
     $('exportFiles').textContent = '';
     setBusy(false);
   }
+
+  const SITE_THRESHOLD_STORAGE = 'indexguard.siteThresholds.v1';
+  function readSiteThresholds() {
+    const out = {};
+    document.querySelectorAll('[data-site-threshold]').forEach((input) => {
+      const raw = String(input.value || '').trim();
+      if (!raw) return;
+      const n = Number(raw);
+      if (Number.isFinite(n)) out[input.getAttribute('data-site-threshold')] = n;
+    });
+    return out;
+  }
+  function saveSiteThresholds() {
+    try { localStorage.setItem(SITE_THRESHOLD_STORAGE, JSON.stringify(readSiteThresholds())); } catch (e) {}
+  }
+  function loadSiteThresholds() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(SITE_THRESHOLD_STORAGE) || '{}') || {};
+      document.querySelectorAll('[data-site-threshold]').forEach((input) => {
+        const key = input.getAttribute('data-site-threshold');
+        if (saved[key] != null) input.value = String(saved[key]);
+      });
+    } catch (e) {}
+  }
+  loadSiteThresholds();
 
   async function runBatchUrls() {
     if (busy) return;
@@ -267,8 +321,10 @@
     setBusy(true);
     lastReport = null;
     $('exportAllBtn').disabled = true;
+    const thresholdOverrides = readSiteThresholds();
+    saveSiteThresholds();
     setBatchStatus('正在准备批量扫描…', 'info');
-    const result = await window.indexguardDesktop.runBatch({ urls, pageType: $('pageType').value });
+    const result = await window.indexguardDesktop.runBatch({ urls, pageType: $('pageType').value, thresholdOverrides });
     if (!result || !result.ok) { setBatchStatus(`批量扫描失败：${result && result.error || 'unknown error'}`); setBusy(false); return; }
     renderReport(result.report);
     setBatchStatus(`批量扫描完成：${result.report.summary.ok}/${result.report.summary.total} 个页面成功。`, 'ok');
@@ -281,8 +337,10 @@
     setBusy(true);
     lastReport = null;
     $('exportAllBtn').disabled = true;
+    const thresholdOverrides = readSiteThresholds();
+    saveSiteThresholds();
     setBatchStatus('正在读取 robots.txt / sitemap.xml 并发现站内页面…', 'info');
-    const result = await window.indexguardDesktop.runSiteScan({ startUrl, maxPages: Number($('maxPages').value) || 10, pageType: $('pageType').value });
+    const result = await window.indexguardDesktop.runSiteScan({ startUrl, maxPages: Number($('maxPages').value) || 10, pageType: $('pageType').value, thresholdOverrides });
     if (!result || !result.ok) { setBatchStatus(`站点扫描失败：${result && result.error || 'unknown error'}`); setBusy(false); return; }
     renderReport(result.report);
     setBatchStatus(`站点扫描完成：${result.report.summary.ok}/${result.report.summary.total} 个页面成功（来源：${result.report.source}）。`, 'ok');
@@ -369,7 +427,9 @@
       intervalMinutes: Number($('intervalMinutes').value) || 60,
       maxPages: Number($('maxPages').value) || 10,
       pageType: $('pageType').value,
+      thresholdOverrides: readSiteThresholds(),
     });
+    saveSiteThresholds();
     if (!res || !res.ok) { setScheduleStatus(`创建失败：${res && res.error || 'unknown error'}`); return; }
     renderSchedules(res.tasks);
     setScheduleStatus(`已创建：每 ${res.task.intervalMinutes} 分钟自动巡检。`, 'ok');
@@ -377,6 +437,11 @@
 
   $('batchBtn').addEventListener('click', runBatchUrls);
   $('siteBtn').addEventListener('click', runSite);
+  $('resetSiteThresholdsBtn').addEventListener('click', () => {
+    document.querySelectorAll('[data-site-threshold]').forEach((input) => { input.value = ''; });
+    try { localStorage.removeItem(SITE_THRESHOLD_STORAGE); } catch (e) {}
+    setBatchStatus('站点级阈值已恢复默认。', 'ok');
+  });
   $('exportAllBtn').addEventListener('click', exportBatch);
   $('openReportDirBtn').addEventListener('click', () => window.indexguardDesktop.openReportDir());
   $('scheduleAddBtn').addEventListener('click', addSchedule);

@@ -3,6 +3,8 @@
 function normalizeUrl(raw) {
   let value = String(raw || '').trim();
   if (!value) throw new Error('请输入网址 / Enter a URL');
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value) && !/^https?:\/\//i.test(value)) throw new Error('仅支持 http/https 网址');
+  if (/^(javascript|data|mailto|tel|file):/i.test(value)) throw new Error('仅支持 http/https 网址');
   if (!/^https?:\/\//i.test(value)) value = `https://${value}`;
   const parsed = new URL(value);
   if (!/^https?:$/.test(parsed.protocol)) throw new Error('仅支持 http/https 网址');
@@ -71,7 +73,7 @@ async function discoverSiteUrls(startRaw, maxPages = 20) {
   const startUrl = normalizeUrl(startRaw);
   const start = new URL(startUrl);
   const origin = start.origin;
-  const limit = Math.max(1, Math.min(100, Number.parseInt(maxPages, 10) || 20));
+  const limit = Math.max(1, Math.min(50, Number.parseInt(maxPages, 10) || 20));
   const result = {
     startUrl, urls: [], depths: {}, source: 'links',
     robotsStatus: 0, sitemapStatus: 0, sitemapUrlCount: 0, sitemapLastmodCount: 0, notes: [],
@@ -156,7 +158,7 @@ async function discoverSiteUrls(startRaw, maxPages = 20) {
       const normalized = u.toString();
       if (seen.has(normalized) || seen.size >= limit) continue;
       const depth = item.depth + 1;
-      if (depth > 2) continue;
+      if (depth > 6) continue;
       seen.add(normalized);
       depths[normalized] = depth;
       queue.push({ url: normalized, depth });

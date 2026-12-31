@@ -53,10 +53,11 @@
 - [x] 批量 URL 扫描（串行队列，单次上限 50 URL）
 - [x] 站点级 sitemap / robots 发现与同站链接 BFS 回退
 - [x] 站点级规则聚合（R-SEO-021 ~ R-SEO-025，普适规则）
+- [x] 站点级 5 项阈值可手填覆盖、留空用默认、非法值明确报错、恢复默认与本地持久化
 - [x] 历史快照对比（`history.json` 生成 delta：fixed / added / score 变化）
-- [x] 定时巡检（5–10080 分钟间隔，本地应用内常驻调度，立即运行与任务列表）
+- [x] 定时巡检（5–10080 分钟间隔，本地应用内常驻调度，立即运行、自动 tick、任务删除、重启恢复）
 - [x] HTML / Markdown / JSON / PDF 报告导出（默认目录 `userData/reports`，可用 `INDEXGUARD_REPORT_DIR` 覆盖）
-- [x] 桌面端界面与 IPC 端到端验收（`smoke:ui` 通过）
+- [x] 桌面端界面与 IPC 全量验收（`npm run accept` 24/24 通过；`smoke` / `smoke:batch` / `smoke:ui` 同步通过）
 - [ ] 品牌报告模板
 - [ ] Chrome 扩展商店上架准备
 - [ ] 授权 UI 在桌面端重新开放（待商业模式确认）
@@ -74,7 +75,7 @@
 ## 5. 当前批次落地结果
 
 - `indexguard-lite.user.js` v1.6.0：隐藏商业化 UI，保留授权底座代码；新增 `window.__INDEXGUARD_LITE__` 全局 API（`scan` / `evaluateSite` / `getState` / `openPanel` / `closePanel`）供桌面端与扩展复用。
-- `products/desktop/` v0.2.0：新增 `lib/site-crawler.js`、`lib/batch.js`、`lib/scheduler.js`，以及批量 / 站点 / 导出 / 定时巡检 UI 和 IPC；`smoke`、`smoke:batch`、`smoke:ui` 全部通过。
+- `products/desktop/` v0.2.0：新增 `lib/site-crawler.js`、`lib/batch.js`、`lib/scheduler.js`，以及批量 / 站点 / 导出 / 定时巡检 UI 和 IPC；站点级 5 项阈值可配置；新增 `full-acceptance.js`（`npm run accept` 24/24 通过），覆盖核心 API、5 条站点规则逐一命中与阈值覆盖、URL 规范化、sitemap/sitemapindex/BFS、批量去重与部分失败、历史 fixed/added、4 种报告导出、UI 全链路、定时立即运行/自动 tick/删除/重启恢复；`smoke`、`smoke:batch`、`smoke:ui` 全部通过。
 - `products/chrome-extension/`：MV3 基础壳，`npm run build:products` 从核心同步 `content.js` 与版本号（当前 1.6.0）。
 - `docs/index.html`：落地页已补产品矩阵、中英双语定价区，文案已同步油猴商业化入口隐藏与桌面端 M3 状态。
 - 下一步优先级：**v1.6.0 发布与 OpenUserJS 补发 → Chrome 扩展商店上架准备 → 品牌报告模板 → 真实用户付费验证**。

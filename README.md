@@ -31,7 +31,7 @@
 
 - **Community Userscript**：`indexguard-lite.user.js`，免费单页本地体检（当前主形态）。
 - **Pro Chrome Extension**：`products/chrome-extension/`，MV3 基础壳，复用同一核心；`npm run build:products` 同步脚本。
-- **Studio Desktop**：`products/desktop/`，Electron 桌面端，除单页审计外已支持批量 URL 扫描、站点 sitemap / 链接发现、站点级规则聚合、历史快照对比、定时巡检，以及 HTML / Markdown / JSON / PDF 报告导出（本地验收通过，v0.2.0）。
+- **Studio Desktop**：`products/desktop/`，Electron 桌面端，除单页审计外已支持批量 URL 扫描、站点 sitemap / 链接发现、站点级规则聚合、历史快照对比、定时巡检，以及 HTML / Markdown / JSON / PDF 报告导出；站点级 5 项阈值可在界面手填覆盖或恢复默认（全量验收 24/24 通过，v0.2.0）。
 - **Team / Enterprise**：规划中，路线见 [docs/commercialization-roadmap.md](docs/commercialization-roadmap.md)。
 - **授权底座（v1.6.0）**：授权码、套餐与 Worker 校验底座保留在核心中，但油猴版当前通过 `LITE_COMMERCIAL_UI = false` 隐藏许可证与套餐入口，保持免费单页体检完整；收费能力待后续阶段再启用。套餐说明见 [定价区](https://yysam123456-source.github.io/indexguard/#pricing)。
 

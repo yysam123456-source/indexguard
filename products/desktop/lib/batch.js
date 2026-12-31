@@ -110,16 +110,24 @@ async function runBatchScan(rawUrls, options = {}) {
   return results;
 }
 
-async function evaluateSiteInWindow(siteMetrics) {
+async function evaluateSiteInWindow(siteMetrics, overrides = {}) {
   const win = new BrowserWindow({ show: false, width: 600, height: 400, webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
   try {
     await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent('<!doctype html><html><body></body></html>'));
     await win.webContents.executeJavaScript(readCore(), true);
-    return await withTimeout(
-      win.webContents.executeJavaScript(`window.__INDEXGUARD_LITE__.evaluateSite(${JSON.stringify(siteMetrics || {})})`, true),
+    const wrapped = await withTimeout(
+      win.webContents.executeJavaScript(`(function(){
+        try {
+          return { ok: true, value: window.__INDEXGUARD_LITE__.evaluateSite(${JSON.stringify(siteMetrics || {})}, ${JSON.stringify({ overrides: overrides || {} })}) };
+        } catch (error) {
+          return { ok: false, error: String(error && error.message || error) };
+        }
+      })()`, true),
       10000,
       '站点聚合规则计算超时',
     );
+    if (!wrapped || !wrapped.ok) return { error: (wrapped && wrapped.error) || '站点级规则计算失败 / Site evaluation failed' };
+    return wrapped.value;
   } catch (error) {
     return { error: String(error && error.message || error) };
   } finally {
