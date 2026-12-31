@@ -6,7 +6,7 @@
 
 [![GreasyFork](https://img.shields.io/badge/GreasyFork-IndexGuard%20Lite-ff6b35)](https://greasyfork.org/en/scripts/613776)
 [![OpenUserJS](https://img.shields.io/badge/OpenUserJS-IndexGuard%20Lite-1f6feb)](https://openuserjs.org/scripts/IndexGuard/IndexGuard_Lite_·_页面索引体检)
-[![Version](https://img.shields.io/badge/version-1.5.0-blue)](https://github.com/yysam123456-source/indexguard)
+[![Version](https://img.shields.io/badge/version-1.6.0-blue)](https://github.com/yysam123456-source/indexguard)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/yysam123456-source/indexguard)
 [![Userscript](https://img.shields.io/badge/userscript-Tampermonkey%20%2F%20ScriptCat-orange)](https://greasyfork.org/en/scripts/613776)
 [![Launched on Fazier](https://fazier.com/api/v1//public/badges/launch_badges.svg?badge_type=launched&theme=light)](https://fazier.com/)
@@ -31,9 +31,9 @@
 
 - **Community Userscript**：`indexguard-lite.user.js`，免费单页本地体检（当前主形态）。
 - **Pro Chrome Extension**：`products/chrome-extension/`，MV3 基础壳，复用同一核心；`npm run build:products` 同步脚本。
-- **Studio Desktop**：`products/desktop/`，Electron 基础壳，输入 URL 后打开审计窗口并注入核心。
+- **Studio Desktop**：`products/desktop/`，Electron 桌面端，除单页审计外已支持批量 URL 扫描、站点 sitemap / 链接发现、站点级规则聚合、历史快照对比、定时巡检，以及 HTML / Markdown / JSON / PDF 报告导出（本地验收通过，v0.2.0）。
 - **Team / Enterprise**：规划中，路线见 [docs/commercialization-roadmap.md](docs/commercialization-roadmap.md)。
-- **授权底座（v1.5.0）**：脚本「设置 → 许可证」支持输入授权码、激活 / 更新 / 解除并显示当前套餐；当前为 early access 手工签发，付费能力按路线逐步开放，免费单页体检保持完整。套餐说明见 [定价区](https://yysam123456-source.github.io/indexguard/#pricing)。
+- **授权底座（v1.6.0）**：授权码、套餐与 Worker 校验底座保留在核心中，但油猴版当前通过 `LITE_COMMERCIAL_UI = false` 隐藏许可证与套餐入口，保持免费单页体检完整；收费能力待后续阶段再启用。套餐说明见 [定价区](https://yysam123456-source.github.io/indexguard/#pricing)。
 
 ## 给谁用
 

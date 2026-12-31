@@ -1,12 +1,14 @@
 {
   "name": "indexguard-studio",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "IndexGuard Studio desktop base shell (Electron)",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "smoke": "electron smoke.js"
+    "smoke": "electron smoke.js",
+    "smoke:batch": "electron batch-smoke.js",
+    "smoke:ui": "electron ui-smoke.js"
   },
   "devDependencies": {
     "electron": "^33.0.0"
