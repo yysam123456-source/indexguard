@@ -30,6 +30,8 @@ function newJob(input, discovery) {
   const safeDiscovery = {
     startUrl: discovery.startUrl,
     source: discovery.source,
+    seedOnly: !!discovery.seedOnly,
+    mode: discovery.mode || null,
     robotsStatus: discovery.robotsStatus || 0,
     sitemapStatus: discovery.sitemapStatus || 0,
     sitemapUrlCount: discovery.sitemapUrlCount || 0,
@@ -37,6 +39,11 @@ function newJob(input, discovery) {
     disallowedSkipped: discovery.disallowedSkipped || 0,
     sitemapFilesRead: discovery.sitemapFilesRead || 0,
     truncated: !!discovery.truncated,
+    filteredOut: discovery.filteredOut || 0,
+    lastmodFilteredOut: discovery.lastmodFilteredOut || 0,
+    invalidSkipped: discovery.invalidSkipped || 0,
+    sitemapRawCount: discovery.sitemapRawCount || 0,
+    filters: discovery.filters || input.filters || null,
     notes: Array.isArray(discovery.notes) ? discovery.notes : [],
     depths,
   };
@@ -49,6 +56,11 @@ function newJob(input, discovery) {
     maxUrls,
     pageType: input.pageType || 'website',
     source: discovery.source || 'links',
+    scanMode: input.scanMode || discovery.mode || (discovery.source === 'list' ? 'list' : 'auto'),
+    maxDepth: Math.max(0, Math.min(10, Number.isFinite(Number.parseInt(input.maxDepth, 10)) ? Number.parseInt(input.maxDepth, 10) : 4)),
+    settleMs: Math.max(0, Math.min(10000, Number.isFinite(Number.parseInt(input.settleMs, 10)) ? Number.parseInt(input.settleMs, 10) : 300)),
+    retries: Math.max(0, Math.min(3, Number.isFinite(Number.parseInt(input.retries, 10)) ? Number.parseInt(input.retries, 10) : 1)),
+    filters: discovery.filters || input.filters || { includePatterns: [], excludePatterns: [], skipQuery: false, lastmodDays: 0 },
     status: 'running',
     createdAt: now,
     updatedAt: now,
@@ -81,6 +93,11 @@ function loadJob(dir) {
     if (!job || job.schema !== JOB_SCHEMA) return null;
     if (!Array.isArray(job.queue) || !Array.isArray(job.seen)) return null;
     if (!job.depths || typeof job.depths !== 'object') job.depths = {};
+    if (!job.filters || typeof job.filters !== 'object') job.filters = { includePatterns: [], excludePatterns: [], skipQuery: false, lastmodDays: 0 };
+    if (!Number.isFinite(Number(job.maxDepth))) job.maxDepth = 4;
+    if (!Number.isFinite(Number(job.settleMs))) job.settleMs = 300;
+    if (!Number.isFinite(Number(job.retries))) job.retries = 1;
+    if (!job.scanMode) job.scanMode = job.source === 'list' ? 'list' : 'auto';
     return job;
   } catch (e) { return null; }
 }
@@ -127,6 +144,9 @@ function summarizeJob(job) {
     id: job.id,
     startUrl: job.startUrl,
     source: job.source,
+    scanMode: job.scanMode || 'auto',
+    maxDepth: Number.isFinite(Number(job.maxDepth)) ? Number(job.maxDepth) : 4,
+    filters: job.filters || null,
     status,
     maxUrls: job.maxUrls,
     totalPlanned: job.totalPlanned,
@@ -171,6 +191,9 @@ function publicResult(job, report) {
     totalPages: summary.total || 0,
     totalPlanned: job.totalPlanned,
     source: job.source,
+    scanMode: job.scanMode || 'auto',
+    filters: job.filters || null,
+    maxDepth: job.maxDepth,
     discovery: job.discovery || null,
     failedSamples: (job.failedUrls || []).slice(0, 50),
     detailFile: 'full-scan-results.jsonl',

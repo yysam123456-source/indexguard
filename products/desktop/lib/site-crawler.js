@@ -127,6 +127,54 @@ async function extractRenderedLinks(url) {
   }
 }
 
+
+function parsePatternList(value) {
+  if (Array.isArray(value)) return value.map((x) => String(x || '').trim()).filter(Boolean);
+  return String(value == null ? '' : value).split(/[\n,]+/).map((x) => x.trim()).filter(Boolean);
+}
+
+function wildcardMatch(text, pattern) {
+  const core = String(pattern).split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*');
+  return new RegExp(`^${core}$`).test(text);
+}
+
+function urlMatchesFilters(rawUrl, options = {}) {
+  let u;
+  try { u = new URL(rawUrl); } catch (e) { return false; }
+  const include = parsePatternList(options.includePatterns);
+  const exclude = parsePatternList(options.excludePatterns);
+  if (options.skipQuery && u.search) return false;
+  const target = u.pathname + u.search;
+  const full = u.toString();
+  const test = (rawPattern) => {
+    let pattern = String(rawPattern || '').trim();
+    if (!pattern) return false;
+    if (/^https?:\/\//i.test(pattern)) {
+      if (!pattern.includes('*')) return full === pattern || full.startsWith(pattern.endsWith('/') ? pattern : `${pattern}/`);
+      return wildcardMatch(full, pattern);
+    }
+    if (!pattern.startsWith('/')) pattern = `/${pattern}`;
+    if (!pattern.includes('*')) {
+      const prefix = pattern.endsWith('/') ? pattern : `${pattern}/`;
+      return target === pattern || target.startsWith(prefix);
+    }
+    return wildcardMatch(target, pattern);
+  };
+  if (exclude.some(test)) return false;
+  if (include.length && !include.some(test)) return false;
+  return true;
+}
+
+function normalizeFilters(options = {}) {
+  const lastmodDays = Math.max(0, Math.min(3650, Number.parseInt(options.lastmodDays, 10) || 0));
+  return {
+    includePatterns: parsePatternList(options.includePatterns),
+    excludePatterns: parsePatternList(options.excludePatterns),
+    skipQuery: !!options.skipQuery,
+    lastmodDays,
+  };
+}
+
 function extractLinks(html, baseUrl) {
   const out = [];
   const re = /href\s*=\s*["']([^"'#]+)["']/gi;
@@ -259,11 +307,16 @@ async function discoverFullSiteUrls(startRaw, options = {}) {
   const start = new URL(startUrl);
   const origin = start.origin;
   const limit = Math.max(1, Math.min(50000, Number.parseInt(options.maxUrls, 10) || 10000));
+  const mode = ['auto', 'sitemap', 'links'].includes(options.mode) ? options.mode : 'auto';
+  const filters = normalizeFilters(options);
   const onProgress = typeof options.onProgress === 'function' ? options.onProgress : () => {};
   const result = {
-    startUrl, urls: [], source: 'links', seedOnly: true,
+    startUrl, urls: [], source: mode === 'links' ? 'links' : (mode === 'sitemap' ? 'sitemap' : 'links'),
+    seedOnly: mode !== 'sitemap', mode,
     robotsStatus: 0, sitemapStatus: 0, sitemapUrlCount: 0, sitemapLastmodCount: 0,
-    disallowedSkipped: 0, sitemapFilesRead: 0, truncated: false, notes: [], robotsRules: { disallow: [], allow: [] },
+    disallowedSkipped: 0, sitemapFilesRead: 0, truncated: false, notes: [],
+    filteredOut: 0, lastmodFilteredOut: 0, sitemapRawCount: 0, filters,
+    robotsRules: { disallow: [], allow: [] },
   };
   let robotsRules = { disallow: [], allow: [] };
   let sitemapUrls = [];
@@ -277,13 +330,25 @@ async function discoverFullSiteUrls(startRaw, options = {}) {
       robotsRules = { disallow: parsed.disallow, allow: parsed.allow };
     }
   } catch (e) { result.notes.push('robots.txt 不可读'); }
+  result.robotsRules = robotsRules;
+
+  if (mode === 'links') {
+    result.urls = [startUrl];
+    result.source = 'links';
+    result.seedOnly = true;
+    result.notes.push('同站链接模式：从起始页按链接持续扩展');
+    return result;
+  }
+
   if (!sitemapUrls.length) sitemapUrls = [origin + '/sitemap.xml'];
 
   const visitedMaps = new Set();
   const entries = [];
   const seenLocs = new Set();
+  const seenRaw = new Set();
   const maxMaps = Math.max(1, Math.min(500, Number.parseInt(options.maxMaps, 10) || 200));
   const maxDepth = Math.max(0, Math.min(5, Number.parseInt(options.maxDepth, 10) || 3));
+  const cutoff = filters.lastmodDays > 0 ? Date.now() - filters.lastmodDays * 86400000 : 0;
 
   async function readMap(mapUrl, depth) {
     if (depth > maxDepth || visitedMaps.size >= maxMaps || visitedMaps.has(mapUrl)) return;
@@ -310,8 +375,15 @@ async function discoverFullSiteUrls(startRaw, options = {}) {
           if (u.host !== start.host) continue;
           u.hash = '';
           const key = u.toString();
-          if (seenLocs.has(key)) continue;
           if (isDisallowed(key, robotsRules)) { result.disallowedSkipped += 1; continue; }
+          if (seenRaw.has(key)) continue;
+          seenRaw.add(key);
+          result.sitemapRawCount += 1;
+          if (!urlMatchesFilters(key, filters)) { result.filteredOut += 1; continue; }
+          if (cutoff) {
+            const ts = entry.lastmod ? Date.parse(entry.lastmod) : NaN;
+            if (!Number.isFinite(ts) || ts < cutoff) { result.lastmodFilteredOut += 1; continue; }
+          }
           seenLocs.add(key);
           entries.push({ loc: key, lastmod: entry.lastmod });
         } catch (e) {}
@@ -336,6 +408,16 @@ async function discoverFullSiteUrls(startRaw, options = {}) {
     return result;
   }
 
+  if (mode === 'sitemap' || result.sitemapRawCount > 0) {
+    result.source = 'sitemap';
+    result.seedOnly = false;
+    result.urls = [];
+    result.notes.push(result.sitemapRawCount > 0
+      ? `sitemap 中的 ${result.sitemapRawCount} 个 URL 被筛选条件全部过滤`
+      : '未发现可用 sitemap URL');
+    return result;
+  }
+
   // No sitemap: start from the home URL and let the job expand same-host links as pages are scanned.
   result.urls = [startUrl];
   result.source = 'links';
@@ -344,4 +426,4 @@ async function discoverFullSiteUrls(startRaw, options = {}) {
   return result;
 }
 
-module.exports = { normalizeUrl, discoverSiteUrls, discoverFullSiteUrls, extractLinks, extractLocs, extractUrlEntries, fetchText, parseRobots, isDisallowed };
+module.exports = { normalizeUrl, discoverSiteUrls, discoverFullSiteUrls, extractLinks, extractLocs, extractUrlEntries, fetchText, parseRobots, isDisallowed, parsePatternList, urlMatchesFilters, normalizeFilters };

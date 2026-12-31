@@ -2,7 +2,7 @@ const { app, BrowserWindow, ipcMain, shell, Tray, Menu, Notification, nativeImag
 const path = require('node:path');
 const fs = require('node:fs');
 const batch = require('./lib/batch');
-const { discoverSiteUrls, discoverFullSiteUrls, normalizeUrl: normalizeCrawlerUrl, isDisallowed } = require('./lib/site-crawler');
+const { discoverSiteUrls, discoverFullSiteUrls, normalizeUrl: normalizeCrawlerUrl, isDisallowed, urlMatchesFilters, normalizeFilters } = require('./lib/site-crawler');
 const fullScan = require('./lib/full-scan');
 const scheduler = require('./lib/scheduler');
 
@@ -230,6 +230,38 @@ async function runBatch(payload = {}) {
   }
 }
 
+function buildFullScanListDiscovery(payload, maxUrls) {
+  const rawList = Array.isArray(payload.urlList) ? payload.urlList : String(payload.urlList || '').split(/\r?\n/);
+  const filters = normalizeFilters(payload.filters || {});
+  const urls = [];
+  const seen = new Set();
+  let invalidSkipped = 0;
+  let filteredOut = 0;
+  let truncated = false;
+  for (const raw of rawList) {
+    const text = String(raw || '').trim();
+    if (!text) continue;
+    let normalized;
+    try { normalized = normalizeCrawlerUrl(text); } catch (e) { invalidSkipped += 1; continue; }
+    if (!urlMatchesFilters(normalized, filters)) { filteredOut += 1; continue; }
+    if (seen.has(normalized)) continue;
+    if (urls.length >= maxUrls) { truncated = true; break; }
+    seen.add(normalized);
+    urls.push(normalized);
+  }
+  if (!urls.length) throw new Error('URL 清单中没有可扫描的有效 URL / No valid URLs in list');
+  const depths = {};
+  for (const u of urls) depths[u] = 0;
+  return {
+    startUrl: urls[0], urls, source: 'list', seedOnly: false, mode: 'list',
+    robotsStatus: 0, sitemapStatus: 0, sitemapUrlCount: 0, sitemapLastmodCount: 0,
+    disallowedSkipped: 0, sitemapFilesRead: 0, truncated, depths,
+    filteredOut, lastmodFilteredOut: 0, invalidSkipped,
+    filters, robotsRules: { disallow: [], allow: [] },
+    notes: ['URL 清单模式：按导入清单扫描，不扩展站内链接'],
+  };
+}
+
 async function runFullScanJob(payload = {}) {
   if (batchRunning) throw new Error('已有扫描任务正在运行 / A scan job is already running');
   let job = null;
@@ -240,14 +272,38 @@ async function runFullScanJob(payload = {}) {
     job.status = 'running';
     if (!job.startedAt) job.startedAt = Date.now();
   } else {
-    const startUrl = normalizeCrawlerUrl(payload.startUrl || '');
     const maxUrls = fullScan.clampMaxUrls(payload.maxUrls);
-    sendProgress({ phase: 'full-discover', message: '正在完整读取 robots.txt / sitemap / sitemapindex…', startUrl });
-    const discovery = await discoverFullSiteUrls(startUrl, { maxUrls, onProgress: (p) => sendProgress(p) });
+    const rawMode = String(payload.scanMode || 'auto').toLowerCase();
+    const scanMode = ['auto', 'sitemap', 'links', 'list'].includes(rawMode) ? rawMode : 'auto';
+    let startUrl = '';
+    let discovery;
+    if (scanMode === 'list') {
+      discovery = buildFullScanListDiscovery(payload, maxUrls);
+      startUrl = discovery.startUrl;
+    } else {
+      startUrl = normalizeCrawlerUrl(payload.startUrl || '');
+      sendProgress({ phase: 'full-discover', message: scanMode === 'links' ? '正在读取 robots.txt 并准备同站链接扫描…' : '正在完整读取 robots.txt / sitemap / sitemapindex…', startUrl });
+      discovery = await discoverFullSiteUrls(startUrl, {
+        maxUrls,
+        mode: scanMode === 'links' ? 'links' : (scanMode === 'sitemap' ? 'sitemap' : 'auto'),
+        includePatterns: (payload.filters && payload.filters.includePatterns) || [],
+        excludePatterns: (payload.filters && payload.filters.excludePatterns) || [],
+        skipQuery: !!(payload.filters && payload.filters.skipQuery),
+        lastmodDays: (payload.filters && payload.filters.lastmodDays) || 0,
+        onProgress: (p) => sendProgress(p),
+      });
+      if (!discovery.urls.length && scanMode === 'sitemap') throw new Error('未发现可用的 sitemap URL，或 sitemap URL 被筛选条件全部过滤；请调整路径 / lastmod 条件，或改用「自动」「同站链接」模式 / No sitemap URLs found');
+      if (!discovery.urls.length) throw new Error('筛选后没有可扫描的 URL，请检查包含/排除路径或近 N 天更新条件 / No URLs left after filters');
+    }
     job = fullScan.newJob({
       startUrl,
       maxUrls,
       pageType: payload.pageType,
+      scanMode,
+      maxDepth: payload.maxDepth,
+      settleMs: payload.settleMs,
+      retries: payload.retries,
+      filters: discovery.filters || normalizeFilters(payload.filters || {}),
       thresholdOverrides: payload.thresholdOverrides || {},
       pageThresholdOverrides: payload.pageThresholdOverrides || {},
     }, discovery);
@@ -258,8 +314,8 @@ async function runFullScanJob(payload = {}) {
   batchRunning = true;
   fullScanRunning = true;
   fullScanPauseRequested = false;
-  const settleMs = process.env.INDEXGUARD_FULL_SETTLE_MS != null ? Math.max(0, Number(process.env.INDEXGUARD_FULL_SETTLE_MS) || 0) : 300;
-  const retries = process.env.INDEXGUARD_FULL_RETRIES != null ? Math.max(0, Math.min(3, Number(process.env.INDEXGUARD_FULL_RETRIES) || 0)) : 1;
+  const settleMs = process.env.INDEXGUARD_FULL_SETTLE_MS != null ? Math.max(0, Number(process.env.INDEXGUARD_FULL_SETTLE_MS) || 0) : Math.max(0, Math.min(10000, Number(job.settleMs) || 0));
+  const retries = process.env.INDEXGUARD_FULL_RETRIES != null ? Math.max(0, Math.min(3, Number(process.env.INDEXGUARD_FULL_RETRIES) || 0)) : Math.max(0, Math.min(3, Number(job.retries) || 0));
   let sinceSave = 0;
   try {
     while (job.queue.length) {
@@ -286,15 +342,20 @@ async function runFullScanJob(payload = {}) {
       // Full-site link mode: keep expanding same-host links from every scanned page up to maxUrls.
       if (job.source === 'links' && result.ok && Array.isArray(result.links)) {
         const baseDepth = Number(job.depths[url] || 0);
+        const maxDepth = Number.isFinite(Number(job.maxDepth)) ? Number(job.maxDepth) : 4;
+        const seenSet = new Set(job.seen);
         for (const link of result.links) {
           if (job.seen.length >= job.maxUrls) break;
+          if (baseDepth + 1 > maxDepth) break;
           let normalized;
           try { normalized = normalizeCrawlerUrl(link); } catch (e) { continue; }
           let parsed;
           try { parsed = new URL(normalized); } catch (e) { continue; }
           if (parsed.host !== job.host) continue;
           if (isDisallowed(normalized, job.robotsRules || { disallow: [], allow: [] })) continue;
-          if (job.seen.includes(normalized)) continue;
+          if (!urlMatchesFilters(normalized, job.filters || {})) continue;
+          if (seenSet.has(normalized)) continue;
+          seenSet.add(normalized);
           job.seen.push(normalized);
           job.depths[normalized] = baseDepth + 1;
           job.queue.push(normalized);
@@ -360,6 +421,9 @@ async function runFullScanJob(payload = {}) {
     report = fullScan.compactFullReport(report);
     report.fullScan = true;
     report.detailFile = 'full-scan-results.jsonl';
+    report.scanMode = job.scanMode || 'auto';
+    report.filters = job.filters || null;
+    report.maxDepth = job.maxDepth;
     report.totalDiscovered = job.totalPlanned;
     report.pageThresholdOverrides = job.pageThresholdOverrides || {};
     report.siteMetrics = batch.computeSiteMetrics(job.startUrl, results, discovery);

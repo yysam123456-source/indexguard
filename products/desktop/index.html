@@ -5,284 +5,419 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>IndexGuard Studio</title>
 <style>
-  :root { --bg:#0b1220; --panel:#101b2e; --line:#22304a; --ink:#e6eefc; --muted:#91a4c3; --accent:#34d399; --accent2:#22d3ee; }
+  :root { --bg:#0b1220; --panel:#101b2e; --line:#22304a; --ink:#e6eefc; --muted:#9fb2cf; --accent:#34d399; --accent2:#22d3ee; --card:#0c1728; }
   * { box-sizing:border-box; }
-  body { margin:0; min-height:100vh; background:radial-gradient(circle at 20% 0%,#123a35 0,transparent 38%),radial-gradient(circle at 100% 20%,#14304f 0,transparent 42%),var(--bg); color:var(--ink); font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",Segoe UI,sans-serif; }
-  .wrap { max-width:1040px; margin:0 auto; padding:52px 28px 44px; }
-  .eyebrow { display:inline-flex; align-items:center; gap:8px; border:1px solid #2b6b5d; color:#a7f3d0; background:#0f2a27; padding:4px 10px; border-radius:999px; font-size:12px; letter-spacing:.08em; text-transform:uppercase; }
-  h1 { font-size:2.4rem; line-height:1.15; margin:18px 0 12px; letter-spacing:-.02em; }
-  h2 { font-size:1.35rem; margin:0 0 8px; }
-  .lead { color:#b8c7df; font-size:1.05rem; line-height:1.7; max-width:760px; margin:0 0 24px; }
-  .panel { background:linear-gradient(180deg,rgba(16,27,46,.96),rgba(12,21,36,.96)); border:1px solid var(--line); border-radius:18px; padding:22px; box-shadow:0 24px 60px rgba(0,0,0,.28); margin-bottom:22px; }
-  label { display:block; font-size:13px; color:var(--muted); margin-bottom:7px; }
-  .row { display:flex; gap:10px; align-items:flex-end; }
-  .row.wrap { flex-wrap:wrap; }
-  .row.btns { margin-top:14px; align-items:center; }
-  input[type=url], input[type=number], textarea, select { background:#091321; color:var(--ink); border:1px solid #2b3b57; border-radius:12px; padding:12px 13px; font-size:14px; outline:none; font-family:inherit; }
-  input[type=url]:focus, input[type=number]:focus, textarea:focus, select:focus { border-color:#2dd4bf; box-shadow:0 0 0 3px rgba(45,212,191,.14); }
-  input[type=url], textarea { width:100%; }
-  textarea { resize:vertical; min-height:96px; line-height:1.5; }
-  input[type=number] { width:110px; }
-  select { min-width:130px; }
-  .field { flex:1; min-width:220px; }
-  .field.small { flex:0 0 110px; min-width:110px; }
-  .field.type { flex:0 0 150px; min-width:150px; }
-  button { border:0; border-radius:12px; padding:12px 17px; font-size:14px; font-weight:700; cursor:pointer; color:#06231d; background:linear-gradient(135deg,var(--accent),var(--accent2)); white-space:nowrap; }
-  button.secondary { background:#1d314d; color:#dbeafe; border:1px solid #334e72; }
-  button.ghost { background:transparent; color:#93c5fd; border:1px solid #2b3b57; font-weight:600; }
-  button:disabled { opacity:.5; cursor:not-allowed; }
-  .hint { font-size:12px; color:var(--muted); line-height:1.65; margin:10px 0 0; }
-  .status { min-height:22px; margin-top:12px; font-size:13px; color:#fca5a5; }
+  [hidden] { display:none !important; }
+  body { margin:0; min-height:100vh; background:radial-gradient(circle at 20% 0%,#123a35 0,transparent 38%),radial-gradient(circle at 100% 20%,#14304f 0,transparent 42%),var(--bg); color:var(--ink); font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",Segoe UI,sans-serif; font-size:14px; line-height:1.5; -webkit-font-smoothing:antialiased; }
+  .wrap { max-width:1120px; margin:0 auto; padding:22px 24px 30px; }
+
+  /* Header */
+  .hero { margin-bottom:16px; }
+  .hero-top { display:flex; align-items:flex-end; justify-content:space-between; gap:20px; flex-wrap:wrap; }
+  .eyebrow { display:inline-flex; align-items:center; gap:6px; border:1px solid #2b6b5d; color:#a7f3d0; background:#0f2a27; padding:3px 9px; border-radius:999px; font-size:10.5px; letter-spacing:.08em; text-transform:uppercase; white-space:nowrap; }
+  h1 { font-size:1.85rem; line-height:1.2; margin:8px 0 6px; letter-spacing:-.02em; white-space:nowrap; }
+  h2 { font-size:1.15rem; line-height:1.35; margin:0; }
+  .lead { color:#a9bdd9; font-size:13px; line-height:1.55; margin:0; }
+  .mode-tabs { display:flex; gap:6px; align-items:center; margin:0; }
+  .mode-tab { background:#132239; color:#b9cae3; border:1px solid #2b3b57; border-radius:999px; padding:8px 15px; font-size:13px; font-weight:700; white-space:nowrap; }
+  .mode-tab.active { background:linear-gradient(135deg,#0f766e,#0e7490); color:#ecfeff; border-color:#14b8a6; }
+
+  /* Panels & typography */
+  .panel { background:linear-gradient(180deg,rgba(16,27,46,.96),rgba(12,21,36,.96)); border:1px solid var(--line); border-radius:16px; padding:18px 20px; box-shadow:0 18px 46px rgba(0,0,0,.24); margin-bottom:16px; }
+  .section-head { display:flex; align-items:baseline; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+  .section-sub { font-size:12px; color:var(--muted); line-height:1.5; }
+  .hint { font-size:12px; color:var(--muted); line-height:1.6; margin:8px 0 0; }
+  .status { min-height:0; margin:10px 0 0; font-size:12.5px; line-height:1.55; color:#fca5a5; word-break:break-word; }
+  .status:empty { display:none; }
   .status.ok { color:#86efac; }
   .status.info { color:#93c5fd; }
-  .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-top:18px; }
-  .card { background:rgba(15,23,42,.62); border:1px solid #1e2d47; border-radius:14px; padding:14px 15px; }
-  .card h3 { margin:0 0 6px; font-size:14px; color:#dbeafe; }
-  .card p { margin:0; color:var(--muted); font-size:12px; line-height:1.55; }
-  .summary { display:none; grid-template-columns:repeat(4,1fr); gap:10px; margin-top:14px; }
-  .summary.show { display:grid; }
-  .summary .card b { display:block; font-size:1.35rem; color:#f8fafc; margin-top:3px; }
-  .table-wrap { margin-top:14px; overflow:auto; border:1px solid #1e2d47; border-radius:12px; display:none; }
-  .table-wrap.show { display:block; }
-  table { width:100%; border-collapse:collapse; font-size:12.5px; }
-  th, td { padding:9px 10px; border-bottom:1px solid #1e2d47; text-align:left; vertical-align:top; }
-  th { color:#93c5fd; background:#0d1729; font-weight:600; }
-  td.url { word-break:break-all; max-width:430px; }
-  .badge { display:inline-block; border-radius:6px; padding:1px 6px; font-weight:700; font-size:11px; }
-  .badge.good { background:#064e3b; color:#a7f3d0; }
-  .badge.mid { background:#78350f; color:#fde68a; }
-  .badge.bad { background:#7f1d1d; color:#fecaca; }
-  .meta-line { font-size:12px; color:var(--muted); margin-top:8px; word-break:break-all; }
-  .foot { display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-top:22px; color:#6f84a3; font-size:12px; }
-  details.panel > summary { cursor:pointer; font-weight:700; color:#dbeafe; }
-  details.panel[open] > summary { margin-bottom:12px; }
-  .th-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; max-height:340px; overflow:auto; padding-right:4px; }
-  .th-item { background:#0c1728; border:1px solid #1e2d47; border-radius:10px; padding:8px 10px; }
-  .th-item .k { font-size:11px; color:#7f95b5; word-break:break-all; }
-  .th-item .l { font-size:12px; color:#cfe0f7; margin:2px 0 4px; }
-  .th-item input[type=number], .th-item input[type=text], .th-item select { width:100%; padding:6px 8px; font-size:12px; border-radius:8px; }
-  input[type=text] { background:#091321; color:var(--ink); border:1px solid #2b3b57; border-radius:12px; padding:12px 13px; font-size:14px; outline:none; width:100%; font-family:inherit; }
-  input.mini { width:72px; padding:7px 8px; font-size:12px; border-radius:8px; }
-  .schedule-actions { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
-  .schedule-actions input { width:78px; padding:7px 8px; font-size:12px; border-radius:8px; }
-  .schedule-actions button { padding:7px 11px; font-size:12px; }
-  @media (max-width:760px) { .th-grid { grid-template-columns:1fr; } }
+  .meta-line { font-size:12px; color:var(--muted); margin-top:8px; line-height:1.55; word-break:break-word; }
+  .meta-line:empty { display:none; }
+  .foot { display:flex; justify-content:space-between; gap:14px; flex-wrap:wrap; margin-top:18px; color:#8ea2bf; font-size:12px; }
   .foot a { color:#7dd3fc; text-decoration:none; }
-  @media (max-width:760px) { .wrap { padding:34px 18px; } h1 { font-size:1.9rem; } .row { flex-direction:column; align-items:stretch; } .grid, .summary { grid-template-columns:1fr; } .field, .field.small, .field.type { flex:1 1 auto; } input[type=number] { width:100%; } }
 
-  /* ---- UX upgrades ---- */
-  :root { --muted:#9fb2cf; }
-  .foot { color:#8ea2bf; }
+  /* Forms */
+  label { display:block; font-size:12px; color:var(--muted); margin-bottom:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  input[type=url], input[type=number], input[type=text], textarea, select { background:#091321; color:var(--ink); border:1px solid #2b3b57; border-radius:10px; padding:10px 12px; font-size:13px; line-height:1.45; outline:none; font-family:inherit; width:100%; min-width:0; }
+  input[type=url]:focus, input[type=number]:focus, input[type=text]:focus, textarea:focus, select:focus { border-color:#2dd4bf; box-shadow:0 0 0 3px rgba(45,212,191,.14); }
+  input[type=checkbox] { width:auto; accent-color:var(--accent); margin:0; }
+  textarea { resize:vertical; min-height:96px; }
+  select { min-width:0; }
+  .field { flex:1; min-width:0; }
+  .field.small { flex:0 0 130px; min-width:0; }
+  .field.type { flex:0 0 140px; min-width:0; }
+  .form-grid { display:grid; gap:12px 14px; align-items:end; }
+  .form-grid.site-grid { grid-template-columns:minmax(0,1fr) 150px 140px; }
+  .form-grid.batch-grid { grid-template-columns:150px; }
+  .form-grid.full-grid { grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) 130px 130px; }
+  .form-grid.filter-grid { grid-template-columns:minmax(0,1fr) minmax(0,1fr) 130px auto; align-items:end; }
+  .form-grid.threshold-grid { grid-template-columns:repeat(5,minmax(0,1fr)); }
+  .check-line { display:inline-flex; align-items:center; gap:7px; margin:0 0 10px; font-size:12px; color:#cfe0f7; white-space:nowrap; cursor:pointer; }
+  .row { display:flex; gap:10px; align-items:flex-end; }
+  .row.wrap { flex-wrap:wrap; }
+  .row.btns { margin-top:12px; align-items:center; }
+  .row.center { align-items:center; }
+  button { border:0; border-radius:10px; padding:10px 16px; font-size:13px; font-weight:700; cursor:pointer; color:#06231d; background:linear-gradient(135deg,var(--accent),var(--accent2)); white-space:nowrap; line-height:1.35; }
+  button.secondary { background:#1d314d; color:#dbeafe; border:1px solid #334e72; }
+  button.ghost { background:transparent; color:#93c5fd; border:1px solid #2b3b57; font-weight:600; }
+  button.small, button.tiny { padding:7px 11px; font-size:12px; border-radius:8px; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
   button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, summary:focus-visible { outline:2px solid #38bdf8; outline-offset:2px; }
-  button.small, button.tiny { padding:7px 11px; font-size:12px; border-radius:9px; }
   button.busy { position:relative; color:transparent !important; pointer-events:none; }
   button.busy::after { content:''; position:absolute; left:50%; top:50%; width:14px; height:14px; margin:-7px 0 0 -7px; border:2px solid rgba(230,238,252,.35); border-top-color:#e6eefc; border-radius:50%; animation:spin .8s linear infinite; }
   @keyframes spin { to { transform:rotate(360deg); } }
-  .onboard { border-color:#2b6b5d; background:linear-gradient(180deg,rgba(15,42,39,.9),rgba(12,21,36,.96)); }
-  .onboard h2 { color:#a7f3d0; }
-  .onboard ol { margin:8px 0 12px; padding-left:20px; color:#cfe0f7; font-size:13px; line-height:1.8; }
-  .mode-tabs { display:flex; gap:8px; flex-wrap:wrap; margin:0 0 18px; }
-  .mode-tab { background:#132239; color:#b9cae3; border:1px solid #2b3b57; border-radius:999px; padding:9px 16px; font-size:13px; font-weight:700; }
-  .mode-tab.active { background:linear-gradient(135deg,#0f766e,#0e7490); color:#ecfeff; border-color:#14b8a6; }
+  .action-bar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:14px; }
+  .export-bar { display:flex; flex-wrap:wrap; gap:14px; align-items:center; margin-top:14px; padding:11px 14px; border:1px solid #1e2d47; border-radius:12px; background:var(--card); }
+  .export-bar .export-label { font-size:12px; color:var(--muted); white-space:nowrap; }
+  .export-bar label { display:inline-flex; align-items:center; gap:6px; margin:0; font-size:12.5px; color:#cfe0f7; white-space:nowrap; cursor:pointer; }
+  .export-bar .spacer { flex:1; }
+
+  /* Onboarding */
+  .onboard { border-color:#2b6b5d; background:linear-gradient(180deg,rgba(15,42,39,.88),rgba(12,21,36,.96)); padding:14px 18px; }
+  .onboard h2 { color:#a7f3d0; font-size:1rem; margin-bottom:6px; }
+  .onboard p { margin:0 0 10px; color:#cfe0f7; font-size:12.5px; line-height:1.6; }
+  .onboard b { color:#a7f3d0; }
+
+  /* Cards inside panels */
+  .scan-card { margin-top:14px; padding:16px; border:1px solid #22304a; border-radius:14px; background:var(--card); }
+  .scan-card:first-of-type { margin-top:0; }
+  .scan-card-head { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+  .scan-card-head h3 { margin:0; font-size:14px; color:#dbeafe; line-height:1.4; }
+  .scan-card-desc { margin:0; font-size:12px; color:var(--muted); line-height:1.55; }
+  .tag { display:inline-block; font-size:11px; padding:2px 8px; border-radius:999px; border:1px solid #2b3b57; color:#9fb2cf; background:#091321; white-space:nowrap; }
+  .pro-card { border-color:#2b4a7a; background:linear-gradient(180deg,#0c1b31,#0a1526); }
+  .pro-badge { display:inline-block; margin-left:6px; padding:1px 6px; border-radius:5px; font-size:10px; font-weight:800; color:#fde68a; background:#422006; border:1px solid #92400e; vertical-align:middle; }
+  .scenario-strip { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin:0 0 14px; }
+  .scenario-chip { background:#091321; border:1px solid #1e2d47; border-radius:10px; padding:8px 10px; font-size:11.5px; color:#9fb2cf; line-height:1.45; }
+  .scenario-chip b { display:block; color:#cfe0f7; font-size:12px; margin-bottom:2px; white-space:nowrap; }
+  .help-details { margin-top:12px; border-top:1px dashed #22304a; padding-top:10px; }
+  .help-details summary { cursor:pointer; font-size:12px; font-weight:600; color:#93c5fd; }
+  .help-details ul { margin:8px 0 0; padding-left:18px; font-size:12px; color:#a9bdd9; line-height:1.7; }
+  .help-details li + li { margin-top:3px; }
+  .help-details code { background:#091321; border:1px solid #1e2d47; border-radius:4px; padding:0 4px; color:#cfe0f7; font-size:11px; }
+  .sub-panel { margin-top:14px; background:var(--card); padding:14px 16px; }
+  details.panel > summary { cursor:pointer; font-weight:700; color:#dbeafe; font-size:13px; }
+  details.panel[open] > summary { margin-bottom:12px; }
+
+  /* Discovery & progress */
   .progress-wrap { margin-top:12px; }
   .progress-track { height:8px; border-radius:999px; background:#0c1728; border:1px solid #1e2d47; overflow:hidden; }
   .progress-fill { height:100%; width:0%; background:linear-gradient(90deg,var(--accent),var(--accent2)); transition:width .25s ease; }
   .progress-fill.indeterminate { width:38%; animation:indet 1.1s ease-in-out infinite alternate; }
   @keyframes indet { from { transform:translateX(-20%); } to { transform:translateX(230%); } }
-  .discovery { margin-top:12px; background:#0c1728; border:1px solid #1e2d47; border-radius:12px; padding:12px; display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
-  .discovery .chip { background:#091321; border:1px solid #22304a; border-radius:9px; padding:6px 9px; font-size:12px; color:#cfe0f7; }
+  .discovery { margin-top:12px; background:var(--card); border:1px solid #1e2d47; border-radius:12px; padding:10px 12px; display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .discovery .chip { background:#091321; border:1px solid #22304a; border-radius:8px; padding:5px 9px; font-size:12px; color:#cfe0f7; line-height:1.4; }
   .discovery .chip b { color:#93c5fd; font-weight:600; margin-right:4px; }
+
+  /* Summary & results */
+  .summary { display:none; grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px; margin-top:14px; }
+  .summary.show { display:grid; }
+  .card { background:rgba(15,23,42,.62); border:1px solid #1e2d47; border-radius:12px; padding:12px 14px; }
+  .card h3 { margin:0 0 6px; font-size:13px; color:#dbeafe; }
+  .card p { margin:0; color:var(--muted); font-size:12px; line-height:1.55; }
+  .summary .card { color:var(--muted); font-size:12px; }
+  .summary .card b { display:block; font-size:1.25rem; color:#f8fafc; margin-top:3px; line-height:1.3; }
+  .table-wrap { margin-top:12px; overflow:auto; border:1px solid #1e2d47; border-radius:12px; display:none; }
+  .table-wrap.show { display:block; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  th, td { padding:9px 10px; border-bottom:1px solid #1e2d47; text-align:left; vertical-align:top; }
+  th { color:#93c5fd; background:#0d1729; font-weight:600; white-space:nowrap; }
+  td.url { word-break:break-all; max-width:430px; }
+  .badge { display:inline-block; border-radius:6px; padding:1px 6px; font-weight:700; font-size:11px; white-space:nowrap; }
+  .badge.good { background:#064e3b; color:#a7f3d0; }
+  .badge.mid { background:#78350f; color:#fde68a; }
+  .badge.bad { background:#7f1d1d; color:#fecaca; }
   .results-controls { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:14px; }
-  .results-controls input[type=text] { width:210px; padding:8px 10px; font-size:12px; border-radius:9px; }
-  .results-controls select { padding:8px 9px; font-size:12px; border-radius:9px; min-width:120px; }
-  .summary { grid-template-columns:repeat(5,1fr); }
+  .results-controls input[type=text] { width:220px; padding:8px 10px; font-size:12px; border-radius:9px; }
+  .results-controls select { padding:8px 9px; font-size:12px; border-radius:9px; width:auto; min-width:120px; }
   .detail-row td { background:#0a1424; padding:12px 14px; }
   .detail-head { font-size:12px; color:#93c5fd; margin-bottom:8px; }
-  .issue-detail { border:1px solid #1e2d47; background:#0c1728; border-radius:10px; padding:8px 10px; margin:6px 0; font-size:12px; line-height:1.65; }
+  .issue-detail { border:1px solid #1e2d47; background:var(--card); border-radius:10px; padding:8px 10px; margin:6px 0; font-size:12px; line-height:1.65; }
   .issue-detail .sev, .rule-agg-item .sev { display:inline-block; background:#7f1d1d; color:#fecaca; border-radius:5px; padding:1px 6px; font-weight:700; font-size:11px; margin-right:4px; }
   .issue-detail .ev { color:#9fb2cf; word-break:break-word; }
-  .rule-agg { margin-top:12px; background:#0c1728; border:1px solid #1e2d47; border-radius:12px; padding:12px; }
+  .rule-agg { margin-top:12px; background:var(--card); border:1px solid #1e2d47; border-radius:12px; padding:12px 14px; }
   .rule-agg h3 { margin:0 0 8px; font-size:13px; color:#dbeafe; }
   .rule-agg-item { font-size:12px; margin:8px 0; }
   .rule-agg-top { display:flex; justify-content:space-between; gap:10px; color:#cfe0f7; }
   .rule-agg-bar { height:6px; background:#091321; border-radius:999px; overflow:hidden; margin-top:4px; }
   .rule-agg-bar i { display:block; height:100%; background:linear-gradient(90deg,#f59e0b,#ef4444); }
+
+  /* Thresholds */
   .th-toolbar { align-items:center; margin-bottom:10px; }
+  .th-toolbar .field { flex:1; }
   .th-toolbar input[type=text] { padding:9px 11px; font-size:12px; border-radius:9px; }
   .pill { font-size:12px; padding:5px 10px; border-radius:999px; border:1px solid #2b3b57; color:#9fb2cf; background:#091321; white-space:nowrap; }
   .pill.active { border-color:#14b8a6; color:#a7f3d0; background:#0f2a27; }
-  .th-group { margin-bottom:14px; }
-  .th-group h4 { margin:10px 0 6px; font-size:12px; color:#93c5fd; letter-spacing:.02em; }
+  .th-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; max-height:340px; overflow:auto; padding-right:4px; }
+  .th-item { background:var(--card); border:1px solid #1e2d47; border-radius:10px; padding:8px 10px; }
+  .th-item .k { font-size:11px; color:#7f95b5; word-break:break-all; }
+  .th-item .l { font-size:12px; color:#cfe0f7; margin:2px 0 4px; line-height:1.4; }
+  .th-item input[type=number], .th-item input[type=text], .th-item select { width:100%; padding:6px 8px; font-size:12px; border-radius:8px; }
   .th-item .note { font-size:11px; color:#7f95b5; margin:4px 0 0; line-height:1.45; }
   .th-item.modified { border-color:#0f766e; box-shadow:inset 0 0 0 1px rgba(45,212,191,.2); }
   .th-item .th-modified-flag { display:none; margin-left:6px; font-size:10px; color:#a7f3d0; background:#0f2a27; border:1px solid #2b6b5d; border-radius:4px; padding:0 4px; }
   .th-item.modified .th-modified-flag { display:inline-block; }
+  .th-group { margin-bottom:14px; }
+  .th-group h4 { margin:10px 0 6px; font-size:12px; color:#93c5fd; letter-spacing:.02em; }
   .th-group.hidden, .th-item.hidden { display:none; }
-  .brand-preview { margin-top:14px; border:1px dashed #334e72; border-radius:12px; padding:14px; background:#0a1424; }
+
+  /* Branding, schedule, backup */
+  .brand-preview { margin-top:12px; border:1px dashed #334e72; border-radius:12px; padding:12px 14px; background:#0a1424; }
   .brand-preview .bp-bar { display:flex; align-items:center; gap:8px; font-weight:800; font-size:13px; }
   .brand-preview .bp-bar img { max-height:26px; max-width:120px; }
-  .brand-preview h3 { margin:8px 0 4px; font-size:17px; }
-  .brand-preview p { margin:0; font-size:11px; color:#9fb2cf; }
-  #brandPreviewHint { margin-top:6px; font-size:11px; color:#fca5a5; min-height:16px; }
+  .brand-preview h3 { margin:8px 0 4px; font-size:16px; }
+  .brand-preview p { margin:0; font-size:11px; color:#9fb2cf; line-height:1.55; }
+  #brandPreviewHint { margin-top:6px; font-size:11px; color:#fca5a5; min-height:0; }
   .task-edit { margin-top:10px; }
   .task-edit summary { cursor:pointer; font-size:12px; color:#93c5fd; }
-  .task-edit .edit-body { margin-top:8px; display:grid; gap:8px; }
+  .task-edit .edit-body { margin-top:8px; display:grid; gap:10px; }
   .task-edit textarea { min-height:64px; font-size:12px; padding:8px; border-radius:9px; }
   .task-edit input[type=number], .task-edit input[type=text] { padding:8px 9px; font-size:12px; border-radius:9px; }
   .task-edit .edit-grid { display:flex; gap:8px; flex-wrap:wrap; align-items:flex-end; }
   .task-edit label { font-size:11px; margin-bottom:4px; }
   .task-history { margin:6px 0 0; font-size:11px; color:#8ea2bf; line-height:1.6; }
-  .full-scan-box { margin-top:14px; background:#0b1729; border-color:#2b4a7a; }
-  .full-scan-box h3 { margin:0 0 6px; font-size:13px; color:#bfdbfe; }
-  .pro-badge { display:inline-block; margin-left:6px; padding:1px 6px; border-radius:5px; font-size:10px; font-weight:800; color:#fde68a; background:#422006; border:1px solid #92400e; vertical-align:middle; }
-  .full-scan-box .limit-list { margin:6px 0 10px; padding-left:18px; font-size:12px; color:#a9bdd9; line-height:1.65; }
-  @media (max-width:760px) { .summary { grid-template-columns:repeat(2,1fr); } .th-grid { grid-template-columns:1fr; } .results-controls input[type=text] { width:100%; } }
+  .schedule-actions { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:10px; }
+  .schedule-actions input { width:76px; padding:7px 8px; font-size:12px; border-radius:8px; }
+  .schedule-actions button { padding:7px 11px; font-size:12px; }
+  .schedule-card { margin-top:10px; }
+  .schedule-card-title { color:#dbeafe; font-weight:700; font-size:13px; line-height:1.5; }
+  .schedule-card .meta-line { margin-top:5px; }
+  .card .row.btns { margin-top:10px; }
+  #scheduleList { margin-top:10px; }
+
+  @media (max-width:900px) {
+    .form-grid.site-grid { grid-template-columns:minmax(0,1fr) 130px 130px; }
+    .form-grid.full-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .form-grid.filter-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .form-grid.threshold-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+    .scenario-strip { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  }
+  @media (max-width:700px) {
+    .wrap { padding:18px 14px 26px; }
+    .hero-top { align-items:flex-start; flex-direction:column; gap:12px; }
+    h1 { font-size:1.55rem; white-space:normal; }
+    .form-grid.site-grid, .form-grid.batch-grid, .form-grid.full-grid, .form-grid.filter-grid, .form-grid.threshold-grid { grid-template-columns:minmax(0,1fr); }
+    .summary { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .th-grid { grid-template-columns:1fr; }
+    .results-controls input[type=text] { width:100%; }
+    .scenario-strip { grid-template-columns:1fr; }
+  }
 </style>
 </head>
 <body>
 <main class="wrap">
-  <div class="eyebrow">IndexGuard Studio · Desktop M3</div>
-  <h1>打开网址，直接做一次<br>页面索引体检。</h1>
-  <p class="lead">桌面端复用与油猴版相同的本地规则引擎：56 条普适规则、43 项可调阈值、证据与修复建议、G-DIR 准入预检。支持<strong>单页体检、批量 URL、整站扫描、历史对比、定时巡检与 HTML / Markdown / JSON / PDF 报告导出</strong>，全部在本机运行。</p>
+  <header class="hero">
+    <div class="hero-top">
+      <div>
+        <div class="eyebrow">IndexGuard Studio · Desktop</div>
+        <h1>网站索引体检工作台</h1>
+      </div>
+      <div class="mode-tabs" role="tablist" aria-label="体检模式">
+        <button type="button" class="mode-tab active" data-mode="single" role="tab" aria-selected="true">单页体检</button>
+        <button type="button" class="mode-tab" data-mode="batch" role="tab" aria-selected="false">批量 URL</button>
+        <button type="button" class="mode-tab" data-mode="site" role="tab" aria-selected="false">整站扫描</button>
+      </div>
+    </div>
+    <p class="lead">本地运行 · 56 条普适规则 · 43 项可调阈值：单页体检、批量 URL、整站扫描、历史对比、定时巡检与报告导出，页面内容不上传。</p>
+  </header>
 
   <section class="panel onboard" id="onboarding" style="display:none" aria-label="快速上手">
     <h2>三步开始使用</h2>
-    <ol>
-      <li>在「单页体检」输入网址，应用会自动打开审计窗口并开始扫描。</li>
-      <li>需要检查多个页面或整站时，切换到「批量 URL」或「整站扫描」；批量框会实时校验并统计有效链接。</li>
-      <li>结果表可筛选、排序、展开问题证据；导出报告前可选择格式，报告支持品牌模板与跨页高频问题排行。</li>
-    </ol>
-    <div class="row btns">
+    <p><b>1.</b> 在「单页体检」输入网址，自动打开审计窗口并开始扫描。<b>2.</b> 多个页面用「批量 URL」，整站或大站用「整站扫描」。<b>3.</b> 结果可筛选、排序、展开证据并导出 HTML / Markdown / JSON / PDF。</p>
+    <div class="row btns" style="margin-top:0">
       <button id="sampleSiteBtn" type="button" class="secondary small">试用示例站点 https://example.com/</button>
       <button id="dismissOnboardingBtn" type="button" class="ghost small">知道了，关闭引导</button>
     </div>
   </section>
 
-  <div class="mode-tabs" role="tablist" aria-label="体检模式">
-    <button type="button" class="mode-tab active" data-mode="single" role="tab" aria-selected="true">单页体检</button>
-    <button type="button" class="mode-tab" data-mode="batch" role="tab" aria-selected="false">批量 URL</button>
-    <button type="button" class="mode-tab" data-mode="site" role="tab" aria-selected="false">整站扫描</button>
-  </div>
-
   <section class="panel" id="singlePanel">
-    <label for="url">单页体检 · 要体检的页面 URL</label>
-    <div class="row">
+    <div class="section-head">
+      <h2>单页体检</h2>
+      <span class="section-sub">打开页面后自动注入 IndexGuard 并开始扫描，仅支持 http / https</span>
+    </div>
+    <label for="url">页面 URL</label>
+    <div class="row center">
       <input id="url" type="url" placeholder="https://example.com/landing" autocomplete="off" spellcheck="false">
       <button id="open" type="button">打开并立即扫描</button>
     </div>
-    <p class="hint">打开后会新建审计窗口并自动注入 IndexGuard、打开面板、开始扫描；也可在页面右下角再次打开浮标重扫。仅支持 http/https。</p>
+    <p class="hint">扫描完成后可在审计页面右下角再次打开浮标重扫；单页能力与 IndexGuard Lite v1.6.0 共用同一份规则引擎。</p>
     <div id="status" class="status" role="status" aria-live="polite"></div>
-    <div class="grid">
-      <div class="card"><h3>同核心</h3><p>与 IndexGuard Lite v1.6.0 共用同一份规则引擎，不维护两套判据。</p></div>
-      <div class="card"><h3>本地运行</h3><p>默认不上传页面内容；匿名统计默认关闭。</p></div>
-      <div class="card"><h3>M3 · 批量与站点</h3><p>批量队列、站点发现、5 条站点级规则、快照对比与 PDF 报告。</p></div>
-    </div>
   </section>
 
   <section class="panel" id="workflowPanel" style="display:none">
-    <h2>批量 URL 与站点级扫描 <span style="font-weight:400;font-size:12px;color:#91a4c3">Pro workflow</span></h2>
-    <p class="hint" style="margin:0 0 14px">批量扫描按顺序在隐藏审计窗口中加载页面并调用同一核心；结果保存在本地，按 URL 与上次快照比较。</p>
+    <div class="section-head">
+      <h2 id="workflowTitle">批量 URL 扫描</h2>
+      <span class="section-sub" id="workflowSub">逐页加载并复用同一核心，结果保存在本地并按 URL 对比上次快照</span>
+    </div>
 
     <div id="batchInputBlock" class="mode-block">
-      <label for="batchUrls">批量 URL（每行一个，最多 50 个）</label>
-      <textarea id="batchUrls" placeholder="https://example.com/&#10;https://example.com/about" aria-label="批量 URL 列表"></textarea>
-      <div class="row wrap" style="margin-top:8px;align-items:center">
-        <div id="batchParseHint" class="hint" style="margin:0;flex:1" aria-live="polite"></div>
-        <button id="batchImportBtn" type="button" class="ghost small">导入 txt / csv</button>
-        <input id="batchFileInput" type="file" accept=".txt,.csv,text/plain,text/csv" style="display:none">
-      </div>
-    </div>
-
-    <div class="row wrap" style="margin-top:12px">
-      <div class="field mode-block" id="siteInputBlock">
-        <label for="siteUrl">站点起始 URL（读取 robots.txt / sitemap.xml，失败时回退同站链接 BFS）</label>
-        <input id="siteUrl" type="url" placeholder="https://example.com/" autocomplete="off" spellcheck="false">
-      </div>
-      <div class="field small mode-block" id="siteMaxBlock">
-        <label for="maxPages">最多页数</label>
-        <input id="maxPages" type="number" min="1" max="50" value="10">
-      </div>
-      <div class="field type">
-        <label for="pageType">页面类型</label>
-        <select id="pageType">
-          <option value="website">website</option>
-          <option value="landing">landing</option>
-          <option value="tool">tool</option>
-          <option value="game">game</option>
-        </select>
-      </div>
-    </div>
-
-    <div class="row wrap" id="siteThresholdRow" style="margin-top:12px">
-      <div class="field small">
-        <label for="thSitemapMin">sitemap 最少 URL 数（检查 lastmod）</label>
-        <input id="thSitemapMin" type="number" min="1" max="1000" placeholder="默认 50" data-site-threshold="seo.sitemapMinUrlsForLastmod">
-      </div>
-      <div class="field small">
-        <label for="thOrphanShare">孤儿页占比上限（0–1）</label>
-        <input id="thOrphanShare" type="number" step="0.01" min="0" max="1" placeholder="默认 0.1" data-site-threshold="seo.orphanShareMax">
-      </div>
-      <div class="field small">
-        <label for="thCrawlDepth">最大点击深度</label>
-        <input id="thCrawlDepth" type="number" min="1" max="6" placeholder="默认 3" data-site-threshold="seo.crawlDepthMax">
-      </div>
-      <div class="field small">
-        <label for="thDupTitle">重复标题最少页数</label>
-        <input id="thDupTitle" type="number" min="2" max="10" placeholder="默认 2" data-site-threshold="seo.dupTitleMinCount">
-      </div>
-      <div class="field small">
-        <label for="thThinShare">薄页占比上限（0–1）</label>
-        <input id="thThinShare" type="number" step="0.01" min="0" max="1" placeholder="默认 0.1" data-site-threshold="seo.thinShareMax">
-      </div>
-      <div class="field" style="display:flex;align-items:flex-end">
-        <button id="resetSiteThresholdsBtn" type="button" class="ghost">恢复默认阈值</button>
-      </div>
-    </div>
-    <p class="hint" id="siteThresholdHint" style="margin:8px 0 0">站点级规则阈值均可留空使用默认值，或手填覆盖后重新扫描；留空项不写入覆盖。<span id="siteThresholdModified"></span></p>
-
-    <div class="panel full-scan-box" id="fullScanBox">
-      <h3>全站全量扫描 <span class="pro-badge">Pro</span><span style="font-weight:400;font-size:11px;color:#91a4c3;margin-left:6px">超过 50 页 / 1 万+ 页面使用这里</span></h3>
-      <ul class="limit-list">
-        <li>标准「抓取站点并扫描」限制：<strong>单次最多 50 页</strong>；优先读取 robots.txt 与 sitemap/sitemapindex（最多 3 个 sitemap、递归 2 层），有 sitemap 时只取起始页 + sitemap 前 N 条，<strong>不会从这些页面继续扩展链接</strong>；没有 sitemap 时才回退同站链接 BFS，最多 6 层。只扫描同域名，遵守 robots Disallow，高参页面/需要登录或表单提交的页面不会被发现。</li>
-        <li>全站全量扫描：完整展开 sitemap / sitemapindex（最多读取 200 个 sitemap 文件，单站点最多 <strong>50,000 个 URL</strong>，默认 10,000）；没有 sitemap 时从起始页开始按同站链接持续扩展到 URL 上限；逐页本地扫描并记录进度，支持暂停与断点继续；应用重启后可在本面板点「继续上次全站任务」。1 万页通常需要数小时，取决于目标站点加载速度，可关闭窗口到托盘后台运行。</li>
-        <li>全量明细保存在报告目录 <code>full-scan-results.jsonl</code>（每行一个页面的完整扫描结果），汇总报告可照常导出 HTML / Markdown / JSON / PDF。</li>
-      </ul>
-      <div class="row wrap" style="margin-top:8px;align-items:flex-end">
-        <div class="field small" style="flex:0 0 190px">
-          <label for="fullMaxUrls">最多 URL 数（1–50000）</label>
-          <input id="fullMaxUrls" type="number" min="1" max="50000" value="10000">
+      <div class="scan-card" id="batchCard">
+        <div class="scan-card-head">
+          <h3>URL 列表 <span class="tag">单次最多 50 条</span></h3>
+          <button id="batchImportBtn" type="button" class="ghost small">导入 txt / csv</button>
+          <input id="batchFileInput" type="file" accept=".txt,.csv,text/plain,text/csv" style="display:none">
         </div>
-        <div class="row btns" style="margin-top:0">
-          <button id="fullScanBtn" type="button" class="secondary">开始全站全量扫描（Pro）</button>
-          <button id="fullScanPauseBtn" type="button" class="ghost" disabled>暂停全站扫描</button>
-          <button id="fullScanResumeBtn" type="button" class="ghost" style="display:none">继续上次全站任务</button>
-          <button id="fullScanDiscardBtn" type="button" class="ghost" style="display:none">清空未完成任务</button>
+        <label for="batchUrls">批量 URL（每行一个）</label>
+        <textarea id="batchUrls" rows="5" placeholder="https://example.com/&#10;https://example.com/about" aria-label="批量 URL 列表"></textarea>
+        <div id="batchParseHint" class="hint" style="margin:8px 0 0" aria-live="polite"></div>
+        <div class="row center" id="batchOptions" style="margin-top:12px;gap:12px;align-items:flex-end">
+          <div class="field" id="pageTypeBlock" style="flex:0 0 150px">
+            <label for="pageType">页面类型</label>
+            <select id="pageType">
+              <option value="website">website</option>
+              <option value="landing">landing</option>
+              <option value="tool">tool</option>
+              <option value="game">game</option>
+            </select>
+          </div>
+        </div>
+        <div class="action-bar">
+          <button id="batchBtn" type="button">批量扫描 URL</button>
         </div>
       </div>
-      <div id="fullScanStatus" class="status" role="status" aria-live="polite"></div>
-      <div id="fullScanResult" class="meta-line"></div>
     </div>
 
-    <details class="panel" id="pageThresholdsPanel" style="margin-top:14px;background:#0c1728">
-      <summary>页面级阈值（43 项，可选；支持搜索、自动保存）</summary>
-      <div class="row wrap th-toolbar">
-        <div class="field" style="flex:1"><input id="pageThresholdSearch" type="text" placeholder="搜索阈值名称、键名或说明，例如 canonical / LCP / thin" aria-label="搜索页面级阈值"></div>
-        <span id="pageThresholdModified" class="pill">已修改 0 项 · 自动保存</span>
+    <div class="scan-card" id="siteStandardCard">
+      <div class="scan-card-head">
+        <div>
+          <h3>标准站点扫描 <span class="tag">单次最多 50 页</span></h3>
+          <p class="scan-card-desc">快速检查站点主要页面，适合小站或初步排查；更大范围请用下方全站全量扫描。</p>
+        </div>
       </div>
-      <div id="pageThresholdFields"></div>
-      <div class="row btns">
-        <button id="resetPageThresholdsBtn" type="button" class="ghost">恢复默认页面阈值</button>
-        <span id="pageThresholdStatus" class="hint" style="margin:0"></span>
+      <div class="form-grid site-grid" id="siteFormRow">
+        <div class="field mode-block" id="siteInputBlock">
+          <label for="siteUrl" title="站点起始 URL（标准与全站扫描共用）">站点起始 URL</label>
+          <input id="siteUrl" type="url" placeholder="https://example.com/" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="field mode-block" id="siteMaxBlock">
+          <label for="maxPages" title="标准站点扫描最多页数（1–50）">最多页数（1–50）</label>
+          <input id="maxPages" type="number" min="1" max="50" value="10">
+        </div>
+      </div>
+      <div class="action-bar">
+        <button id="siteBtn" type="button" class="secondary">抓取站点并扫描</button>
+      </div>
+    </div>
+
+    <details class="panel sub-panel" id="siteThresholdPanel">
+      <summary>站点级阈值（5 项，留空用默认，修改自动保存）</summary>
+      <div class="form-grid threshold-grid" id="siteThresholdRow">
+        <div class="field">
+          <label for="thSitemapMin" title="sitemap 最少 URL 数（检查 lastmod）">sitemap 最少 URL</label>
+          <input id="thSitemapMin" type="number" min="1" max="1000" placeholder="默认 50" data-site-threshold="seo.sitemapMinUrlsForLastmod">
+        </div>
+        <div class="field">
+          <label for="thOrphanShare" title="孤儿页占比上限（0–1）">孤儿页占比上限</label>
+          <input id="thOrphanShare" type="number" step="0.01" min="0" max="1" placeholder="默认 0.1" data-site-threshold="seo.orphanShareMax">
+        </div>
+        <div class="field">
+          <label for="thCrawlDepth" title="最大点击深度（1–6）">最大点击深度</label>
+          <input id="thCrawlDepth" type="number" min="1" max="6" placeholder="默认 3" data-site-threshold="seo.crawlDepthMax">
+        </div>
+        <div class="field">
+          <label for="thDupTitle" title="重复标题最少页数（2–10）">重复标题最少页数</label>
+          <input id="thDupTitle" type="number" min="2" max="10" placeholder="默认 2" data-site-threshold="seo.dupTitleMinCount">
+        </div>
+        <div class="field">
+          <label for="thThinShare" title="薄页占比上限（0–1）">薄页占比上限</label>
+          <input id="thThinShare" type="number" step="0.01" min="0" max="1" placeholder="默认 0.1" data-site-threshold="seo.thinShareMax">
+        </div>
+      </div>
+      <div class="row btns" style="margin-top:10px">
+        <button id="resetSiteThresholdsBtn" type="button" class="ghost small">恢复默认阈值</button>
+        <span id="siteThresholdHint" class="hint" style="margin:0">留空项不写入覆盖；当前使用情况：<span id="siteThresholdModified"></span></span>
       </div>
     </details>
 
-    <div class="row btns">
-      <button id="batchBtn" type="button">批量扫描 URL</button>
-      <button id="siteBtn" type="button" class="secondary">抓取站点并扫描</button>
-      <button id="cancelBatchBtn" type="button" class="ghost" disabled>取消当前扫描</button>
-      <button id="retryFailedBtn" type="button" class="ghost" disabled>仅重试失败页面</button>
+    <div class="scan-card pro-card" id="fullScanBox">
+      <div class="scan-card-head">
+        <div>
+          <h3>全站全量扫描 <span class="pro-badge">Pro</span></h3>
+          <p class="scan-card-desc">大站、无 sitemap、指定栏目或外部清单都在这里：最高 50,000 URL，支持暂停与断点续扫。</p>
+        </div>
+        <span class="tag">1 万页约数小时</span>
+      </div>
+      <div class="scenario-strip">
+        <div class="scenario-chip"><b>大站全量</b>完整展开 sitemap / sitemapindex</div>
+        <div class="scenario-chip"><b>无 sitemap / SPA</b>按同站链接与深度持续扩展</div>
+        <div class="scenario-chip"><b>指定栏目</b>包含 / 排除路径，跳过参数页</div>
+        <div class="scenario-chip"><b>外部清单</b>粘贴或导入 URL / sitemap XML</div>
+      </div>
+      <div class="form-grid full-grid">
+        <div class="field">
+          <label for="fullSource" title="自动优先 sitemap，无 sitemap 走链接；也可指定仅 sitemap、同站链接或 URL 清单">扫描来源</label>
+          <select id="fullSource">
+            <option value="auto">自动（优先 sitemap）</option>
+            <option value="sitemap">仅 sitemap</option>
+            <option value="links">同站链接（无 sitemap / SPA）</option>
+            <option value="list">URL 清单（粘贴 / 导入）</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="fullMaxUrls" title="最多 URL 数（1–50000）">最多 URL 数（1–50000）</label>
+          <input id="fullMaxUrls" type="number" min="1" max="50000" value="10000">
+        </div>
+        <div class="field">
+          <label for="fullIntervalMs" title="每页加载后等待与节流时间（0–10000 毫秒）">每页间隔（毫秒）</label>
+          <input id="fullIntervalMs" type="number" min="0" max="10000" step="50" value="300">
+        </div>
+        <div class="field">
+          <label for="fullMaxDepth" title="仅同站链接模式生效（0–10）">链接深度（0–10）</label>
+          <input id="fullMaxDepth" type="number" min="0" max="10" value="4">
+        </div>
+      </div>
+
+      <div id="fullUrlListBlock" hidden style="margin-top:12px">
+        <div class="row center" style="justify-content:space-between">
+          <label for="fullUrlList" style="margin:0">URL 清单（每行一个，或导入 txt / csv / sitemap XML）</label>
+          <button id="fullListImportBtn" type="button" class="ghost small">导入文件</button>
+          <input id="fullListFileInput" type="file" accept=".txt,.csv,.xml,text/plain,text/csv,application/xml" style="display:none">
+        </div>
+        <textarea id="fullUrlList" rows="4" placeholder="https://example.com/page-1&#10;https://example.com/page-2" aria-label="全站扫描 URL 清单"></textarea>
+        <div id="fullListHint" class="hint" style="margin:6px 0 0">清单模式按导入顺序扫描，不扩展站内链接；适配跨域清单，最高 50,000 条。</div>
+      </div>
+
+      <div class="form-grid filter-grid" style="margin-top:12px">
+        <div class="field">
+          <label for="fullIncludePaths" title="只扫描匹配的路径，支持 * 通配符；多个用逗号分隔">包含路径（可选，通配）</label>
+          <input id="fullIncludePaths" type="text" placeholder="如 /blog/*, /docs/*">
+        </div>
+        <div class="field">
+          <label for="fullExcludePaths" title="排除匹配的路径，支持 * 通配符；多个用逗号分隔">排除路径（可选，通配）</label>
+          <input id="fullExcludePaths" type="text" placeholder="如 /tag/*, /search/*">
+        </div>
+        <div class="field">
+          <label for="fullLastmodDays" title="只扫描 sitemap lastmod 在近 N 天内的 URL；仅 sitemap / 自动模式有效，0 为不限">近 N 天更新</label>
+          <input id="fullLastmodDays" type="number" min="0" max="3650" value="0">
+        </div>
+        <label class="check-line" for="fullSkipQuery"><input id="fullSkipQuery" type="checkbox"> 跳过带 ? 参数链接</label>
+      </div>
+
+      <div class="action-bar">
+        <button id="fullScanBtn" type="button" class="secondary">开始全站全量扫描（Pro）</button>
+        <button id="fullScanPauseBtn" type="button" class="ghost" disabled>暂停全站扫描</button>
+        <button id="fullScanResumeBtn" type="button" class="ghost" style="display:none">继续上次全站任务</button>
+        <button id="fullScanDiscardBtn" type="button" class="ghost" style="display:none">清空未完成任务</button>
+      </div>
+      <div id="fullScanStatus" class="status" role="status" aria-live="polite"></div>
+      <div id="fullScanResult" class="meta-line"></div>
+      <details class="help-details">
+        <summary>扫描限制与使用说明</summary>
+        <ul>
+          <li><strong>标准站点扫描</strong>：单次最多 50 页；优先读 robots.txt 与 sitemap（最多 3 个文件、递归 2 层），有 sitemap 时只取起始页 + 前 N 条，不继续扩展；无 sitemap 才回退同站链接 BFS，最多 6 层。只扫同域名，遵守 robots Disallow，不覆盖需要登录、表单提交或动态参数生成的页面。</li>
+          <li><strong>全站全量扫描</strong>：sitemap 最多读取 200 个文件、递归 3 层；无 sitemap 或选「同站链接」时从起始页按同站链接持续扩展，受链接深度和最多 URL 数约束；选「URL 清单」时按清单扫描、不扩展。最多 50,000 URL（默认 10,000），每页结果写入报告目录 <code>full-scan-results.jsonl</code>。</li>
+          <li><strong>筛选与增量</strong>：路径通配可限定栏目或排除标签/搜索页；勾选「跳过带 ? 参数链接」避免筛选页和分页参数膨胀；「近 N 天更新」按 sitemap lastmod 过滤（缺失 lastmod 的条目会被跳过），适合已收录站点的增量巡检。</li>
+          <li><strong>速度与中断</strong>：每页间隔越大对目标站点越友好；1 万页按 300ms 间隔预计数小时。支持暂停 / 继续 / 清空，每 25 页落盘，应用重启后自动恢复未完成任务；可最小化到托盘后台运行。</li>
+          <li><strong>定时巡检</strong>：下方定时任务支持批量 URL 与标准站点扫描（≤50 页）；全站全量任务耗时较长，当前请在此手动启动或断点续扫。</li>
+        </ul>
+      </details>
     </div>
+
     <div id="batchStatus" class="status" role="status" aria-live="polite"></div>
+    <div class="action-bar" id="runActions" hidden>
+      <button id="cancelBatchBtn" type="button" class="ghost small" disabled>取消当前扫描</button>
+      <button id="retryFailedBtn" type="button" class="ghost small" disabled>仅重试失败页面</button>
+    </div>
     <div id="progressWrap" class="progress-wrap" hidden>
       <div class="progress-track" id="progressBar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
         <div id="progressFill" class="progress-fill"></div>
@@ -327,29 +462,44 @@
 
     <div id="siteEval" class="meta-line"></div>
     <div id="exportFiles" class="meta-line"></div>
-    <div class="row wrap" style="margin-top:12px;align-items:center" role="group" aria-label="选择导出格式">
-      <span class="hint" style="margin:0">导出格式：</span>
-      <label class="hint" style="margin:0;display:inline-flex;gap:5px;align-items:center"><input id="exportFmtHtml" type="checkbox" checked> HTML</label>
-      <label class="hint" style="margin:0;display:inline-flex;gap:5px;align-items:center"><input id="exportFmtMd" type="checkbox" checked> Markdown</label>
-      <label class="hint" style="margin:0;display:inline-flex;gap:5px;align-items:center"><input id="exportFmtJson" type="checkbox" checked> JSON</label>
-      <label class="hint" style="margin:0;display:inline-flex;gap:5px;align-items:center"><input id="exportFmtPdf" type="checkbox" checked> PDF</label>
-    </div>
-    <div class="row btns">
+    <div class="export-bar" id="exportBar" role="group" aria-label="选择导出格式" hidden>
+      <span class="export-label">导出格式</span>
+      <label><input id="exportFmtHtml" type="checkbox" checked> HTML</label>
+      <label><input id="exportFmtMd" type="checkbox" checked> Markdown</label>
+      <label><input id="exportFmtJson" type="checkbox" checked> JSON</label>
+      <label><input id="exportFmtPdf" type="checkbox" checked> PDF</label>
+      <span class="spacer"></span>
       <button id="exportAllBtn" type="button" class="secondary" disabled>导出报告</button>
       <button id="openReportDirBtn" type="button" class="ghost">打开报告目录</button>
     </div>
-    <p class="hint">报告目录：<span id="reportDir">加载中…</span>。所有扫描与报告均在本机完成，不上传页面内容。</p>
+    <p class="hint" id="reportDirHint" hidden>报告目录：<span id="reportDir">加载中…</span>。所有扫描与报告均在本机完成，不上传页面内容。</p>
+
+    <details class="panel sub-panel" id="pageThresholdsPanel" style="margin-top:14px">
+      <summary>页面级阈值（43 项，可选；支持搜索、自动保存）</summary>
+      <div class="row wrap th-toolbar">
+        <div class="field"><input id="pageThresholdSearch" type="text" placeholder="搜索阈值名称、键名或说明，例如 canonical / LCP / thin" aria-label="搜索页面级阈值"></div>
+        <span id="pageThresholdModified" class="pill">已修改 0 项 · 自动保存</span>
+      </div>
+      <div id="pageThresholdFields"></div>
+      <div class="row btns">
+        <button id="resetPageThresholdsBtn" type="button" class="ghost small">恢复默认页面阈值</button>
+        <span id="pageThresholdStatus" class="hint" style="margin:0"></span>
+      </div>
+    </details>
   </section>
 
   <section class="panel" id="schedulePanel">
-    <h2>定时巡检 <span style="font-weight:400;font-size:12px;color:#91a4c3">Studio 打开期间自动执行</span></h2>
-    <p class="hint" style="margin:0 0 14px">按固定间隔自动重新扫描并导出 HTML / Markdown / JSON / PDF 报告，同时与上次快照比较。当前模式是「整站扫描」时创建站点任务，当前模式是「批量 URL」时创建批量任务；任务卡片支持编辑 URL、页数、阈值、启停与查看最近报告 / 运行历史。</p>
-    <div class="row wrap">
-      <div class="field small">
-        <label for="intervalMinutes">间隔（分钟，5–10080）</label>
+    <div class="section-head">
+      <h2>定时巡检</h2>
+      <span class="section-sub">Studio 打开期间自动执行；支持批量 URL 与标准站点扫描（≤50 页）</span>
+    </div>
+    <p class="hint" style="margin:0 0 12px">按固定间隔自动重扫并导出 HTML / Markdown / JSON / PDF 报告，与上次快照比较。任务卡片支持编辑 URL、页数、阈值、启停与查看最近报告 / 运行历史；全站全量任务请在上方手动启动或断点续扫。</p>
+    <div class="form-grid site-grid" style="grid-template-columns:150px auto;justify-content:start">
+      <div class="field">
+        <label for="intervalMinutes" title="间隔分钟（5–10080）">间隔（分钟）</label>
         <input id="intervalMinutes" type="number" min="5" max="10080" value="60">
       </div>
-      <div class="field" style="display:flex;align-items:flex-end">
+      <div class="field" style="flex:0 0 auto">
         <button id="scheduleAddBtn" type="button" class="secondary">创建定时任务</button>
       </div>
     </div>
@@ -468,14 +618,45 @@
     const isBatch = mode === 'batch';
     const show = (id, yes) => { const el = $(id); if (el) el.style.display = yes ? '' : 'none'; };
     show('batchInputBlock', isBatch);
+    show('siteStandardCard', !isBatch);
     show('siteInputBlock', !isBatch);
     show('siteMaxBlock', !isBatch);
+    show('siteThresholdPanel', !isBatch);
     show('siteThresholdRow', !isBatch);
     show('siteThresholdHint', !isBatch);
     show('fullScanBox', !isBatch);
     show('batchBtn', isBatch);
     show('siteBtn', !isBatch);
+    const pt = $('pageTypeBlock');
+    if (pt) { if (isBatch) { $('batchOptions').appendChild(pt); pt.style.flex = '0 0 150px'; } else { $('siteFormRow').appendChild(pt); pt.style.flex = ''; } }
+    const formRow = $('siteFormRow');
+    if (formRow) formRow.classList.remove('batch-grid');
+    const title = $('workflowTitle');
+    const sub = $('workflowSub');
+    if (title) title.textContent = isBatch ? '批量 URL 扫描' : '整站扫描';
+    if (sub) sub.textContent = isBatch ? '逐页加载并复用同一核心，结果保存在本地并按 URL 对比上次快照' : '标准扫描单次最多 50 页；大站、指定栏目、无 sitemap 或外部清单请用全站全量扫描';
+    syncFullSourceFields();
   }
+  function syncFullSourceFields() {
+    const sourceEl = $('fullSource');
+    if (!sourceEl) return;
+    const source = sourceEl.value;
+    const listBlock = $('fullUrlListBlock');
+    if (listBlock) listBlock.hidden = source !== 'list';
+    const depthEl = $('fullMaxDepth');
+    if (depthEl) { const depthOn = source === 'links' || source === 'auto'; depthEl.disabled = !depthOn; depthEl.title = depthOn ? '同站链接 / 无 sitemap 回退时最多扩展几层（0–10）' : '仅同站链接或自动模式生效'; }
+    const lastmodEl = $('fullLastmodDays');
+    if (lastmodEl) { lastmodEl.disabled = source === 'links' || source === 'list'; lastmodEl.title = '按 sitemap lastmod 过滤，仅 sitemap / 自动模式有效'; }
+  }
+  function updateFullListHint() {
+    const el = $('fullListHint');
+    if (!el) return;
+    const lines = String($('fullUrlList').value || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+    el.textContent = lines.length
+      ? `已填写 ${lines.length} 条 URL；超过「最多 URL 数」时只扫描前面的条目。`
+      : '清单模式按导入顺序扫描，不扩展站内链接；适配跨域清单，最高 50,000 条。';
+  }
+
   function initOnboarding() {
     try {
       if (!localStorage.getItem(ONBOARDING_KEY)) $('onboarding').style.display = 'block';
@@ -493,6 +674,38 @@
     $('url').focus();
   });
   document.querySelectorAll('.mode-tab').forEach((tab) => tab.addEventListener('click', () => applyMode(tab.getAttribute('data-mode'))));
+  $('fullSource').addEventListener('change', syncFullSourceFields);
+  $('fullUrlList').addEventListener('input', updateFullListHint);
+  $('fullListImportBtn').addEventListener('click', () => $('fullListFileInput').click());
+  $('fullListFileInput').addEventListener('change', (event) => {
+    const file = event.target.files && event.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = String(reader.result || '');
+      const found = [];
+      if (/\.xml$/i.test(file.name) || /<loc\b/i.test(text)) {
+        const re = /<loc>\s*([^<]+?)\s*<\/loc>/gi;
+        let m;
+        while ((m = re.exec(text))) found.push(m[1].replace(/&amp;/g, '&').trim());
+      } else {
+        for (const line of text.split(/\r?\n/)) {
+          const trimmed = line.trim().replace(/^["']|["']$/g, '');
+          if (!trimmed) continue;
+          const m = trimmed.match(/https?:\/\/[^\s,"']+/i);
+          if (m) found.push(m[0]);
+        }
+      }
+      const existing = $('fullUrlList').value.trim();
+      const merged = existing ? `${existing}\n${found.join('\n')}` : found.join('\n');
+      $('fullUrlList').value = merged;
+      updateFullListHint();
+      $('fullSource').value = 'list';
+      syncFullSourceFields();
+      event.target.value = '';
+    };
+    reader.readAsText(file);
+  });
 
   /* ---------- Progress bar ---------- */
   function showProgress(state) {
@@ -616,11 +829,13 @@
     const isFull = !!(lastReport && lastReport.fullScan);
     const failed = lastReport && lastReport.summary ? Number(lastReport.summary.failed || 0) : 0;
     btn.disabled = busy || !failed || isFull;
+    if (!btn.disabled) $('runActions').hidden = false;
     btn.textContent = (!isFull && failed) ? `仅重试失败页面（${failed}）` : '仅重试失败页面';
     updateButtonTitles();
   }
   function setBusy(value, activeBtnId) {
     busy = value;
+    if (value) $('runActions').hidden = false;
     $('batchBtn').disabled = value;
     $('siteBtn').disabled = value;
     $('fullScanBtn').disabled = value;
@@ -716,7 +931,7 @@
     box.innerHTML = '';
     if (!d) { box.hidden = true; return; }
     box.hidden = false;
-    const sourceLabel = d.source === 'sitemap' ? 'sitemap.xml' : d.source === 'links' ? '站内链接 BFS' : (d.source || '未知');
+    const sourceLabel = d.source === 'sitemap' ? 'sitemap.xml' : d.source === 'links' ? '站内链接 BFS' : d.source === 'list' ? '导入 URL 清单' : (d.source || '未知');
     const rendered = (d.notes || []).some((n) => String(n).includes('rendered fallback used'));
     const chips = [
       ['发现来源', sourceLabel],
@@ -726,6 +941,9 @@
       ['跳过 Disallow', `${d.disallowedSkipped || 0} 个`],
       ['拟扫描页面', `${Array.isArray(d.urls) ? d.urls.length : '—'} 页`],
     ];
+    if (d.filteredOut) chips.push(['路径/参数过滤', `${d.filteredOut} 个`]);
+    if (d.lastmodFilteredOut) chips.push(['lastmod 过滤', `${d.lastmodFilteredOut} 个`]);
+    if (d.truncated) chips.push(['截断', '已达到最多 URL 数']);
     if (rendered) chips.push(['渲染回退', '已使用（SPA 动态链接）']);
     for (const [k, v] of chips) {
       const chip = document.createElement('span'); chip.className = 'chip';
@@ -886,6 +1104,8 @@
       siteEl.textContent = '';
     }
     $('exportFiles').textContent = '';
+    $('exportBar').hidden = false;
+    $('reportDirHint').hidden = false;
     setBusy(false);
     updateRetryButton();
   }
@@ -1216,6 +1436,8 @@
     renderDiscovery(result.discovery ? { ...result.discovery, urls: new Array(result.totalPlanned || s.total || 0), source: result.source } : null);
     $('fullScanResult').textContent = `全站结果：共 ${result.totalPlanned || s.total} 个 URL（来源 ${result.source}），已扫描 ${s.total} 页；全量明细保存在报告目录 ${result.detailFile || 'full-scan-results.jsonl'}（每行一个页面的完整结果）${(result.failedSamples || []).length ? `；失败示例：${result.failedSamples.slice(0, 3).map((x) => x.url).join('、')}` : ''}。可点击下方「导出报告」导出汇总报告。`;
     $('exportFiles').textContent = '';
+    $('exportBar').hidden = false;
+    $('reportDirHint').hidden = false;
     $('batchStatus').textContent = `全站全量扫描完成：成功 ${s.ok}/${s.total} 页，失败 ${s.failed} 页${(result.failedSamples || []).length ? '（失败示例已记录）' : ''}。`;
     $('batchStatus').className = `status${s.failed ? '' : ' ok'}`;
     setBusy(false);
@@ -1233,9 +1455,31 @@
   async function runFullScan(resume = false) {
     if (busy) return;
     const startUrl = $('siteUrl').value.trim();
-    if (!resume && !startUrl) { setFullStatus('请先填写站点起始 URL'); $('siteUrl').focus(); return; }
+    const scanMode = $('fullSource').value || 'auto';
+    const urlList = $('fullUrlList').value.trim();
+    if (!resume) {
+      if (scanMode === 'list') {
+        if (!urlList) { setFullStatus('请粘贴 URL 清单或点击「导入文件」。'); $('fullUrlList').focus(); return; }
+      } else if (!startUrl) {
+        setFullStatus('请先填写站点起始 URL');
+        $('siteUrl').focus();
+        return;
+      }
+    }
     const maxUrls = Number($('fullMaxUrls').value);
     if (!resume && (!Number.isFinite(maxUrls) || maxUrls < 1 || maxUrls > 50000)) { setFullStatus('最多 URL 数需在 1–50000 之间。'); $('fullMaxUrls').focus(); return; }
+    const rawInterval = Number($('fullIntervalMs').value);
+    const settleMs = Number.isFinite(rawInterval) ? Math.max(0, Math.min(10000, rawInterval)) : 300;
+    const rawDepth = Number($('fullMaxDepth').value);
+    const maxDepth = Number.isFinite(rawDepth) ? Math.max(0, Math.min(10, rawDepth)) : 4;
+    const rawDays = Number($('fullLastmodDays').value);
+    const lastmodDays = Number.isFinite(rawDays) ? Math.max(0, Math.min(3650, rawDays)) : 0;
+    const filters = {
+      includePatterns: $('fullIncludePaths').value.trim(),
+      excludePatterns: $('fullExcludePaths').value.trim(),
+      skipQuery: $('fullSkipQuery').checked,
+      lastmodDays,
+    };
     setBusy(true, 'fullScanBtn');
     lastReport = null;
     lastDiscovery = null;
@@ -1249,6 +1493,11 @@
     const result = await api.fullScanStart({
       startUrl,
       maxUrls,
+      scanMode,
+      maxDepth,
+      settleMs,
+      filters,
+      urlList,
       pageType: $('pageType').value,
       thresholdOverrides: readSiteThresholds(),
       pageThresholdOverrides: currentPageThresholdOverrides(),
@@ -1598,11 +1847,9 @@
     }
     for (const task of tasks) {
       const card = document.createElement('div');
-      card.className = 'card';
-      card.style.marginTop = '10px';
+      card.className = 'card schedule-card';
       const title = document.createElement('div');
-      title.style.color = '#dbeafe';
-      title.style.fontWeight = '700';
+      title.className = 'schedule-card-title';
       title.textContent = `${task.kind === 'site' ? '站点' : '批量'} · ${task.startUrl || (task.urls && task.urls[0]) || '—'}`;
       card.appendChild(title);
       const meta = document.createElement('div');

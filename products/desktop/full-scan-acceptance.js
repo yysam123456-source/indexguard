@@ -78,7 +78,8 @@ app.whenReady().then(async () => {
     if (pathname === '/sitemap.xml') return send(res, 200, 'application/xml', `<?xml version="1.0"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><sitemap><loc>${base}/sitemap-1.xml</loc></sitemap><sitemap><loc>${base}/sitemap-2.xml</loc></sitemap></sitemapindex>`);
     if (pathname === '/sitemap-1.xml') {
       const items = [];
-      for (let i = 1; i <= 25; i += 1) items.push(`<url><loc>${base}/p/${i}</loc><lastmod>2026-12-30</lastmod></url>`);
+      const recent = new Date().toISOString();
+      for (let i = 1; i <= 25; i += 1) items.push(`<url><loc>${base}/p/${i}</loc><lastmod>${recent}</lastmod></url>`);
       items.push(`<url><loc>${base}/p/1</loc></url>`); // duplicate
       items.push(`<url><loc>${base}/private/secret</loc></url>`); // disallowed
       items.push('<url><loc>https://example.org/other-host</loc></url>'); // cross host
@@ -89,6 +90,10 @@ app.whenReady().then(async () => {
       for (let i = 26; i <= 53; i += 1) items.push(`<url><loc>${base}/p/${i}</loc></url>`);
       return send(res, 200, 'application/xml', `<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${items.join('')}</urlset>`);
     }
+    if (pathname === '/links/') return send(res, 200, 'text/html; charset=utf-8', `<!doctype html><html><head><title>Links Home</title><meta name="description" content="links"></head><body><a href="/links/a">A</a><a href="/links/b">B</a><a href="/links/tag/x">Tag</a><a href="/links/param?x=1">Param</a><a href="https://example.org/out">Out</a></body></html>`);
+    if (pathname === '/links/a') return send(res, 200, 'text/html; charset=utf-8', `<!doctype html><html><head><title>Links A</title><meta name="description" content="links"></head><body><a href="/links/a/child">Child</a></body></html>`);
+    if (pathname === '/links/b') return send(res, 200, 'text/html; charset=utf-8', `<!doctype html><html><head><title>Links B</title><meta name="description" content="links"></head><body><a href="/links/a">Dup</a><a href="/links/b?q=2">Query</a></body></html>`);
+    if (pathname === '/links/tag/x' || pathname === '/links/a/child' || pathname === '/links/param') return send(res, 200, 'text/html; charset=utf-8', pageHtml(base, 99));
     if (pathname === '/') return send(res, 200, 'text/html; charset=utf-8', pageHtml(base, 0));
     const m = pathname.match(/^\/p\/(\d+)$/);
     if (m) return send(res, 200, 'text/html; charset=utf-8', pageHtml(base, Number(m[1])));
@@ -110,6 +115,60 @@ app.whenReady().then(async () => {
     assert(!full.urls.some((u) => u.includes('/private/') || u.includes('example.org')), `disallowed/cross-host leaked: ${full.urls.filter((u) => u.includes('/private/') || u.includes('example.org'))}`);
     const capped = await crawler.discoverFullSiteUrls(`${BASE}/`, { maxUrls: 10 });
     assert(capped.urls.length === 10 && capped.truncated === true, `maxUrls cap mismatch: len=${capped.urls.length} truncated=${capped.truncated}`);
+  });
+
+  await runTest(results, '站点发现：包含/排除路径通配、跳过参数与 lastmod 增量过滤', async () => {
+    const filtered = await crawler.discoverFullSiteUrls(`${BASE}/`, { maxUrls: 500, includePatterns: '/p/2*', excludePatterns: '/p/26*, /p/27*' });
+    assert(filtered.source === 'sitemap', `filtered source mismatch: ${filtered.source}`);
+    assert(filtered.urls.length === 10, `include/exclude expected start + 9 entries, got ${filtered.urls.length}`);
+    assert(filtered.filteredOut === 44, `filteredOut expected 44 (unique URLs), got ${filtered.filteredOut}`);
+    assert(filtered.urls.includes(`${BASE}/p/2`) && filtered.urls.includes(`${BASE}/p/20`) && filtered.urls.includes(`${BASE}/p/29`), `included URLs missing: ${filtered.urls.join(',')}`);
+    assert(!filtered.urls.includes(`${BASE}/p/1`) && !filtered.urls.includes(`${BASE}/p/26`) && !filtered.urls.includes(`${BASE}/p/27`), 'excluded URL leaked');
+    const recent = await crawler.discoverFullSiteUrls(`${BASE}/`, { maxUrls: 500, lastmodDays: 7 });
+    assert(recent.lastmodFilteredOut === 28, `lastmodFilteredOut expected 28, got ${recent.lastmodFilteredOut}`);
+    assert(recent.sitemapUrlCount === 25 && recent.urls.length === 26, `lastmod recent expected 25 entries + start, got ${recent.sitemapUrlCount}/${recent.urls.length}`);
+    const capped = await crawler.discoverFullSiteUrls(`${BASE}/`, { maxUrls: 10 });
+    assert(capped.truncated === true, 'explicit truncated flag');
+    const q = await crawler.discoverFullSiteUrls(`${BASE}/`, { maxUrls: 500, skipQuery: true });
+    assert(q.urls.every((u) => !u.includes('?')), 'skipQuery should keep queryless sitemap URLs');
+    const none = await crawler.discoverFullSiteUrls(`${BASE}/`, { maxUrls: 500, includePatterns: '/not-matched/*' });
+    assert(none.urls.length === 0 && none.sitemapRawCount === 53 && none.filteredOut === 53, `filtered-all should yield 0 URLs without links fallback: ${JSON.stringify({ urls: none.urls.length, raw: none.sitemapRawCount, filteredOut: none.filteredOut })}`);
+    const startedNone = await executeDashboard(`window.indexguardDesktop.fullScanStart({ startUrl:${JSON.stringify(`${BASE}/`)}, scanMode:'auto', maxUrls:50, filters:{includePatterns:'/not-matched/*'}, settleMs:10, pageType:'website' })`);
+    assert(startedNone && startedNone.ok === false && String(startedNone.error).includes('筛选后没有可扫描的 URL'), `expected filter-all error, got ${JSON.stringify(startedNone)}`);
+  });
+
+  await runTest(results, '同站链接模式：无 sitemap 场景按深度扩展并应用排除/参数过滤', async () => {
+    const started = await executeDashboard(`window.indexguardDesktop.fullScanStart({ startUrl:${JSON.stringify(`${BASE}/links/`)}, scanMode:'links', maxUrls:50, maxDepth:1, filters:{includePatterns:'/links/*', excludePatterns:'/links/tag/*', skipQuery:true}, settleMs:10, pageType:'website' })`);
+    assert(started && started.ok, `links full scan start failed: ${JSON.stringify(started)}`);
+    const done = await poll(async () => {
+      const st = await executeDashboard(`window.indexguardDesktop.fullScanStatus()`);
+      return st && st.job && st.job.status === 'done' ? st.job : null;
+    }, 60000, 'links mode completion');
+    assert(done.source === 'links' && done.discovery && done.discovery.seedOnly === true, `links source mismatch: ${JSON.stringify({ source: done.source, seedOnly: done.discovery && done.discovery.seedOnly })}`);
+    assert(done.maxDepth === 1, `maxDepth not persisted: ${done.maxDepth}`);
+    assert(done.totalPlanned === 3 && done.completed === 3 && done.ok === 3, `links expected 3 pages (start+a+b), got planned=${done.totalPlanned} done=${done.completed}`);
+    const detailFile = path.join(reportDir, 'full-scan-results.jsonl');
+    const records = fs.readFileSync(detailFile, 'utf8').trim().split(/\r?\n/).map((l) => JSON.parse(l));
+    const urls = records.map((r) => r.url);
+    assert(urls.length === 3, `links detail line count expected 3, got ${urls.length}`);
+    assert(urls.some((u) => u.endsWith('/links/a')) && urls.some((u) => u.endsWith('/links/b')), `links URLs missing a/b: ${urls.join(',')}`);
+    assert(!urls.some((u) => u.includes('/tag/') || u.includes('?') || u.includes('/child') || u.includes('example.org')), `links filter leaked: ${urls.join(',')}`);
+    await executeDashboard(`window.indexguardDesktop.fullScanDiscard()`);
+  });
+
+  await runTest(results, 'URL 清单模式：大批量清单跳过扩展，去重并应用排除规则', async () => {
+    const listText = [`${BASE}/p/1`, `${BASE}/p/2`, `${BASE}/p/3`, `${BASE}/p/4`, `${BASE}/p/4`].join('\n');
+    const started = await executeDashboard(`window.indexguardDesktop.fullScanStart({ scanMode:'list', urlList:${JSON.stringify(listText)}, maxUrls:100, filters:{excludePatterns:'/p/3'}, settleMs:10, pageType:'website' })`);
+    assert(started && started.ok, `list full scan start failed: ${JSON.stringify(started)}`);
+    const done = await poll(async () => {
+      const st = await executeDashboard(`window.indexguardDesktop.fullScanStatus()`);
+      return st && st.job && st.job.status === 'done' ? st.job : null;
+    }, 60000, 'list mode completion');
+    assert(done.source === 'list' && done.completed === 3 && done.totalPlanned === 3, `list expected 3 pages after exclude/dedupe, got source=${done.source} completed=${done.completed} planned=${done.totalPlanned}`);
+    const detailFile = path.join(reportDir, 'full-scan-results.jsonl');
+    const records = fs.readFileSync(detailFile, 'utf8').trim().split(/\r?\n/).map((l) => JSON.parse(l));
+    assert(records.length === 3 && !records.some((r) => r.url.endsWith('/p/3')), `list detail mismatch: ${records.map((r) => r.url).join(',')}`);
+    await executeDashboard(`window.indexguardDesktop.fullScanDiscard()`);
   });
 
   await runTest(results, 'Pro 门禁：INDEXGUARD_ENFORCE_PRO=1 且未授权时拒绝全站扫描', async () => {
