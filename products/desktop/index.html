@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IndexGuard Studio</title>
+<style>
+  :root { --bg:#0b1220; --panel:#101b2e; --line:#22304a; --ink:#e6eefc; --muted:#91a4c3; --accent:#34d399; --accent2:#22d3ee; }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; background:radial-gradient(circle at 20% 0%,#123a35 0,transparent 38%),radial-gradient(circle at 100% 20%,#14304f 0,transparent 42%),var(--bg); color:var(--ink); font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",Segoe UI,sans-serif; }
+  .wrap { max-width:880px; margin:0 auto; padding:56px 28px 44px; }
+  .eyebrow { display:inline-flex; align-items:center; gap:8px; border:1px solid #2b6b5d; color:#a7f3d0; background:#0f2a27; padding:4px 10px; border-radius:999px; font-size:12px; letter-spacing:.08em; text-transform:uppercase; }
+  h1 { font-size:2.4rem; line-height:1.15; margin:18px 0 12px; letter-spacing:-.02em; }
+  .lead { color:#b8c7df; font-size:1.05rem; line-height:1.7; max-width:720px; margin:0 0 28px; }
+  .panel { background:linear-gradient(180deg,rgba(16,27,46,.96),rgba(12,21,36,.96)); border:1px solid var(--line); border-radius:18px; padding:22px; box-shadow:0 24px 60px rgba(0,0,0,.28); }
+  label { display:block; font-size:13px; color:var(--muted); margin-bottom:8px; }
+  .row { display:flex; gap:10px; }
+  input[type=url] { flex:1; min-width:0; background:#091321; color:var(--ink); border:1px solid #2b3b57; border-radius:12px; padding:13px 14px; font-size:15px; outline:none; }
+  input[type=url]:focus { border-color:#2dd4bf; box-shadow:0 0 0 3px rgba(45,212,191,.14); }
+  button { border:0; border-radius:12px; padding:13px 18px; font-size:14px; font-weight:700; cursor:pointer; color:#06231d; background:linear-gradient(135deg,var(--accent),var(--accent2)); white-space:nowrap; }
+  button:disabled { opacity:.55; cursor:wait; }
+  .hint { font-size:12px; color:var(--muted); line-height:1.6; margin:10px 0 0; }
+  .status { min-height:22px; margin-top:12px; font-size:13px; color:#fca5a5; }
+  .status.ok { color:#86efac; }
+  .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-top:18px; }
+  .card { background:rgba(15,23,42,.62); border:1px solid #1e2d47; border-radius:14px; padding:14px 15px; }
+  .card h3 { margin:0 0 6px; font-size:14px; color:#dbeafe; }
+  .card p { margin:0; color:var(--muted); font-size:12px; line-height:1.55; }
+  .foot { display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-top:22px; color:#6f84a3; font-size:12px; }
+  .foot a { color:#7dd3fc; text-decoration:none; }
+  @media (max-width:720px) { .wrap { padding:34px 18px; } h1 { font-size:1.9rem; } .row { flex-direction:column; } .grid { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <div class="eyebrow">IndexGuard Studio · Desktop Base</div>
+  <h1>打开网址，直接做一次<br>页面索引体检。</h1>
+  <p class="lead">桌面壳复用与油猴版相同的本地规则引擎：56 条普适规则、43 项可调阈值、证据与修复建议、G-DIR 准入预检、HTML / Markdown / JSON 报告。当前为商业化产品形态的基础版本，先把“输入 URL → 打开页面 → 注入扫描浮标”链路打通。</p>
+
+  <section class="panel">
+    <label for="url">要体检的页面 URL / Page URL to audit</label>
+    <div class="row">
+      <input id="url" type="url" placeholder="https://example.com/landing" autocomplete="off" spellcheck="false">
+      <button id="open" type="button">打开并注入 IndexGuard</button>
+    </div>
+    <p class="hint">打开后会新建一个审计窗口，并在页面加载完成后注入 IndexGuard 浮标；点击浮标里的「开始扫描」即可。仅支持 http/https。</p>
+    <div id="status" class="status" role="status" aria-live="polite"></div>
+    <div class="grid">
+      <div class="card"><h3>同核心</h3><p>与 IndexGuard Lite v1.4.0 共用同一份规则引擎，不维护两套判据。</p></div>
+      <div class="card"><h3>本地运行</h3><p>默认不上传页面内容；匿名统计默认关闭。</p></div>
+      <div class="card"><h3>商业化预留</h3><p>后续站点级爬取、批量任务、报告工作台与授权校验将在这个桌面壳上扩展。</p></div>
+    </div>
+  </section>
+
+  <div class="foot">
+    <span>Core version: <strong id="version">loading…</strong></span>
+    <span><a href="#" id="github">GitHub / Issues</a> · <a href="#" id="homepage">产品主页</a></span>
+  </div>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const statusEl = $('status');
+  const button = $('open');
+  const setStatus = (text, ok = false) => { statusEl.textContent = text; statusEl.className = `status${ok ? ' ok' : ''}`; };
+
+  window.indexguardDesktop.coreVersion().then((v) => { $('version').textContent = `v${v}`; });
+  window.indexguardDesktop.onAuditError((message) => setStatus(`注入失败 / Injection failed: ${message}`));
+  $('github').addEventListener('click', (event) => { event.preventDefault(); window.indexguardDesktop.openExternal('https://github.com/yysam123456-source/indexguard'); });
+  $('homepage').addEventListener('click', (event) => { event.preventDefault(); window.indexguardDesktop.openExternal('https://yysam123456-source.github.io/indexguard/'); });
+
+  async function openAudit() {
+    const url = $('url').value.trim();
+    if (!url) { setStatus('请先输入网址 / Enter a URL first'); $('url').focus(); return; }
+    button.disabled = true;
+    setStatus('正在打开审计窗口并注入 IndexGuard…');
+    const result = await window.indexguardDesktop.openAudit(url);
+    button.disabled = false;
+    if (!result || !result.ok) { setStatus(`打开失败 / Failed: ${result && result.error || 'unknown error'}`); return; }
+    setStatus(`已打开：${result.url}。请在审计窗口右下角点击 IndexGuard 浮标开始扫描。`, true);
+  }
+  button.addEventListener('click', openAudit);
+  $('url').addEventListener('keydown', (event) => { if (event.key === 'Enter') openAudit(); });
+</script>
+</body>
+</html>

@@ -27,6 +27,13 @@
 
 3. 打开任意网页 → 点右下角 IndexGuard 浮标 → 「开始扫描」。
 
+## 产品形态 / Product forms
+
+- **Community Userscript**：`indexguard-lite.user.js`，免费单页本地体检（当前主形态）。
+- **Pro Chrome Extension**：`products/chrome-extension/`，MV3 基础壳，复用同一核心；`npm run build:products` 同步脚本。
+- **Studio Desktop**：`products/desktop/`，Electron 基础壳，输入 URL 后打开审计窗口并注入核心。
+- **Team / Enterprise**：规划中，路线见 [docs/commercialization-roadmap.md](docs/commercialization-roadmap.md)。
+
 ## 给谁用
 
 - **独立开发者 / 建站者 / vibe-coder**：用 AI 或模板生成的页面，上线前 30 秒自查有没有低级硬伤。
