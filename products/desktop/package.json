@@ -11,7 +11,8 @@
     "smoke:ui": "electron ui-smoke.js",
     "accept": "electron full-acceptance.js",
     "accept:extra": "electron extra-acceptance.js",
-    "accept:ux": "electron ux-acceptance.js"
+    "accept:ux": "electron ux-acceptance.js",
+    "accept:full": "electron full-scan-acceptance.js"
   },
   "devDependencies": {
     "electron": "^33.0.0"

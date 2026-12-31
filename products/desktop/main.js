@@ -2,7 +2,8 @@ const { app, BrowserWindow, ipcMain, shell, Tray, Menu, Notification, nativeImag
 const path = require('node:path');
 const fs = require('node:fs');
 const batch = require('./lib/batch');
-const { discoverSiteUrls } = require('./lib/site-crawler');
+const { discoverSiteUrls, discoverFullSiteUrls, normalizeUrl: normalizeCrawlerUrl, isDisallowed } = require('./lib/site-crawler');
+const fullScan = require('./lib/full-scan');
 const scheduler = require('./lib/scheduler');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -23,6 +24,8 @@ let lastBatchOptions = null;
 let trayHintShown = false;
 let batchRunning = false;
 let batchCancelRequested = false;
+let fullScanRunning = false;
+let fullScanPauseRequested = false;
 let scheduleTimer = null;
 let tray = null;
 let isQuitting = false;
@@ -224,6 +227,151 @@ async function runBatch(payload = {}) {
   } finally {
     batchRunning = false;
     batchCancelRequested = false;
+  }
+}
+
+async function runFullScanJob(payload = {}) {
+  if (batchRunning) throw new Error('已有扫描任务正在运行 / A scan job is already running');
+  let job = null;
+  if (payload.resume) {
+    job = fullScan.loadJob(reportDir());
+    if (!job) throw new Error('没有可继续的全站扫描任务 / No full-scan job to resume');
+    if (job.status === 'done') throw new Error('上次全站扫描已完成，请开始新任务 / Last full scan is already complete');
+    job.status = 'running';
+    if (!job.startedAt) job.startedAt = Date.now();
+  } else {
+    const startUrl = normalizeCrawlerUrl(payload.startUrl || '');
+    const maxUrls = fullScan.clampMaxUrls(payload.maxUrls);
+    sendProgress({ phase: 'full-discover', message: '正在完整读取 robots.txt / sitemap / sitemapindex…', startUrl });
+    const discovery = await discoverFullSiteUrls(startUrl, { maxUrls, onProgress: (p) => sendProgress(p) });
+    job = fullScan.newJob({
+      startUrl,
+      maxUrls,
+      pageType: payload.pageType,
+      thresholdOverrides: payload.thresholdOverrides || {},
+      pageThresholdOverrides: payload.pageThresholdOverrides || {},
+    }, discovery);
+    fullScan.clearJob(reportDir());
+    fullScan.saveJob(reportDir(), job);
+    lastBatchReport = null;
+  }
+  batchRunning = true;
+  fullScanRunning = true;
+  fullScanPauseRequested = false;
+  const settleMs = process.env.INDEXGUARD_FULL_SETTLE_MS != null ? Math.max(0, Number(process.env.INDEXGUARD_FULL_SETTLE_MS) || 0) : 300;
+  const retries = process.env.INDEXGUARD_FULL_RETRIES != null ? Math.max(0, Math.min(3, Number(process.env.INDEXGUARD_FULL_RETRIES) || 0)) : 1;
+  let sinceSave = 0;
+  try {
+    while (job.queue.length) {
+      if (fullScanPauseRequested) break;
+      const url = job.queue.shift();
+      job.current = url;
+      const startedAt = job.startedAt || Date.now();
+      const scanOptions = {
+        pageType: job.pageType,
+        settleMs,
+        loadTimeoutMs: 30000,
+        scanTimeoutMs: 25000,
+        pageThresholdOverrides: job.pageThresholdOverrides || {},
+      };
+      sendProgress({ phase: 'full-progress', index: job.completed + 1, total: job.totalPlanned, completed: job.completed, ok: job.ok, failed: job.failed, url, startedAt, elapsedMs: Date.now() - startedAt });
+      let result = await batch.scanOne(url, scanOptions);
+      let attempts = 1;
+      while (!result.ok && attempts <= retries && !fullScanPauseRequested) {
+        attempts += 1;
+        sendProgress({ phase: 'full-progress', index: job.completed + 1, total: job.totalPlanned, completed: job.completed, ok: job.ok, failed: job.failed, url, retryAttempt: attempts, startedAt, elapsedMs: Date.now() - startedAt });
+        result = await batch.scanOne(url, scanOptions);
+      }
+      result.attempts = attempts;
+      // Full-site link mode: keep expanding same-host links from every scanned page up to maxUrls.
+      if (job.source === 'links' && result.ok && Array.isArray(result.links)) {
+        const baseDepth = Number(job.depths[url] || 0);
+        for (const link of result.links) {
+          if (job.seen.length >= job.maxUrls) break;
+          let normalized;
+          try { normalized = normalizeCrawlerUrl(link); } catch (e) { continue; }
+          let parsed;
+          try { parsed = new URL(normalized); } catch (e) { continue; }
+          if (parsed.host !== job.host) continue;
+          if (isDisallowed(normalized, job.robotsRules || { disallow: [], allow: [] })) continue;
+          if (job.seen.includes(normalized)) continue;
+          job.seen.push(normalized);
+          job.depths[normalized] = baseDepth + 1;
+          job.queue.push(normalized);
+          job.totalPlanned += 1;
+        }
+      }
+      let sameHostLinks = [];
+      if (Array.isArray(result.links)) {
+        const seenLinks = new Set();
+        for (const link of result.links) {
+          if (sameHostLinks.length >= 200) break;
+          let normalized;
+          try { normalized = normalizeCrawlerUrl(link); } catch (e) { continue; }
+          try { if (new URL(normalized).host !== job.host) continue; } catch (e) { continue; }
+          if (seenLinks.has(normalized)) continue;
+          seenLinks.add(normalized);
+          sameHostLinks.push(normalized);
+        }
+      }
+      const record = {
+        ok: result.ok,
+        url: result.url,
+        finalUrl: result.finalUrl,
+        report: result.report,
+        metrics: result.metrics,
+        links: sameHostLinks,
+        error: result.error,
+        durationMs: result.durationMs,
+        attempts,
+      };
+      fullScan.appendResult(reportDir(), record);
+      job.completed += 1;
+      if (result.ok) job.ok += 1;
+      else {
+        job.failed += 1;
+        if (job.failedUrls.length < 2000) job.failedUrls.push({ url, error: result.error || 'scan failed' });
+      }
+      job.current = '';
+      sinceSave += 1;
+      if (sinceSave >= 25) { fullScan.saveJob(reportDir(), job); sinceSave = 0; }
+      sendProgress({
+        phase: result.ok ? 'full-page-done' : 'full-page-error',
+        index: job.completed, total: job.totalPlanned, completed: job.completed, ok: job.ok, failed: job.failed,
+        url, score: result.ok ? result.report.score : null, grade: result.ok ? result.report.grade : null, error: result.error || '',
+      });
+    }
+
+    if (fullScanPauseRequested) {
+      job.status = 'paused';
+      fullScan.saveJob(reportDir(), job);
+      sendProgress({ phase: 'full-paused', message: '全站扫描已暂停，进度已保存', job: fullScan.summarizeJob(job) });
+      return { ok: true, paused: true, job: fullScan.summarizeJob(job) };
+    }
+
+    job.status = 'done';
+    job.current = '';
+    fullScan.saveJob(reportDir(), job);
+    sendProgress({ phase: 'full-finalizing', message: '全站页面扫描完成，正在聚合结果并生成汇总…', completed: job.completed, total: job.totalPlanned });
+    const rawResults = fullScan.dedupeResults(fullScan.readResults(reportDir()));
+    const results = batch.enrichWithHistory(rawResults, reportDir());
+    const discovery = { ...(job.discovery || {}), source: job.source, depths: job.depths || {} };
+    let report = batch.buildBatchReport({ startUrl: job.startUrl, source: job.source, discovery, results });
+    report = fullScan.compactFullReport(report);
+    report.fullScan = true;
+    report.detailFile = 'full-scan-results.jsonl';
+    report.totalDiscovered = job.totalPlanned;
+    report.pageThresholdOverrides = job.pageThresholdOverrides || {};
+    report.siteMetrics = batch.computeSiteMetrics(job.startUrl, results, discovery);
+    report.siteEvaluation = await batch.evaluateSiteInWindow(report.siteMetrics, job.thresholdOverrides || {});
+    lastBatchReport = report;
+    const out = fullScan.publicResult(job, report);
+    sendProgress({ phase: 'full-done', message: `全站扫描完成：${report.summary.ok}/${report.summary.total} 页成功${report.summary.failed ? `，${report.summary.failed} 页失败` : ''}`, summary: report.summary, completed: job.completed, total: job.totalPlanned });
+    return out;
+  } finally {
+    batchRunning = false;
+    fullScanRunning = false;
+    fullScanPauseRequested = false;
   }
 }
 
@@ -429,6 +577,7 @@ app.whenReady().then(() => {
       assertPro('失败重试 / Retry failed');
       if (batchRunning) throw new Error('已有批量任务正在运行 / A batch job is already running');
       if (!lastBatchReport) throw new Error('尚未生成批量报告 / No batch report yet');
+      if (lastBatchReport.fullScan) throw new Error('全站全量扫描不支持仅重试失败页，请重新运行或等待后续版本 / Full-scan retry not supported');
       const failed = (lastBatchReport.pages || []).filter((p) => !p.ok).map((p) => p.url);
       if (!failed.length) return { ok: false, error: '没有失败页面可重试 / No failed pages to retry' };
       const base = lastBatchOptions || {};
@@ -443,8 +592,38 @@ app.whenReady().then(() => {
     }
   });
   ipcMain.handle('batch-cancel', () => {
+    if (fullScanRunning) {
+      fullScanPauseRequested = true;
+      return { ok: true, running: true, pausing: true };
+    }
     if (batchRunning) batchCancelRequested = true;
     return { ok: true, running: batchRunning };
+  });
+  ipcMain.handle('full-scan-status', () => {
+    const lic = licenseSummary();
+    return { ok: true, job: fullScan.summarizeJob(fullScan.loadJob(reportDir())), enforcement: lic.enforcement, pro: lic.pro };
+  });
+  ipcMain.handle('full-scan-start', async (_event, payload = {}) => {
+    try {
+      assertPro('全站全量扫描 / Full-site scan');
+      return await runFullScanJob(payload || {});
+    } catch (error) {
+      try {
+        const job = fullScan.loadJob(reportDir());
+        if (job && job.status === 'running') { job.status = 'paused'; fullScan.saveJob(reportDir(), job); }
+      } catch (e) {}
+      return { ok: false, error: String(error && error.message || error) };
+    }
+  });
+  ipcMain.handle('full-scan-pause', () => {
+    if (!fullScanRunning) return { ok: false, error: '当前没有正在运行的全站扫描 / No full-scan job running' };
+    fullScanPauseRequested = true;
+    return { ok: true, pausing: true };
+  });
+  ipcMain.handle('full-scan-discard', () => {
+    if (batchRunning) return { ok: false, error: '扫描正在运行，无法清空任务 / A scan is running' };
+    fullScan.clearJob(reportDir());
+    return { ok: true };
   });
   ipcMain.handle('open-report', async (_event, payload = {}) => {
     try {

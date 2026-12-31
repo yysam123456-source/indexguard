@@ -31,7 +31,23 @@
 
 - **Community Userscript**：`indexguard-lite.user.js`，免费单页本地体检（当前主形态）。
 - **Pro Chrome Extension**：`products/chrome-extension/`，MV3 基础壳，复用同一核心；`npm run build:products` 同步脚本。
-- **Studio Desktop**：`products/desktop/`，Electron 桌面端，除单页审计外已支持批量 URL 扫描、站点 sitemap / robots / 静态+渲染链接发现、站点级规则聚合、多快照历史趋势对比、定时巡检（部分失败标记、启停、改间隔、重启恢复）、失败重试与取消，以及 HTML / Markdown / JSON / PDF 报告导出；站点级 5 项与页面级 43 项阈值均可在界面手填覆盖或恢复默认；支持报告品牌模板（品牌名/标题/Logo/主题色/页脚）、报告自动清理、托盘常驻与系统通知、可选 Pro 授权激活（默认不锁功能，`INDEXGUARD_ENFORCE_PRO=1` 开启门禁）（UX 优化后新增单页自动注入并自动扫描、进度条/ETA/取消与失败页重试、结果搜索/筛选/排序/展开与跨页高频问题排行、页面阈值分组搜索与自动保存、模式页签、批量输入实时校验与 txt/csv 导入、站点发现可视化、定时任务卡片倒计时/运行历史/编辑、导出格式勾选与可点开报告、品牌实时预览/重置、首次引导、备份导出/导入与快捷键；全量验收 47/47 通过，v0.2.0）。macOS 本地打包产出 `dist/IndexGuard Studio.app`、`.zip`、`.dmg`；Chrome 扩展包产出 `dist/indexguard-chrome-v1.6.0.zip`。
+- **Studio Desktop**：`products/desktop/`，Electron 桌面端，除单页审计外已支持批量 URL 扫描、站点 sitemap / robots / 静态+渲染链接发现、站点级规则聚合、多快照历史趋势对比、定时巡检（部分失败标记、启停、改间隔、重启恢复）、失败重试与取消，以及 HTML / Markdown / JSON / PDF 报告导出；站点级 5 项与页面级 43 项阈值均可在界面手填覆盖或恢复默认；支持报告品牌模板（品牌名/标题/Logo/主题色/页脚）、报告自动清理、托盘常驻与系统通知、可选 Pro 授权激活（默认不锁功能，`INDEXGUARD_ENFORCE_PRO=1` 开启门禁）（UX 优化后新增单页自动注入并自动扫描、进度条/ETA/取消与失败页重试、结果搜索/筛选/排序/展开与跨页高频问题排行、页面阈值分组搜索与自动保存、模式页签、批量输入实时校验与 txt/csv 导入、站点发现可视化、定时任务卡片倒计时/运行历史/编辑、导出格式勾选与可点开报告、品牌实时预览/重置、首次引导、备份导出/导入与快捷键；全量验收 51/51 通过，v0.2.0）。macOS 本地打包产出 `dist/IndexGuard Studio.app`、`.zip`、`.dmg`；Chrome 扩展包产出 `dist/indexguard-chrome-v1.6.0.zip`。
+
+### 整站扫描：标准模式 vs 全站全量扫描（Pro）
+
+| 能力 | 标准整站扫描（免费） | 全站全量扫描（Pro） |
+| --- | --- | --- |
+| 页面上限 | 1–50 页（界面默认 10） | 1–50,000 URL，默认 10,000（界面可改） |
+| 发现方式 | robots.txt → 最多 3 个 sitemap、sitemapindex 递归 2 层、最多 6 个 map；有 sitemap 只取起始页 + 前 N 条且不做 BFS；无 sitemap 才同站链接 BFS（最多 6 层） | 完整读取 robots.txt 里的 sitemap（最多 20 个入口），sitemapindex 递归（最多 200 个 sitemap 文件、深度 3、每个索引前 100 个子项）；无 sitemap 时从起始页链接持续 BFS 扩展 |
+| 范围 | 只扫同 host；遵守 robots Disallow / Allow；不覆盖动态、表单、登录页、子域名 | 同左；按 URL 去重并过滤 robots Disallow / 跨域 |
+| 暂停与续扫 | 不支持，中途取消需重来 | 支持暂停 / 继续 / 清空，每 25 页落盘，退出后重启自动恢复未完成任务 |
+| 结果 | 页面明细与站点汇总完整写入报告 | 页面明细逐行写入 `reportDir/full-scan-results.jsonl`；汇总报告（HTML/MD/JSON）保留精简页面列表、topIssues、站点评分与站点级规则；全站报告不支持"仅重试失败页" |
+
+**一万多页的网站怎么扫**：切到「整站」模式 → 填站点起始 URL → 在「全站全量扫描（Pro）」面板把「最多 URL 数」设为 10000 或更高（硬上限 50000）→ 点「开始全站全量扫描」。1 万页按默认每页等待约 0.3 秒、失败重试 1 次，预计数小时，可最小化到托盘后台运行；中途可暂停，下次打开应用点「继续」即可断点续扫。报告目录默认是应用 `userData/reports`，可用环境变量 `INDEXGUARD_REPORT_DIR` 改。
+
+**付费点与门禁现状**：全站全量扫描属于 Pro 能力，主进程入口统一走 `assertPro('全站全量扫描 / Full-site scan')`。与桌面端其他 Pro 能力一致，默认不强制（`INDEXGUARD_ENFORCE_PRO` 不为 `1` 时免费用户也能用）；设置 `INDEXGUARD_ENFORCE_PRO=1` 后，未激活 Pro 授权会被拒绝并提示升级。授权码需管理员手工签发，自助结账尚未开放。
+
+**English**: Standard site scan is capped at 50 pages (sitemap up to 3 files / sitemapindex depth 2, or same-host BFS depth 6). **Full-site scan (Pro)** raises this to up to 50,000 URLs (default 10,000), expands up to 200 sitemap files to depth 3, skips robots-disallowed and cross-host URLs, supports pause/resume across restarts, writes per-page details to `full-scan-results.jsonl`, and keeps a compact HTML/MD/JSON summary. To scan a 10k+ page site: switch to Site mode, set the start URL and max URLs, click “Start full-site scan”; expect hours for 10k pages and keep the app running (tray is fine). Pro gating follows the same switch as other desktop Pro features (`INDEXGUARD_ENFORCE_PRO=1` enforces; default is not enforced). Self-serve checkout is not open yet; license keys are issued manually.
 - **Team / Enterprise**：规划中，路线见 [docs/commercialization-roadmap.md](docs/commercialization-roadmap.md)。
 - **授权底座（v1.6.0）**：授权码、套餐与 Worker 校验底座保留在核心中，但油猴版当前通过 `LITE_COMMERCIAL_UI = false` 隐藏许可证与套餐入口，保持免费单页体检完整；收费能力待后续阶段再启用。套餐说明见 [定价区](https://yysam123456-source.github.io/indexguard/#pricing)。
 

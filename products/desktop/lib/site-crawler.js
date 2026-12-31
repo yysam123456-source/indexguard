@@ -165,6 +165,7 @@ async function discoverSiteUrls(startRaw, maxPages = 20) {
       robotsRules = { disallow: parsed.disallow, allow: parsed.allow };
     }
   } catch (e) { result.notes.push('robots.txt 不可读'); }
+  result.robotsRules = robotsRules;
   if (!sitemapUrls.length) sitemapUrls = [origin + '/sitemap.xml'];
 
   const visitedMaps = new Set();
@@ -253,4 +254,94 @@ async function discoverSiteUrls(startRaw, maxPages = 20) {
   return result;
 }
 
-module.exports = { normalizeUrl, discoverSiteUrls, extractLinks, extractLocs, extractUrlEntries, fetchText, parseRobots, isDisallowed };
+async function discoverFullSiteUrls(startRaw, options = {}) {
+  const startUrl = normalizeUrl(startRaw);
+  const start = new URL(startUrl);
+  const origin = start.origin;
+  const limit = Math.max(1, Math.min(50000, Number.parseInt(options.maxUrls, 10) || 10000));
+  const onProgress = typeof options.onProgress === 'function' ? options.onProgress : () => {};
+  const result = {
+    startUrl, urls: [], source: 'links', seedOnly: true,
+    robotsStatus: 0, sitemapStatus: 0, sitemapUrlCount: 0, sitemapLastmodCount: 0,
+    disallowedSkipped: 0, sitemapFilesRead: 0, truncated: false, notes: [], robotsRules: { disallow: [], allow: [] },
+  };
+  let robotsRules = { disallow: [], allow: [] };
+  let sitemapUrls = [];
+  try {
+    onProgress({ phase: 'full-discover', message: '正在读取 robots.txt 与 sitemap 列表…' });
+    const robots = await fetchText(origin + '/robots.txt');
+    result.robotsStatus = robots.status;
+    if (robots.ok) {
+      const parsed = parseRobots(robots.text);
+      sitemapUrls = parsed.sitemaps;
+      robotsRules = { disallow: parsed.disallow, allow: parsed.allow };
+    }
+  } catch (e) { result.notes.push('robots.txt 不可读'); }
+  if (!sitemapUrls.length) sitemapUrls = [origin + '/sitemap.xml'];
+
+  const visitedMaps = new Set();
+  const entries = [];
+  const seenLocs = new Set();
+  const maxMaps = Math.max(1, Math.min(500, Number.parseInt(options.maxMaps, 10) || 200));
+  const maxDepth = Math.max(0, Math.min(5, Number.parseInt(options.maxDepth, 10) || 3));
+
+  async function readMap(mapUrl, depth) {
+    if (depth > maxDepth || visitedMaps.size >= maxMaps || visitedMaps.has(mapUrl)) return;
+    visitedMaps.add(mapUrl);
+    result.sitemapFilesRead += 1;
+    try {
+      onProgress({ phase: 'full-discover', message: `正在读取 sitemap（已读 ${result.sitemapFilesRead} 个，已发现 ${entries.length} 个 URL）…` });
+      const r = await fetchText(mapUrl, 20000);
+      if (depth === 0) result.sitemapStatus = r.status;
+      if (!r.ok) return;
+      const isIndex = /<sitemapindex[\s>]/i.test(r.text);
+      if (isIndex) {
+        for (const child of extractLocs(r.text).slice(0, 100)) {
+          await readMap(new URL(child, mapUrl).toString(), depth + 1);
+          if (entries.length >= limit) { result.truncated = true; break; }
+        }
+        return;
+      }
+      const list = extractUrlEntries(r.text);
+      for (const entry of list) {
+        if (entries.length >= limit) { result.truncated = true; break; }
+        try {
+          const u = new URL(entry.loc, mapUrl);
+          if (u.host !== start.host) continue;
+          u.hash = '';
+          const key = u.toString();
+          if (seenLocs.has(key)) continue;
+          if (isDisallowed(key, robotsRules)) { result.disallowedSkipped += 1; continue; }
+          seenLocs.add(key);
+          entries.push({ loc: key, lastmod: entry.lastmod });
+        } catch (e) {}
+      }
+    } catch (e) {
+      if (depth === 0) result.notes.push('sitemap 不可读');
+    }
+  }
+  for (const sm of sitemapUrls.slice(0, 20)) {
+    await readMap(sm, 0);
+    if (entries.length >= limit) { result.truncated = true; break; }
+  }
+
+  if (entries.length) {
+    const ordered = [startUrl, ...entries.map((e) => e.loc)].filter((u, i, arr) => arr.indexOf(u) === i);
+    result.urls = ordered.slice(0, limit);
+    result.source = 'sitemap';
+    result.seedOnly = false;
+    result.sitemapUrlCount = entries.length;
+    result.sitemapLastmodCount = entries.filter((e) => e.lastmod).length;
+    if (ordered.length > limit) result.truncated = true;
+    return result;
+  }
+
+  // No sitemap: start from the home URL and let the job expand same-host links as pages are scanned.
+  result.urls = [startUrl];
+  result.source = 'links';
+  result.seedOnly = true;
+  result.notes.push('未发现 sitemap，按同站链接持续扩展');
+  return result;
+}
+
+module.exports = { normalizeUrl, discoverSiteUrls, discoverFullSiteUrls, extractLinks, extractLocs, extractUrlEntries, fetchText, parseRobots, isDisallowed };

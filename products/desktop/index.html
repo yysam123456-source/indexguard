@@ -132,6 +132,10 @@
   .task-edit .edit-grid { display:flex; gap:8px; flex-wrap:wrap; align-items:flex-end; }
   .task-edit label { font-size:11px; margin-bottom:4px; }
   .task-history { margin:6px 0 0; font-size:11px; color:#8ea2bf; line-height:1.6; }
+  .full-scan-box { margin-top:14px; background:#0b1729; border-color:#2b4a7a; }
+  .full-scan-box h3 { margin:0 0 6px; font-size:13px; color:#bfdbfe; }
+  .pro-badge { display:inline-block; margin-left:6px; padding:1px 6px; border-radius:5px; font-size:10px; font-weight:800; color:#fde68a; background:#422006; border:1px solid #92400e; vertical-align:middle; }
+  .full-scan-box .limit-list { margin:6px 0 10px; padding-left:18px; font-size:12px; color:#a9bdd9; line-height:1.65; }
   @media (max-width:760px) { .summary { grid-template-columns:repeat(2,1fr); } .th-grid { grid-template-columns:1fr; } .results-controls input[type=text] { width:100%; } }
 </style>
 </head>
@@ -235,6 +239,29 @@
       </div>
     </div>
     <p class="hint" id="siteThresholdHint" style="margin:8px 0 0">站点级规则阈值均可留空使用默认值，或手填覆盖后重新扫描；留空项不写入覆盖。<span id="siteThresholdModified"></span></p>
+
+    <div class="panel full-scan-box" id="fullScanBox">
+      <h3>全站全量扫描 <span class="pro-badge">Pro</span><span style="font-weight:400;font-size:11px;color:#91a4c3;margin-left:6px">超过 50 页 / 1 万+ 页面使用这里</span></h3>
+      <ul class="limit-list">
+        <li>标准「抓取站点并扫描」限制：<strong>单次最多 50 页</strong>；优先读取 robots.txt 与 sitemap/sitemapindex（最多 3 个 sitemap、递归 2 层），有 sitemap 时只取起始页 + sitemap 前 N 条，<strong>不会从这些页面继续扩展链接</strong>；没有 sitemap 时才回退同站链接 BFS，最多 6 层。只扫描同域名，遵守 robots Disallow，高参页面/需要登录或表单提交的页面不会被发现。</li>
+        <li>全站全量扫描：完整展开 sitemap / sitemapindex（最多读取 200 个 sitemap 文件，单站点最多 <strong>50,000 个 URL</strong>，默认 10,000）；没有 sitemap 时从起始页开始按同站链接持续扩展到 URL 上限；逐页本地扫描并记录进度，支持暂停与断点继续；应用重启后可在本面板点「继续上次全站任务」。1 万页通常需要数小时，取决于目标站点加载速度，可关闭窗口到托盘后台运行。</li>
+        <li>全量明细保存在报告目录 <code>full-scan-results.jsonl</code>（每行一个页面的完整扫描结果），汇总报告可照常导出 HTML / Markdown / JSON / PDF。</li>
+      </ul>
+      <div class="row wrap" style="margin-top:8px;align-items:flex-end">
+        <div class="field small" style="flex:0 0 190px">
+          <label for="fullMaxUrls">最多 URL 数（1–50000）</label>
+          <input id="fullMaxUrls" type="number" min="1" max="50000" value="10000">
+        </div>
+        <div class="row btns" style="margin-top:0">
+          <button id="fullScanBtn" type="button" class="secondary">开始全站全量扫描（Pro）</button>
+          <button id="fullScanPauseBtn" type="button" class="ghost" disabled>暂停全站扫描</button>
+          <button id="fullScanResumeBtn" type="button" class="ghost" style="display:none">继续上次全站任务</button>
+          <button id="fullScanDiscardBtn" type="button" class="ghost" style="display:none">清空未完成任务</button>
+        </div>
+      </div>
+      <div id="fullScanStatus" class="status" role="status" aria-live="polite"></div>
+      <div id="fullScanResult" class="meta-line"></div>
+    </div>
 
     <details class="panel" id="pageThresholdsPanel" style="margin-top:14px;background:#0c1728">
       <summary>页面级阈值（43 项，可选；支持搜索、自动保存）</summary>
@@ -393,6 +420,7 @@
 
   let lastReport = null;
   let lastDiscovery = null;
+  let lastFullJob = null;
   let busy = false;
   let activeMode = 'single';
   let expandedUrls = new Set();
@@ -418,6 +446,7 @@
   const setStatus = (text, ok = false) => { statusEl.textContent = text; statusEl.className = `status${ok ? ' ok' : ''}`; };
   const setBatchStatus = (text, kind = '') => { batchStatusEl.textContent = text; batchStatusEl.className = `status${kind ? ` ${kind}` : ''}`; };
   const setScheduleStatus = (text, kind = '') => { scheduleStatusEl.textContent = text; scheduleStatusEl.className = `status${kind ? ` ${kind}` : ''}`; };
+  const setFullStatus = (text, kind = '') => { const el = $('fullScanStatus'); el.textContent = text; el.className = `status${kind ? ` ${kind}` : ''}`; };
   const fmtDuration = (ms) => {
     const sec = Math.max(0, Math.round(ms / 1000));
     return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
@@ -443,6 +472,7 @@
     show('siteMaxBlock', !isBatch);
     show('siteThresholdRow', !isBatch);
     show('siteThresholdHint', !isBatch);
+    show('fullScanBox', !isBatch);
     show('batchBtn', isBatch);
     show('siteBtn', !isBatch);
   }
@@ -539,6 +569,28 @@
       setScheduleStatus(p.message || '', p.ok ? 'ok' : '');
       showProgress({ running: false, start: progressState.start || Date.now(), total: 0, completed: 0, phase: p.ok ? 'done' : 'error', label: p.message || '' });
       progressState.running = false;
+    } else if (p.phase === 'full-discover') {
+      setFullStatus(p.message || '正在完整读取 robots.txt / sitemap / sitemapindex…', 'info');
+      showProgress({ running: true, start: progressState.phase === 'discover' && progressState.start ? progressState.start : Date.now(), total: 0, completed: 0, phase: 'discover', label: p.message || '正在发现全站 URL…' });
+    } else if (p.phase === 'full-progress') {
+      const label = p.retryAttempt ? `重试全站页面 ${p.index}/${p.total}（第 ${p.retryAttempt} 次）：${p.url}` : `全站扫描 ${p.index}/${p.total}：${p.url}`;
+      setFullStatus(`${label} · 已成功 ${p.ok} · 失败 ${p.failed}`, 'info');
+      showProgress({ running: true, start: p.startedAt || progressState.start || Date.now(), total: p.total, completed: p.completed || 0, phase: 'start', label });
+    } else if (p.phase === 'full-page-done') {
+      setFullStatus(`全站进度 ${p.completed}/${p.total}：${p.url} · ${p.score} 分（${p.grade}） · 失败 ${p.failed}`, 'ok');
+      showProgress({ running: true, start: progressState.start || Date.now(), total: p.total, completed: p.completed, phase: 'done', label: `全站进度 ${p.completed}/${p.total}：${p.url} · ${p.score} 分（${p.grade}）` });
+    } else if (p.phase === 'full-page-error') {
+      setFullStatus(`全站进度 ${p.completed}/${p.total}：${p.url} 扫描失败 · ${p.error} · 累计失败 ${p.failed}`, '');
+      showProgress({ running: true, start: progressState.start || Date.now(), total: p.total, completed: p.completed, phase: 'error', label: `全站进度 ${p.completed}/${p.total}：${p.url} 扫描失败 · ${p.error}` });
+    } else if (p.phase === 'full-finalizing') {
+      setFullStatus(p.message || '全站页面扫描完成，正在聚合结果并生成汇总…', 'info');
+      showProgress({ running: true, start: progressState.start || Date.now(), total: p.total || progressState.total, completed: p.total || progressState.completed, phase: 'done', label: p.message || '正在聚合全站结果…' });
+    } else if (p.phase === 'full-paused') {
+      setFullStatus(p.message || '全站扫描已暂停，进度已保存', 'info');
+      showProgress({ running: false, start: progressState.start || Date.now(), total: progressState.total, completed: progressState.completed, phase: 'cancelled', label: p.message || '全站扫描已暂停' });
+    } else if (p.phase === 'full-done') {
+      setFullStatus(p.message || '全站扫描完成', 'ok');
+      showProgress({ running: false, start: progressState.start || Date.now(), total: p.total || progressState.total, completed: p.total || progressState.completed, phase: 'done', label: p.message || '全站扫描完成' });
     }
   });
 
@@ -550,30 +602,39 @@
 
   /* ---------- Busy / button state ---------- */
   function updateButtonTitles() {
-    $('cancelBatchBtn').title = busy ? '取消当前正在运行的扫描' : '当前没有正在运行的扫描';
-    $('exportAllBtn').title = lastReport ? (busy ? '正在处理中' : '按勾选格式导出当前报告') : '请先完成一次批量或站点扫描';
+    $('cancelBatchBtn').title = busy ? '取消/暂停当前正在运行的扫描' : '当前没有正在运行的扫描';
+    $('exportAllBtn').title = lastReport ? (busy ? '正在处理中' : '按勾选格式导出当前报告') : '请先完成一次批量、站点或全站扫描';
+    const isFull = !!(lastReport && lastReport.fullScan);
     const failed = lastReport && lastReport.summary ? lastReport.summary.failed : 0;
-    $('retryFailedBtn').title = busy ? '正在处理中' : (failed > 0 ? `重新扫描 ${failed} 个失败页面并与当前结果合并` : '当前没有失败页面需要重试');
+    $('retryFailedBtn').title = isFull ? '全站全量任务请用「继续上次全站任务」或重新开始' : (busy ? '正在处理中' : (failed > 0 ? `重新扫描 ${failed} 个失败页面并与当前结果合并` : '当前没有失败页面需要重试'));
     $('openReportDirBtn').title = '在文件管理器中打开报告目录';
+    $('fullScanBtn').title = '按完整 sitemap / 同站链接扫描，最高 50,000 个 URL（Pro）';
+    $('fullScanPauseBtn').title = '在当前页面完成后暂停，进度会保存，可稍后继续';
   }
   function updateRetryButton() {
     const btn = $('retryFailedBtn');
+    const isFull = !!(lastReport && lastReport.fullScan);
     const failed = lastReport && lastReport.summary ? Number(lastReport.summary.failed || 0) : 0;
-    btn.disabled = busy || !failed;
-    btn.textContent = failed ? `仅重试失败页面（${failed}）` : '仅重试失败页面';
+    btn.disabled = busy || !failed || isFull;
+    btn.textContent = (!isFull && failed) ? `仅重试失败页面（${failed}）` : '仅重试失败页面';
     updateButtonTitles();
   }
   function setBusy(value, activeBtnId) {
     busy = value;
     $('batchBtn').disabled = value;
     $('siteBtn').disabled = value;
+    $('fullScanBtn').disabled = value;
+    $('fullScanPauseBtn').disabled = !value;
+    $('fullScanResumeBtn').disabled = value;
+    $('fullScanDiscardBtn').disabled = value;
     $('cancelBatchBtn').disabled = !value;
     $('exportAllBtn').disabled = value || !lastReport;
+    const btnIds = ['batchBtn', 'siteBtn', 'fullScanBtn', 'retryFailedBtn', 'exportAllBtn'];
     if (activeBtnId) {
-      ['batchBtn', 'siteBtn', 'retryFailedBtn', 'exportAllBtn'].forEach((id) => { const el = $(id); if (el) el.classList.remove('busy'); });
+      btnIds.forEach((id) => { const el = $(id); if (el) el.classList.remove('busy'); });
       if (value && $(activeBtnId)) $(activeBtnId).classList.add('busy');
     } else if (!value) {
-      ['batchBtn', 'siteBtn', 'retryFailedBtn', 'exportAllBtn'].forEach((id) => { const el = $(id); if (el) el.classList.remove('busy'); });
+      btnIds.forEach((id) => { const el = $(id); if (el) el.classList.remove('busy'); });
     }
     if (!value) progressState.running = false;
     updateRetryButton();
@@ -1112,9 +1173,125 @@
     if (result.cancelled) setBatchStatus(`站点扫描已取消：已完成 ${result.report.summary.total} 个页面。`, '');
     else setBatchStatus(`站点扫描完成：${result.report.summary.ok}/${result.report.summary.total} 个页面成功（来源：${result.report.source}）${result.report.summary.failed ? `，${result.report.summary.failed} 个失败` : ''}。`, 'ok');
   }
+  function renderFullJobState(job) {
+    lastFullJob = job || null;
+    const resumeBtn = $('fullScanResumeBtn');
+    const discardBtn = $('fullScanDiscardBtn');
+    if (job && (job.status === 'paused' || job.status === 'running')) {
+      resumeBtn.style.display = '';
+      discardBtn.style.display = '';
+      resumeBtn.textContent = `继续上次全站任务（${job.completed}/${job.totalPlanned}）`;
+      if (!busy && job.status === 'paused') {
+        setFullStatus(`发现未完成的全站任务：${job.startUrl} · 已完成 ${job.completed}/${job.totalPlanned} 页（成功 ${job.ok}，失败 ${job.failed}），剩余 ${job.remaining || 0} 页；可点「继续上次全站任务」断点续扫，或点「清空未完成任务」重新开始。`, 'info');
+      }
+    } else {
+      resumeBtn.style.display = 'none';
+      discardBtn.style.display = 'none';
+    }
+  }
+  function renderFullDone(result) {
+    const s = result.summary || {};
+    $('statPages').textContent = `${s.ok}/${s.total}`;
+    $('statFailed').textContent = String(s.failed || 0);
+    $('statScore').textContent = s.avgScore;
+    $('statIssues').textContent = s.totalIssues;
+    $('statDelta').textContent = `${s.fixed} / ${s.added}`;
+    $('batchSummary').classList.add('show');
+    $('resultsControls').hidden = true;
+    $('resultsWrap').classList.remove('show');
+    $('resultsBody').innerHTML = '';
+    expandedUrls = new Set();
+    lastReport = { fullScan: true, summary: s, topIssues: result.topIssues || [], pages: [], siteEvaluation: result.siteEvaluation || null };
+    renderRuleAgg(lastReport);
+    const site = result.siteEvaluation;
+    const siteEl = $('siteEval');
+    if (site && !site.error) {
+      const issueText = (site.issues || []).length ? ` · 站点级问题：${site.issues.map((i) => `${i.ruleId} ${i.name}`).join('；')}` : ' · 无站点级问题';
+      siteEl.textContent = `站点级规则：${site.evaluated}/${site.total} 已评估${issueText}${(site.notMeasured || []).length ? ` · 未测：${site.notMeasured.map((i) => i.ruleId).join(', ')}` : ''}`;
+    } else if (site && site.error) {
+      siteEl.textContent = `站点级规则计算失败：${site.error}`;
+    } else {
+      siteEl.textContent = '';
+    }
+    renderDiscovery(result.discovery ? { ...result.discovery, urls: new Array(result.totalPlanned || s.total || 0), source: result.source } : null);
+    $('fullScanResult').textContent = `全站结果：共 ${result.totalPlanned || s.total} 个 URL（来源 ${result.source}），已扫描 ${s.total} 页；全量明细保存在报告目录 ${result.detailFile || 'full-scan-results.jsonl'}（每行一个页面的完整结果）${(result.failedSamples || []).length ? `；失败示例：${result.failedSamples.slice(0, 3).map((x) => x.url).join('、')}` : ''}。可点击下方「导出报告」导出汇总报告。`;
+    $('exportFiles').textContent = '';
+    $('batchStatus').textContent = `全站全量扫描完成：成功 ${s.ok}/${s.total} 页，失败 ${s.failed} 页${(result.failedSamples || []).length ? '（失败示例已记录）' : ''}。`;
+    $('batchStatus').className = `status${s.failed ? '' : ' ok'}`;
+    setBusy(false);
+  }
+  async function refreshFullScanStatus() {
+    try {
+      const res = await api.fullScanStatus();
+      if (!res || !res.ok) return;
+      if (res.job) {
+        renderFullJobState(res.job);
+        if (res.job.status === 'done') setFullStatus(`最近一次全站扫描已完成：${res.job.startUrl} · ${res.job.ok}/${res.job.totalPlanned} 页成功，${res.job.failed} 页失败。`, 'ok');
+      }
+    } catch (e) {}
+  }
+  async function runFullScan(resume = false) {
+    if (busy) return;
+    const startUrl = $('siteUrl').value.trim();
+    if (!resume && !startUrl) { setFullStatus('请先填写站点起始 URL'); $('siteUrl').focus(); return; }
+    const maxUrls = Number($('fullMaxUrls').value);
+    if (!resume && (!Number.isFinite(maxUrls) || maxUrls < 1 || maxUrls > 50000)) { setFullStatus('最多 URL 数需在 1–50000 之间。'); $('fullMaxUrls').focus(); return; }
+    setBusy(true, 'fullScanBtn');
+    lastReport = null;
+    lastDiscovery = null;
+    expandedUrls = new Set();
+    $('exportAllBtn').disabled = true;
+    $('fullScanResult').textContent = '';
+    $('fullScanResumeBtn').style.display = 'none';
+    $('fullScanDiscardBtn').style.display = 'none';
+    setFullStatus(resume ? '正在继续上次全站扫描…' : '正在完整读取 robots.txt / sitemap / sitemapindex 并建立全站队列…', 'info');
+    showProgress({ running: true, start: Date.now(), total: 0, completed: 0, phase: 'discover', label: resume ? '正在继续全站扫描…' : '正在发现全站 URL…' });
+    const result = await api.fullScanStart({
+      startUrl,
+      maxUrls,
+      pageType: $('pageType').value,
+      thresholdOverrides: readSiteThresholds(),
+      pageThresholdOverrides: currentPageThresholdOverrides(),
+      resume: !!resume,
+    });
+    if (!result || !result.ok) { setFullStatus(`全站扫描失败：${result && result.error || 'unknown error'}`); setBusy(false); return; }
+    if (result.paused) {
+      renderFullJobState(result.job);
+      setFullStatus(`全站扫描已暂停：已完成 ${result.job.completed}/${result.job.totalPlanned} 页（成功 ${result.job.ok}，失败 ${result.job.failed}），进度已保存，可点「继续上次全站任务」。`, 'info');
+      setBusy(false);
+      return;
+    }
+    if (result.done) {
+      renderFullJobState(result.job);
+      renderFullDone(result);
+      return;
+    }
+    setBusy(false);
+  }
+  $('fullScanBtn').addEventListener('click', () => runFullScan(false));
+  $('fullScanResumeBtn').addEventListener('click', () => runFullScan(true));
+  $('fullScanPauseBtn').addEventListener('click', async () => {
+    if (!busy) return;
+    const res = await api.fullScanPause();
+    if (res && res.ok) setFullStatus('正在暂停全站扫描，当前页面完成后停止并保存进度…', 'info');
+    else setFullStatus('当前没有正在运行的全站扫描。');
+  });
+  $('fullScanDiscardBtn').addEventListener('click', async () => {
+    const res = await api.fullScanDiscard();
+    if (res && res.ok) {
+      lastFullJob = null;
+      $('fullScanResumeBtn').style.display = 'none';
+      $('fullScanDiscardBtn').style.display = 'none';
+      $('fullScanResult').textContent = '';
+      setFullStatus('已清空未完成的全站任务。');
+    } else {
+      setFullStatus(`清空失败：${res && res.error || 'unknown error'}`);
+    }
+  });
   async function cancelCurrentScan() {
     if (!busy) return;
-    setBatchStatus('正在取消当前扫描…', 'info');
+    if ($('fullScanBtn').classList.contains('busy')) setFullStatus('正在暂停全站扫描，当前页面完成后停止…', 'info');
+    else setBatchStatus('正在取消当前扫描…', 'info');
     await api.cancelBatch();
   }
   async function retryFailed() {
@@ -1597,6 +1774,7 @@
   updateButtonTitles();
   updateRetryButton();
   updateSiteThresholdModified();
+  refreshFullScanStatus();
 
 </script>
 </body>
