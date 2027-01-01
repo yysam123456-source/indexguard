@@ -643,12 +643,12 @@ async function handleMeta(env) {
       publicSite: '/v1/web/public/site/:shareToken',
       overview: '/v1/web/overview',
       team: '/v1/web/team',
-      billing: { plans: '/v1/billing/plans', checkout: '/v1/billing/checkout', redeem: '/v1/billing/redeem', webhook: '/v1/billing/webhook', me: '/v1/billing/me' },
+      billing: { plans: '/v1/billing/plans', checkout: '/v1/billing/checkout', redeem: '/v1/billing/redeem', webhook: '/v1/billing/webhook', me: '/v1/billing/me', portal: '/v1/billing/portal', cancel: '/v1/billing/cancel', resume: '/v1/billing/resume' },
       engine: 'server-static (rules ' + '1.1.0' + ')',
       runtimeLimits: ['no headless browser eval', 'static server probe measures HTTP/HTML/SEO signals; runtime-only rules are not_measured'],
     },
     endpoints: {
-      auth: { register: '/v1/auth/register', login: '/v1/auth/login', me: '/v1/auth/me', logout: '/v1/auth/logout' },
+      auth: { register: '/v1/auth/register', login: '/v1/auth/login', me: '/v1/auth/me', logout: '/v1/auth/logout', changePassword: '/v1/auth/change-password' },
       scans: '/v1/scans', projects: '/v1/projects', sites: '/v1/sites', jobs: '/v1/jobs',
       feedback: '/v1/feedback', benchmarks: '/v1/benchmarks',
       workers: { register: '/v1/workers/register', claim: '/v1/workers/claim', heartbeat: '/v1/workers/heartbeat', complete: '/v1/workers/complete' },
@@ -724,14 +724,39 @@ async function handleInstallHeartbeat(request, env) {
 
 // ---------- v1: user auth ----------
 
+async function authAttemptCount(env, action, key, windowMs) {
+  try {
+    const since = new Date(Date.now() - windowMs).toISOString();
+    const row = await env.DB.prepare('SELECT COUNT(*) AS n FROM auth_attempts WHERE action = ? AND key = ? AND created_at > ?').bind(action, key, since).first();
+    return row && row.n ? row.n : 0;
+  } catch { return 0; }
+}
+async function recordAuthAttempt(env, action, key) {
+  try {
+    await env.DB.prepare('INSERT INTO auth_attempts(id, action, key, created_at) VALUES(?,?,?,?)').bind(`att_${crypto.randomUUID()}`, action, key, nowIso()).run();
+  } catch {}
+}
+async function clearAuthAttempts(env, action, key) {
+  try { await env.DB.prepare('DELETE FROM auth_attempts WHERE action = ? AND key = ?').bind(action, key).run(); } catch {}
+}
+async function clientIpKey(request) {
+  const ip = request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || '';
+  return (await sha256Hex(ip.split(',')[0].trim())).slice(0, 16);
+}
+
 async function handleRegister(request, env) {
   const { data, error } = await readJsonBody(request, 16 * 1024);
   if (error) return error;
+  const ipKey = await clientIpKey(request);
+  if ((await authAttemptCount(env, 'register', ipKey, 60 * 60 * 1000)) >= 30) {
+    return json({ ok: false, error: 'too_many_attempts', retryAfterSec: 3600 }, 429);
+  }
   const email = cleanText(data.email, 254).toLowerCase();
   const password = typeof data.password === 'string' ? data.password : '';
   const name = cleanText(data.name || email.split('@')[0], 80);
   if (!EMAIL_RE.test(email)) return json({ ok: false, error: 'invalid_email' }, 400);
   if (password.length < 8 || password.length > 200) return json({ ok: false, error: 'password_too_short', minLength: 8 }, 400);
+  await recordAuthAttempt(env, 'register', ipKey);
   const existing = await env.DB.prepare('SELECT id FROM users WHERE email = ? LIMIT 1').bind(email).first();
   if (existing) return json({ ok: false, error: 'email_already_registered' }, 409);
   const now = nowIso();
@@ -752,15 +777,40 @@ async function handleLogin(request, env) {
   if (error) return error;
   const email = cleanText(data.email, 254).toLowerCase();
   const password = typeof data.password === 'string' ? data.password : '';
+  const ipKey = await clientIpKey(request);
+  const limitKey = `${email}|${ipKey}`;
+  if ((await authAttemptCount(env, 'login_fail', limitKey, 15 * 60 * 1000)) >= 15) {
+    return json({ ok: false, error: 'too_many_attempts', retryAfterSec: 900 }, 429);
+  }
   const row = await env.DB.prepare('SELECT * FROM users WHERE email = ? LIMIT 1').bind(email).first();
   if (!row || !(await verifyPassword(password, row.password_hash))) {
+    await recordAuthAttempt(env, 'login_fail', limitKey);
     return json({ ok: false, error: 'invalid_credentials' }, 401);
   }
   if (row.status && row.status !== 'active') return json({ ok: false, error: 'account_disabled' }, 403);
+  await clearAuthAttempts(env, 'login_fail', limitKey);
   const now = nowIso();
   await env.DB.prepare('UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?').bind(now, now, row.id).run();
   const session = await createSession(env, row.id);
   return json({ ok: true, user: publicUser({ ...row, last_login_at: now }), token: session.token, expiresAt: session.expiresAt });
+}
+
+async function handleChangePassword(request, env) {
+  const { auth, error } = await requireUserAuth(request, env);
+  if (error) return error;
+  const { data, error: bodyErr } = await readJsonBody(request, 16 * 1024);
+  if (bodyErr) return bodyErr;
+  const currentPassword = typeof data.currentPassword === 'string' ? data.currentPassword : '';
+  const newPassword = typeof data.newPassword === 'string' ? data.newPassword : '';
+  if (newPassword.length < 8 || newPassword.length > 200) return json({ ok: false, error: 'password_too_short', minLength: 8 }, 400);
+  if (currentPassword === newPassword) return json({ ok: false, error: 'password_unchanged' }, 400);
+  const verify = await verifyPassword(currentPassword, auth.user.password_hash);
+  if (!verify) return json({ ok: false, error: 'invalid_current_password' }, 403);
+  const now = nowIso();
+  const newHash = await hashPassword(newPassword);
+  await env.DB.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?').bind(newHash, now, auth.user.id).run();
+  await env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?').bind(auth.user.id, auth.tokenHash).run();
+  return json({ ok: true, passwordChanged: true });
 }
 
 async function handleAuthMe(request, env) {
@@ -1878,6 +1928,7 @@ async function handleRequest(request, env, ctx) {
   if (path === '/v1/auth/login' && method === 'POST') return handleLogin(request, env);
   if (path === '/v1/auth/me' && method === 'GET') return handleAuthMe(request, env);
   if (path === '/v1/auth/logout' && method === 'POST') return handleLogout(request, env);
+  if (path === '/v1/auth/change-password' && method === 'POST') return handleChangePassword(request, env);
   if (path === '/v1/me' && method === 'GET') return handleAuthMe(request, env);
   if (path === '/v1/me' && method === 'PATCH') return handleUpdateMe(request, env);
   if (path === '/v1/me/overview' && method === 'GET') return handleMeOverview(request, env);

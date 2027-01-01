@@ -115,6 +115,23 @@ tr:last-child td{border-bottom:0}
 @media (max-width:640px){.topbar-inner{padding:10px 14px;gap:10px}.brand span.brand-text{display:none}main{padding:20px 14px 60px}.grid2,.grid3,.grid4,.pricing-grid{grid-template-columns:1fr}.card{padding:18px}.hero h1{font-size:30px}}
 @media print{.topbar,.footer,.no-print{display:none!important}main{padding:0;max-width:none}.card{box-shadow:none;border-color:#ddd}}
 .rules-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}.rule-group{border:1px solid var(--line);border-radius:14px;padding:16px;background:#fff}.rule-group h3{font-size:15px;margin:0 0 4px}.rule-group .sub{margin:0 0 10px;font-size:12.5px}.rule-list{list-style:none;padding:0;margin:0;display:grid;gap:6px}.rule-list li{display:flex;gap:6px;align-items:baseline;flex-wrap:wrap;font-size:13px;line-height:1.45;margin:0}.rule-list code{font-size:11px;background:#f1f7f5;border:1px solid #dcebe5;border-radius:5px;padding:1px 5px;white-space:nowrap}.rule-list .tag{margin-left:auto}.gdir-list{border:1px solid var(--line);border-radius:14px;padding:14px 16px;background:#fff;gap:7px}.rules-features{margin-top:14px}@media (max-width:760px){.rules-grid{grid-template-columns:1fr}}
+.billing-toggle{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:999px;padding:4px;background:#f4f9f7;gap:4px}
+.billing-toggle button{border:0;background:transparent;border-radius:999px;padding:7px 14px;font-size:13px;font-weight:700;color:var(--muted);cursor:pointer;white-space:nowrap}
+.billing-toggle button.on{background:var(--brand);color:#fff;box-shadow:0 4px 12px rgba(15,139,107,.22)}
+.plan .price-note{font-size:12px;font-weight:600;color:var(--muted);margin-top:3px;min-height:18px}
+.plan .save-pill{display:inline-block;margin-left:6px;padding:2px 8px;border-radius:999px;background:#dcfce7;color:#166534;font-size:11px;font-weight:800;vertical-align:middle}
+.plan-cta{display:flex;flex-direction:column;gap:8px}
+.sub-banner{border-radius:12px;padding:12px 14px;font-size:13.5px;border:1px solid #bfe3d8;background:#ecfbf6;color:#145247;margin-bottom:14px}
+.sub-banner.warn{background:#fff7ed;border-color:#fed7aa;color:#7c2d12}
+.account-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.account-grid .card{margin:0}
+.kv{display:grid;grid-template-columns:120px minmax(0,1fr);gap:8px 12px;font-size:13.5px;margin:12px 0 0}
+.kv dt{color:var(--muted);font-weight:600}
+.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.stack{display:grid;gap:12px}
+.form-row{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.modal-card.wide{max-width:480px}
+@media (max-width:760px){.account-grid,.form-row{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -152,6 +169,10 @@ const state = {
   view: 'app',
   pricing: null,
   billing: null,
+  billingCycle: 'monthly',
+  pendingPurchase: null,
+  billingNotice: '',
+  billingPollCount: 0,
   projects: null,
   monitors: null,
   benchmarks: null,
@@ -181,12 +202,13 @@ teamTitle:'Team collaboration',teamSub:'Share a project with registered teammate
 authLogin:'Sign in',authRegister:'Create account',authEmail:'Email',authPassword:'Password',authName:'Name (optional)',authLoginBtn:'Sign in',authRegisterBtn:'Create account',switchRegister:'Need an account? Register',switchLogin:'Already have an account? Sign in',authError:'Authentication failed',mustLogin:'Please sign in first.',loggedIn:'Signed in.',loggedOut:'Signed out.',planLabel:'Plan',claimTitle:'Link browser extension to this account',claimSub:'Paste the claim link token copied from the IndexGuard userscript Settings. Existing anonymous scan summaries and future activity will be linked to your account.',claimToken:'Claim token (igi_…)',claimBtn:'Link installation',claimAuto:'Claim token detected in the link, linking automatically…',claimOk:'Installation linked. Linked scans:',claimFail:'Could not link installation',
 shareNotFound:'This shared report does not exist or sharing was turned off.',sharedScan:'Shared page audit',sharedSite:'Shared site scan',tryYourself:'Run your own audit',poweredBy:'Powered by IndexGuard',
 genericError:'Something went wrong. Please try again.',invalidUrl:'Enter a valid public http(s) URL.',networkError:'Network error. Check your connection and try again.',copied:'Copied.',back:'Back',loading:'Loading…',noData:'No data yet.',actionFailed:'Action failed',language:'Language',
-footer:'IndexGuard Web · zero-download workbench · data policy: behavior + scan summaries stored by default; report content, DOM and screenshots never stored.'
+footer:'IndexGuard Web · zero-download workbench · data policy: behavior + scan summaries stored by default; report content, DOM and screenshots never stored.',
+regTitle:'Create your free account',authPurchaseHint:'Create an account or sign in to continue to checkout: {plan} · {cycle}.',confirmPassword:'Confirm password',passwordMismatch:'Passwords do not match.',authEmailTaken:'This email is already registered. Sign in instead.',tooManyAttempts:'Too many attempts. Please wait a few minutes and try again.',invalidCredentials:'Incorrect email or password.',passwordTooShort:'Password must be at least 8 characters.',billingCycle:'Billing cycle',monthly:'Monthly',yearly:'Yearly',perYear:'/ year',billedYearly:'Billed yearly',save2Months:'2 months free',pricingSignInHint:'Choose a plan, then sign in or create an account — checkout continues automatically in the same flow.',checkoutSuccessTitle:'Payment received',checkoutSuccessBody:'Your plan is activating. This page refreshes automatically.',checkoutSyncing:'Confirming your payment…',manageBilling:'Manage billing',cancelAtPeriodEnd:'Cancels at period end',renewsOn:'Renews',cancelsOn:'Cancels on',billingStatus:'Subscription status',billingHistory:'Billing history',noBillingHistory:'No billing history yet.',eventCol:'Event',amountCol:'Amount',dateCol:'Date',planCol:'Plan',changePassword:'Change password',currentPassword:'Current password',newPassword:'New password',confirmNewPassword:'Confirm new password',savePassword:'Update password',passwordChanged:'Password updated. Other sessions were signed out.',invalidCurrentPassword:'Current password is incorrect.',cancelSubscription:'Cancel at period end',resumeSubscription:'Resume subscription',cancelSubscriptionConfirm:'Cancel your subscription at the end of the current billing period?',cancelScheduled:'Cancellation scheduled for the end of the current period.',resumed:'Subscription resumed.',portalOpening:'Opening billing portal…',portalUnavailable:'Billing portal is unavailable right now. You can cancel or resume the subscription below.',noSubscription:'No active card subscription. Upgrades and billing history appear here after checkout.',billingNoticeCanceled:'Checkout cancelled. No charge was made.',syncingPlan:'Confirming payment with Stripe…',upgradeTo:'Upgrade to {plan}',switchPlanHint:'You already have an active subscription — manage it here.',billingEventsEmpty:'No payments or invoices yet.'
 },
 zh: {
 navScan:'网页体检',navSite:'整站扫描',navHistory:'历史',navMonitors:'监控',navBenchmarks:'公开基准',navPricing:'定价',navTeam:'团队',
 login:'登录',logout:'退出',account:'账号',register:'注册',
-badge:'零下载 Web 工作台',heroTitle:'页面不收录？打开就白屏？投稿总被拒？',heroSub:'两分钟查出真正原因，并告诉你怎么修。IndexGuard 把会让搜索不收录、用户流失、审核不过的 7 层 56 个具体问题逐条揪出来，每条都给实测值、当前阈值、修复步骤和复测方法；另附 10 项 G-DIR 目录准入预检，投稿前先知道 ADMIT / REVIEW / REJECT。',point1:'不用猜：每条问题直接告诉你哪里错、为什么影响收录或体验、怎么改、改完怎么复测。',point2:'不止查收录：JS 报错、首帧/帧率/长任务、WebGPU/触屏/横竖屏降级、robots/sitemap、内容、内链与混合内容一起查；网站/落地页/游戏/工具页自适应。',point3:'行为事件与扫描摘要默认留存用于基准；报告正文、DOM、截图绝不上传存储。',
+badge:'零下载 Web 工作台 · 不用装客户端',heroTitle:'页面不收录？打开就白屏？投稿总被拒？',heroSub:'两分钟查出真正原因，并告诉你怎么修。IndexGuard 把会让搜索不收录、用户流失、审核不过的 7 层 56 个具体问题逐条揪出来，每条都给实测值、当前阈值、修复步骤和复测方法；另附 10 项 G-DIR 目录准入预检，投稿前先知道 ADMIT / REVIEW / REJECT。',point1:'不用猜：每条问题直接告诉你哪里错、为什么影响收录或体验、怎么改、改完怎么复测。',point2:'不止查收录：JS 报错、首帧/帧率/长任务、WebGPU/触屏/横竖屏降级、robots/sitemap、内容、内链与混合内容一起查；网站/落地页/游戏/工具页自适应。',point3:'行为事件与扫描摘要默认留存用于基准；报告正文、DOM、截图绝不上传存储。',
 rulesTitle:'到底查什么：7 层 56 条规则 + 10 项 G-DIR 准入',rulesSub:'收录只是 L5 的一层。IndexGuard 覆盖访问部署、页面运行与稳定性、性能体验、兼容降级、索引/内容/结构化数据、站点质量与内链、安全——51 条单页规则 + 5 条站点级规则，每条都有证据、阈值与修复步骤；网站 / 落地页 / 游戏 / 工具页四类页面自适应。',gdirTitle:'G-DIR 目录准入预检（10 项）',gdirSub:'按目录站审核口径输出 ADMIT 准入 / REVIEW 需人工复核 / REJECT 拒绝；启发式项标低置信度，无法机测项明确要求人工复核。',scenTitle:'三个典型场景，一看就知道用在哪',scen1Title:'新页面两周还不收录？',scen1:'查清是不是 noindex、canonical 指错、robots.txt 全站封锁或挡住 sitemap、薄页、H1/描述、JSON-LD 缺失、sitemap 死链在拖后腿。',scen2Title:'工具页、小游戏用户打开白屏？',scen2:'定位 JS 未捕获错误、控制台报错、首帧空白或过慢、帧率不足、长任务、WebGPU 不可用且无 WebGL2 回退，以及触屏和横竖屏异常。',scen3Title:'投目录、导航站总被拒？',scen3:'G-DIR 按审核口径查直达页、iframe 嵌入、全站 HTTPS、登录墙/付费墙/年龄门、触屏与英文文案，投稿前先知道 ADMIT / REVIEW / REJECT。',scen4Title:'改完怎么确认真的修好？',scen4:'每条问题都有修复步骤和复测方法；历史快照对比前后变化，Web 工作台按时云端复扫，失败、D 级或评分回退通过 Webhook 告警。',beyondTitle:'不止单页体检',beyond1Title:'43 项阈值可调',beyond1:'所有数值阈值默认给值；可手填、搜索、恢复默认、导入导出，修改后就地重算，无需重扫。',beyond2Title:'报告与证据链',beyond2:'HTML / Markdown / JSON 报告、打印 PDF、公开分享链接；逐条误报/忽略/已修复反馈与 CSAT。',beyond3Title:'批量、整站、历史、定时',beyond3:'油猴：批量 ≤10 URL、同源静态站点 ≤50 页、历史 30×10、浏览器内定时 ≤3；Web 整站最高 50,000 页（默认 10,000），可续跑、取消、仅重试失败页。',beyond4Title:'云端监控、团队、基准',beyond4:'单页/整站监控（每 6 小时 / 每天 / 每周）+ Webhook 告警、团队角色、公开行业基准与云端历史。',rulesScope:'边界说明：服务端静态体检不能执行 JS，WebGPU、FPS、首帧、控制台错误、LCP/CLS、长任务等运行期指标会标为“未测”，由油猴版在真实页面实测。IndexGuard 不承诺搜索引擎一定收录，也不是外链或关键词排名工具。',pageUrl:'页面 URL',scanPlaceholder:'https://example.com/page',scanBtn:'开始网页体检',scanning:'体检中…',pageType:'页面类型',ptWebsite:'网站',ptLanding:'落地页',ptGame:'游戏',ptTool:'工具页',example:'示例',privacyShort:'服务端静态体检覆盖 HTTP、HTML、SEO、robots/sitemap；仅真实浏览器才能测的运行指标会明确标为未测。',
 reportTitle:'体检结果',score:'评分',grade:'等级',verdict:'准入结论',issues:'问题',passed:'通过',notMeasured:'未测',coverage:'规则覆盖率',share:'分享报告',copyReport:'复制 JSON',print:'打印 / PDF',newScan:'再扫一页',fixSteps:'怎么修',evidence:'证据',verify:'复测方法',severity:'严重度',noIssues:'已测信号中没有触发失败规则。',reportSaved:'报告已保存。点“分享报告”可生成公开链接。',loginForHistory:'登录后可保存云端历史并运行整站扫描。',notMeasuredNote:'WebGPU/WebGL、FPS、首帧、控制台错误、长任务等运行期指标需要真实浏览器，服务端不会编造结果。',shareCreated:'分享链接已生成：',shareCopyHint:'复制链接：',measuredMetrics:'实测值',usedThresholds:'使用阈值',
 siteTitle:'整站扫描',siteSub:'支持 sitemap 或同站链接发现页面，云端分片续跑。免费版最多 50 页；Pro 最多 50,000 页（默认 10,000 页）。',siteLogin:'登录后才能开始整站扫描。',siteUrl:'站点 URL',mode:'发现方式',modeAuto:'自动（sitemap + 链接）',modeSitemap:'仅 sitemap',modeCrawl:'同站链接 BFS',maxPages:'最多页数',maxDepth:'链接深度（0–10）',include:'包含路径通配（逗号分隔）',exclude:'排除路径通配（逗号分隔）',skipQuery:'跳过带查询参数的 URL',includeSubs:'包含子域名',startSite:'开始整站扫描',siteRunning:'整站扫描中…',discovered:'已发现',scanned:'已扫描',failed:'失败',avgScore:'平均分',current:'当前 URL',cancel:'取消扫描',retryFailed:'仅重试失败页',pagesTable:'问题最多的页面',urlCol:'URL',statusCol:'状态',scoreCol:'评分',issuesCol:'问题数',httpCol:'HTTP',ttfbCol:'TTFB',topIssues:'主要问题',siteSummary:'站点摘要',batchIssues:'站点级规则',siteComplete:'整站扫描完成',sitePartial:'整站扫描完成，但有失败页',siteLimitHint:'需要扫描超过 50 页？升级 Pro 可扫 10,000 页（上限 50,000 页）。',shareSite:'分享整站报告',stepTime:'云端正在处理下一批页面…',noPages:'还没有发现页面。',
@@ -198,7 +220,8 @@ teamTitle:'团队协作',teamSub:'与已注册的团队成员共享项目（团�
 authLogin:'登录',authRegister:'注册',authEmail:'邮箱',authPassword:'密码',authName:'姓名（可选）',authLoginBtn:'登录',authRegisterBtn:'注册并进入',switchRegister:'没有账号？去注册',switchLogin:'已有账号？去登录',authError:'认证失败',mustLogin:'请先登录。',loggedIn:'已登录。',loggedOut:'已退出。',planLabel:'套餐',claimTitle:'关联浏览器插件到当前账号',claimSub:'粘贴从 IndexGuard 油猴脚本「设置」里复制的认领令牌，已有匿名扫描摘要和后续活动会关联到你的账号。',claimToken:'认领令牌（igi_…）',claimBtn:'关联本机安装',claimAuto:'检测到认领链接令牌，正在自动关联…',claimOk:'关联成功，已关联扫描数：',claimFail:'关联安装失败',
 shareNotFound:'分享报告不存在或已关闭分享。',sharedScan:'分享的网页体检',sharedSite:'分享的整站扫描',tryYourself:'自己跑一次体检',poweredBy:'由 IndexGuard 提供',
 genericError:'操作失败，请重试。',invalidUrl:'请输入可公开访问的 http(s) URL。',networkError:'网络异常，请检查连接后重试。',copied:'已复制。',back:'返回',loading:'加载中…',noData:'暂无数据。',actionFailed:'操作失败',language:'语言',
-footer:'IndexGuard Web · 零下载工作台 · 数据口径：行为事件与扫描摘要默认留存；报告正文、DOM、截图不上传不存储。'
+footer:'IndexGuard Web · 零下载工作台 · 数据口径：行为事件与扫描摘要默认留存；报告正文、DOM、截图不上传不存储。',
+regTitle:'创建免费账号',authPurchaseHint:'注册或登录后将继续结账：{plan} · {cycle}。',confirmPassword:'确认密码',passwordMismatch:'两次输入的密码不一致。',authEmailTaken:'该邮箱已注册，请直接登录。',tooManyAttempts:'尝试次数过多，请等待几分钟后再试。',invalidCredentials:'邮箱或密码错误。',passwordTooShort:'密码至少需要 8 位。',billingCycle:'计费周期',monthly:'月付',yearly:'年付',perYear:'/ 年',billedYearly:'按年计费',save2Months:'省 2 个月',pricingSignInHint:'选择套餐后登录或注册，结账会在同一流程里自动继续。',checkoutSuccessTitle:'支付成功',checkoutSuccessBody:'套餐正在激活，页面会自动刷新。',checkoutSyncing:'正在确认支付结果…',manageBilling:'管理订阅',cancelAtPeriodEnd:'当前周期结束后取消',renewsOn:'续费日期',cancelsOn:'到期取消日期',billingStatus:'订阅状态',billingHistory:'账单记录',noBillingHistory:'暂无账单记录。',eventCol:'事件',amountCol:'金额',dateCol:'时间',planCol:'套餐',changePassword:'修改密码',currentPassword:'当前密码',newPassword:'新密码',confirmNewPassword:'确认新密码',savePassword:'更新密码',passwordChanged:'密码已更新，其他设备上的登录已退出。',invalidCurrentPassword:'当前密码不正确。',cancelSubscription:'期末取消订阅',resumeSubscription:'恢复订阅',cancelSubscriptionConfirm:'确认在当前计费周期结束后取消订阅？',cancelScheduled:'已安排在当前计费周期结束后取消。',resumed:'订阅已恢复。',portalOpening:'正在打开订阅管理…',portalUnavailable:'订阅管理暂不可用，可在下方直接取消或恢复订阅。',noSubscription:'还没有生效的在线订阅。升级并完成结账后，这里会显示订阅状态与账单记录。',billingNoticeCanceled:'已取消结账，没有产生扣款。',syncingPlan:'正在向 Stripe 确认支付结果…',upgradeTo:'升级到 {plan}',switchPlanHint:'你已有生效中的订阅，请在这里管理。',billingEventsEmpty:'还没有支付或发票记录。'
 }};
 const NAV_TABS = [['/app','navScan'],['/site','navSite'],['/history','navHistory'],['/monitors','navMonitors'],['/benchmarks','navBenchmarks'],['/pricing','navPricing'],['/team','navTeam']];
 const PAGE_TYPE_KEYS = {website:'ptWebsite',landing:'ptLanding',game:'ptGame',tool:'ptTool'};
@@ -225,7 +248,7 @@ function statusTag(s){ const cls = s === 'done' || s === 'ok' ? 'ok' : s === 'fa
 function gradeClass(g){ return g === 'A' ? 'ok' : g === 'D' ? 'bad' : 'warn'; }
 function routePath(){ return location.pathname.replace(/\/+$/,'') || '/'; }
 function activeTab(){ const p = routePath(); if(p.startsWith('/share/')) return ''; if(p === '/' || p === '/app' || p.startsWith('/app/')) return '/app'; const found = NAV_TABS.find(x => p === x[0] || p.startsWith(x[0] + '/')); return found ? found[0] : '/app'; }
-function navigate(path){ if(location.pathname !== path) history.pushState({}, '', path); closeModal(); render(); window.scrollTo(0,0); }
+function navigate(path){ if(location.pathname !== path) history.pushState({}, '', path); state.billingNotice = ''; state.billingSyncSession = ''; state.billingPollCount = 0; closeModal(); render(); window.scrollTo(0,0); }
 
 function renderHeader(){
   const tab = activeTab();
@@ -233,7 +256,7 @@ function renderHeader(){
   $('#langEn').classList.toggle('on', state.lang === 'en'); $('#langZh').classList.toggle('on', state.lang === 'zh');
   $('#authArea').innerHTML = state.user
     ? '<button class="btn alt sm" type="button" data-action="account">'+esc(state.user.name || state.user.email) + ' · ' + esc(t('planLabel')) + ' ' + esc((state.user.plan || 'free').toUpperCase()) + '</button> <button class="btn ghost sm" type="button" data-action="logout">'+esc(t('logout'))+'</button>'
-    : '<button class="btn sm" type="button" data-action="open-auth">'+esc(t('login'))+'</button>';
+    : '<button class="btn ghost sm" type="button" data-action="open-auth" data-mode="login">'+esc(t('login'))+'</button><button class="btn sm" type="button" data-action="open-auth" data-mode="register">'+esc(t('register'))+'</button>';
 }
 function scoreRing(score){ const pct = Math.max(0, Math.min(100, Number(score) || 0)); return '<div class="score-ring" style="--pct:'+pct+'"><span>'+esc(score == null ? '—' : score)+'</span></div>'; }
 function issueCard(it, opts){
@@ -451,23 +474,36 @@ async function renderBenchmarks(){
 }
 
 async function renderPricing(){
-  let plans = state.pricing; if(!plans){ plans = await api('/v1/billing/plans'); state.pricing = plans; }
+  const qp = new URLSearchParams(location.search);
+  if(qp.get('billing') === 'cancelled'){ state.billingNotice = t('billingNoticeCanceled'); try { history.replaceState({}, '', '/pricing'); } catch(e){} }
+  let plans = state.pricing; if(!plans){ plans = await api('/v1/billing/plans'); if(plans && plans.ok) state.pricing = plans; }
   if(!plans || !plans.ok) return '<div class="card"><div class="notice bad">'+esc(t('genericError'))+'</div></div>';
   let me = state.billing; if(!me && state.user){ me = await api('/v1/billing/me'); if(me && me.ok) state.billing = me; }
   const current = state.user ? (state.user.plan || 'free') : '';
+  const cycle = state.billingCycle === 'yearly' ? 'yearly' : 'monthly';
   const planNames = {free:t('planFree'),pro:t('planPro'),team:t('planTeam'),enterprise:t('planEnterprise')};
   const cards = plans.plans.map(p => {
-    const w = p.web || {}; const price = p.id === 'enterprise' ? (state.lang==='zh'?'定制':'Custom') : (p.priceMonthlyCents === 0 ? '$0' : '$' + (p.priceMonthlyCents/100));
+    const w = p.web || {};
+    let priceHtml;
+    if(p.id === 'enterprise'){ priceHtml = '<div class="price">'+esc(state.lang==='zh'?'定制':'Custom')+'</div><div class="price-note">'+esc(state.lang==='zh'?'按需联系支持':'Contact support')+'</div>'; }
+    else if(p.id === 'free'){ priceHtml = '<div class="price">$0</div><div class="price-note">'+esc(state.lang==='zh'?'永久免费':'Free forever')+'</div>'; }
+    else if(cycle === 'yearly' && p.priceYearlyCents != null){ priceHtml = '<div class="price">$'+esc(p.priceYearlyCents/100)+' <small>'+esc(t('perYear'))+'</small>'+(p.id==='pro'?'<span class="save-pill">'+esc(t('save2Months'))+'</span>':'')+'</div><div class="price-note">'+esc(t('billedYearly'))+' · $'+esc(p.priceYearlyCents/100)+' / '+(state.lang==='zh'?'每年':'year')+'</div>'; }
+    else { priceHtml = '<div class="price">$'+esc((p.priceMonthlyCents||0)/100)+' <small>'+esc(t('perMonth'))+'</small></div><div class="price-note">&nbsp;</div>'; }
     const feats = state.lang === 'zh'
-      ? [w.sitePages + ' ' + t('pageLimit'), w.monitors + ' ' + t('monitorLimit'), (p.id==='free'?'单页核心 + 50 页整站':'Pro 级自动化') , (w.team?'团队协作':'个人使用')]
+      ? [w.sitePages + ' ' + t('pageLimit'), w.monitors + ' ' + t('monitorLimit'), (p.id==='free'?'单页核心 + 50 页整站':'Pro 级自动化'), (w.team?'团队协作':'个人使用')]
       : [w.sitePages + ' ' + t('pageLimit'), w.monitors + ' ' + t('monitorLimit'), (p.id==='free'?'Single-page core + 50-page site':'Pro automation'), (w.team?'Team collaboration':'Individual')];
-    return '<div class="card plan '+(p.id===current?'current':'')+'"><div class="row between"><h3>'+esc(planNames[p.id] || p.name)+'</h3>'+(p.id===current?'<span class="tag ok">'+esc(t('currentPlan'))+'</span>':'')+'</div><div class="price">'+esc(price)+(p.id!=='enterprise'?' <small>'+esc(t('perMonth'))+'</small>':'')+'</div><ul>'+feats.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>'
-      + (p.id !== 'free' && p.id !== 'enterprise' && p.id !== current ? '<button class="btn sm" style="width:100%" data-action="upgrade" data-plan="'+esc(p.id)+'">'+esc(t('upgrade'))+'</button>' : '')
-      + '</div>';
+    const cta = p.id !== 'free' && p.id !== 'enterprise' && p.id !== current
+      ? '<button class="btn sm" style="width:100%" data-action="upgrade" data-plan="'+esc(p.id)+'" data-cycle="'+esc(cycle)+'">'+esc(t('upgradeTo',{plan:planNames[p.id] || p.name}))+'</button>'
+      : '';
+    return '<div class="card plan '+(p.id===current?'current':'')+'"><div class="row between"><h3>'+esc(planNames[p.id] || p.name)+'</h3>'+(p.id===current?'<span class="tag ok">'+esc(t('currentPlan'))+'</span>':'')+'</div>'+priceHtml+'<ul>'+feats.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul><div class="plan-cta">'+cta+'</div></div>';
   }).join('');
-  return '<section class="card"><h2>'+esc(t('pricingTitle'))+'</h2><p class="sub">'+esc(t('pricingSub'))+'</p><div class="pricing-grid">'+cards+'</div>'
-    + '<div class="notice mt24">'+(plans.checkoutAvailable ? (state.lang==='zh'?'在线自助支付已启用。':'Self-serve card checkout is enabled.') : esc(t('checkoutUnavailable')))+'</div>'
-    + '<div class="mt24"><h3>'+esc(t('redeemTitle'))+'</h3><div class="row mt8"><input class="input" id="redeemKey" placeholder="'+esc(t('redeemPh'))+'" style="flex:1;min-width:260px"><button class="btn" data-action="redeem">'+esc(t('redeemBtn'))+'</button></div></div></section>';
+  const toggle = '<div class="billing-toggle" role="group" aria-label="'+esc(t('billingCycle'))+'"><button type="button" class="'+(cycle==='monthly'?'on':'')+'" data-action="billing-cycle" data-cycle="monthly">'+esc(t('monthly'))+'</button><button type="button" class="'+(cycle==='yearly'?'on':'')+'" data-action="billing-cycle" data-cycle="yearly">'+esc(t('yearly'))+'</button></div>';
+  const banner = state.billingNotice ? '<div class="sub-banner warn mt12">'+esc(state.billingNotice)+'</div>' : '';
+  return '<section class="card"><div class="row between" style="align-items:flex-start;gap:16px;flex-wrap:wrap"><div><h2>'+esc(t('pricingTitle'))+'</h2><p class="sub" style="margin-bottom:0">'+esc(t('pricingSub'))+'</p></div>'+toggle+'</div>'
+    + '<p class="small muted mt8" style="margin-bottom:0">'+esc(t('pricingSignInHint'))+'</p>'+banner
+    + '<div class="pricing-grid mt16">'+cards+'</div>'
+    + '<div class="notice mt24">'+(plans.checkoutAvailable ? (state.lang==='zh'?'在线自助支付已启用：支持银行卡、月付/年付、支付成功后自动开通，并可在账号页管理订阅与查看账单。':'Self-serve card checkout is enabled: card payments, monthly/yearly billing, automatic activation after payment, and subscription management with billing history in your account.') : esc(t('checkoutUnavailable')))+'</div>'
+    + '<div class="mt24"><h3>'+esc(t('redeemTitle'))+'</h3><div class="row mt8"><input class="input" id="redeemKey" placeholder="'+esc(t('redeemPh'))+'" style="flex:1;min-width:260px"><button class="btn alt" data-action="redeem">'+esc(t('redeemBtn'))+'</button></div></div></section>';
 }
 
 async function renderTeam(){
@@ -485,13 +521,72 @@ async function renderTeam(){
     + '<div class="mt20">'+(members.length ? members.map(m => '<div class="issue"><div class="row between"><div><b>'+esc(m.name || m.email)+'</b> <span class="small muted">'+esc(m.email)+'</span></div><div class="row"><span class="tag">'+esc(locLabel(ROLE_LABELS, m.role))+'</span><button class="btn sm danger" data-action="team-remove" data-id="'+esc(m.id)+'">'+esc(t('remove'))+'</button></div></div></div>').join('') : '<div class="empty">'+esc(t('noMembers'))+'</div>')+'</div></section>';
 }
 
-function renderAccount(){
+async function renderAccount(){
   if(!state.user) return '<div class="card"><h2>'+esc(t('account'))+'</h2><div class="notice warn">'+esc(t('mustLogin'))+'</div><div class="mt16"><button class="btn" data-action="open-auth">'+esc(t('login'))+'</button></div></div>';
   const u = state.user;
-  return '<section class="card"><h2>'+esc(t('account'))+'</h2><div class="kpis mt16"><div class="kpi"><b>'+esc(u.name || '—')+'</b><span>'+esc(t('authName'))+'</span></div><div class="kpi"><b>'+esc(u.email)+'</b><span>'+esc(t('authEmail'))+'</span></div><div class="kpi"><b>'+esc((u.plan||'free').toUpperCase())+'</b><span>'+esc(t('planLabel'))+'</span></div></div>'
-    + '<div class="mt24"><h3>'+esc(t('claimTitle'))+'</h3><p class="small muted">'+esc(t('claimSub'))+'</p><div class="row mt8"><input class="input" id="claimToken" placeholder="'+esc(t('claimToken'))+'" style="flex:1;min-width:260px" value="'+esc(state.claimToken || '')+'"><button class="btn" data-action="claim-install">'+esc(t('claimBtn'))+'</button></div>'
-    + (state.claimMsg ? '<div class="notice '+(state.claimOk?'':'warn')+' mt12">'+esc(state.claimMsg)+'</div>' : '') + '</div>'
-    + '<div class="row mt20"><button class="btn alt" data-nav="/pricing">'+esc(t('navPricing'))+'</button><button class="btn danger" data-action="logout">'+esc(t('logout'))+'</button></div></section>';
+  const q = new URLSearchParams(location.search);
+  const billingSuccessQ = q.get('billing') === 'success';
+  const billingCanceledQ = q.get('billing') === 'cancelled';
+  const sid = q.get('session_id') || '';
+  if(billingSuccessQ || billingCanceledQ){
+    state.billing = null;
+    if(sid) state.billingSyncSession = sid;
+  }
+  if(!state.billing){
+    const path = '/v1/billing/me' + (state.billingSyncSession ? '?session_id=' + encodeURIComponent(state.billingSyncSession) : '');
+    const b = await api(path);
+    if(b && b.ok) state.billing = b;
+  }
+  let b = state.billing || {};
+  let activatedNow = false;
+  if(billingSuccessQ && b.ok){ if(b.plan && b.plan !== 'free'){ activatedNow = true; state.billingPollCount = 0; state.billingNotice = ''; state.billingSyncSession = ''; try { history.replaceState({}, '', '/account'); } catch(e){} if(u.plan !== b.plan){ u.plan = b.plan; renderHeader(); } } }
+  if((billingSuccessQ || billingCanceledQ) && !b.ok && b.status !== undefined){ /* ignore */ }
+  if(billingCanceledQ && !state.billingNotice){ state.billingNotice = t('billingNoticeCanceled'); try { history.replaceState({}, '', '/account'); } catch(e){} }
+  if(billingSuccessQ && !activatedNow){
+    // Webhook can arrive a moment after redirect; poll a few times without blocking the page.
+    if(state.billingPollCount < 6){ state.billingPollCount++; setTimeout(async () => { if(routePath() !== '/account' || !state.user) return; const again = await api('/v1/billing/me' + (state.billingSyncSession ? '?session_id=' + encodeURIComponent(state.billingSyncSession) : '')); if(again && again.ok){ state.billing = again; if(again.plan && again.plan !== state.user.plan){ state.user.plan = again.plan; await loadUser(); } if(routePath() === '/account') $('#app').innerHTML = await renderAccount(); } }, 1500); }
+  }
+  const planNames = {free:t('planFree'),pro:t('planPro'),team:t('planTeam'),enterprise:t('planEnterprise')};
+  const sub = b.subscription || null;
+  const activeSub = sub && (sub.status === 'active' || sub.status === 'trialing' || sub.status === 'past_due');
+  const banners = [];
+  if(billingSuccessQ && activatedNow) banners.push('<div class="sub-banner"><b>'+esc(t('checkoutSuccessTitle'))+'</b> · '+esc(t('checkoutSuccessBody'))+'</div>');
+  else if(billingSuccessQ) banners.push('<div class="sub-banner warn"><span class="spinner" style="border-color:rgba(124,45,18,.25);border-top-color:#7c2d12"></span> '+esc(t('syncingPlan'))+'</div>');
+  if(state.billingNotice) banners.push('<div class="sub-banner warn">'+esc(state.billingNotice)+'</div>');
+  const subRows = [];
+  if(sub && sub.hasSubscription){
+    subRows.push('<dt>'+esc(t('billingStatus'))+'</dt><dd>'+esc(sub.status || '—')+(sub.cancelAtPeriodEnd ? ' · '+esc(t('cancelAtPeriodEnd')) : '')+'</dd>');
+    subRows.push('<dt>'+esc(t('planLabel'))+'</dt><dd>'+esc(planNames[sub.plan] || sub.plan)+' · '+(sub.cycle === 'yearly' ? esc(t('yearly')) : esc(t('monthly')))+'</dd>');
+    if(sub.currentPeriodEnd) subRows.push('<dt>'+esc(sub.cancelAtPeriodEnd ? t('cancelsOn') : t('renewsOn'))+'</dt><dd>'+esc(fmtDate(sub.currentPeriodEnd))+'</dd>');
+  } else if(activeSub || (b.plan && b.plan !== 'free')) {
+    subRows.push('<dt>'+esc(t('planLabel'))+'</dt><dd>'+esc(planNames[b.plan] || b.plan)+'</dd>');
+  }
+  const subActions = [];
+  if(activeSub){
+    if(sub.cancelAtPeriodEnd) subActions.push('<button class="btn sm" data-action="resume-subscription">'+esc(t('resumeSubscription'))+'</button>');
+    else subActions.push('<button class="btn alt sm danger" data-action="cancel-subscription">'+esc(t('cancelSubscription'))+'</button>');
+    if(b.portalAvailable) subActions.push('<button class="btn ghost sm" data-action="manage-billing">'+esc(t('manageBilling'))+'</button>');
+  } else if(!sub || !sub.hasSubscription){
+    subActions.push('<button class="btn sm" data-nav="/pricing">'+esc(t('navPricing'))+'</button>');
+  }
+  const events = b.billingEvents || [];
+  const eventRows = events.map(ev => '<tr><td>'+esc(ev.event_type || '—')+'</td><td>'+esc(planNames[ev.plan] || ev.plan || '—')+'</td><td>'+esc(ev.amount_cents == null ? '—' : '$' + (Number(ev.amount_cents)/100).toFixed(2))+'</td><td class="nowrap">'+esc(fmtDate(ev.created_at))+'</td></tr>').join('');
+  const historyHtml = events.length
+    ? '<div class="table-wrap"><table><thead><tr><th>'+esc(t('eventCol'))+'</th><th>'+esc(t('planCol'))+'</th><th>'+esc(t('amountCol'))+'</th><th>'+esc(t('dateCol'))+'</th></tr></thead><tbody>'+eventRows+'</tbody></table></div>'
+    : '<div class="empty">'+esc(t('billingEventsEmpty'))+'</div>';
+  return '<section><div class="row between" style="align-items:center;gap:12px;flex-wrap:wrap"><h2 style="margin:0">'+esc(t('account'))+'</h2><div class="row"><button class="btn alt sm" data-nav="/pricing">'+esc(t('navPricing'))+'</button><button class="btn danger sm" data-action="logout">'+esc(t('logout'))+'</button></div></div>'
+    + (banners.length ? '<div class="mt16">'+banners.join('')+'</div>' : '')
+    + '<div class="account-grid mt16">'
+    + '<div class="card"><h3 style="margin-top:0">'+esc(t('account'))+'</h3><dl class="kv"><dt>'+esc(t('authName'))+'</dt><dd>'+esc(u.name || '—')+'</dd><dt>'+esc(t('authEmail'))+'</dt><dd>'+esc(u.email)+'</dd><dt>'+esc(t('planLabel'))+'</dt><dd>'+esc((u.plan || 'free').toUpperCase())+' · '+esc(planNames[u.plan || 'free'] || '')+'</dd></dl>'
+      + '<h3 class="mt24">'+esc(t('changePassword'))+'</h3><form data-form="change-password" class="stack mt8"><div class="field"><label>'+esc(t('currentPassword'))+'</label><input class="input" name="currentPassword" type="password" required autocomplete="current-password"></div><div class="form-row"><div class="field"><label>'+esc(t('newPassword'))+'</label><input class="input" name="newPassword" type="password" required minlength="8" autocomplete="new-password"></div><div class="field"><label>'+esc(t('confirmNewPassword'))+'</label><input class="input" name="confirmPassword" type="password" required minlength="8" autocomplete="new-password"></div></div><div><button class="btn alt sm" type="submit">'+esc(t('savePassword'))+'</button></div></form>'
+      + '</div>'
+    + '<div class="card"><h3 style="margin-top:0">'+esc(t('navPricing'))+'</h3>'
+      + (subRows.length ? '<dl class="kv">'+subRows.join('')+'</dl>' : '<p class="small muted mt8">'+esc(t('noSubscription'))+'</p>')
+      + (subActions.length ? '<div class="row mt16" style="flex-wrap:wrap;gap:8px">'+subActions.join('')+'</div>' : '')
+      + '<h3 class="mt24">'+esc(t('billingHistory'))+'</h3><div class="mt8">'+historyHtml+'</div></div>'
+    + '</div>'
+    + '<div class="card mt16"><h3 style="margin-top:0">'+esc(t('claimTitle'))+'</h3><p class="small muted">'+esc(t('claimSub'))+'</p><div class="row mt8"><input class="input" id="claimToken" placeholder="'+esc(t('claimToken'))+'" style="flex:1;min-width:260px" value="'+esc(state.claimToken || '')+'"><button class="btn alt" data-action="claim-install">'+esc(t('claimBtn'))+'</button></div>'
+    + (state.claimMsg ? '<div class="notice '+(state.claimOk?'':'warn')+' mt12">'+esc(state.claimMsg)+'</div>' : '') + '</div></section>';
 }
 
 function maybeAutoScan(){
@@ -542,8 +637,8 @@ async function render(){
   if(p === '/team'){ $('#app').innerHTML = '<div class="card"><div class="empty">'+esc(t('loading'))+'</div></div>'; $('#app').innerHTML = await renderTeam(); return; }
   if(p === '/account'){
     const m = /[#&]claim_token=([^&]+)/.exec(location.hash || '');
-    if(m && state.user && !state.claimTried){ state.claimTried = true; try { state.claimToken = decodeURIComponent(m[1]); } catch(e){ state.claimToken = m[1]; } $('#app').innerHTML = renderAccount(); claimInstallation(state.claimToken).then(() => { if(routePath() === '/account'){ $('#app').innerHTML = renderAccount(); } }); return; }
-    $('#app').innerHTML = renderAccount(); return;
+    if(m && state.user && !state.claimTried){ state.claimTried = true; try { state.claimToken = decodeURIComponent(m[1]); } catch(e){ state.claimToken = m[1]; } $('#app').innerHTML = await renderAccount(); claimInstallation(state.claimToken).then(async () => { if(routePath() === '/account'){ $('#app').innerHTML = await renderAccount(); } }); return; }
+    $('#app').innerHTML = await renderAccount(); return;
   }
   $('#app').innerHTML = renderHome();
 }
@@ -551,30 +646,63 @@ async function render(){
 function openAuth(mode){
   state.authMode = mode || 'login';
   const reg = state.authMode === 'register';
-  $('#modalCard').innerHTML = '<h2>'+esc(reg ? t('authRegister') : t('authLogin'))+'</h2><p class="sub">'+(reg ? (state.lang==='zh'?'注册后可使用整站扫描、历史、监控与分享。':'Create an account for site scans, history, monitors and sharing.') : (state.lang==='zh'?'登录以同步云端历史和监控。':'Sign in to sync cloud history and monitors.'))+'</p>'
-    + '<form data-form="auth"><div class="field"><label>'+esc(t('authEmail'))+'</label><input class="input" name="email" type="email" required autocomplete="email"></div>'
+  const pending = state.pendingPurchase;
+  const title = reg ? (pending ? t('regTitle') : t('authRegister')) : t('authLogin');
+  const sub = reg ? (state.lang==='zh'?'注册后可使用整站扫描、历史、监控、订阅与分享。':'Create an account for site scans, history, monitors, subscriptions and sharing.') : (state.lang==='zh'?'登录以同步云端历史、订阅与监控。':'Sign in to sync cloud history, subscriptions and monitors.');
+  const intent = pending ? '<div class="sub-banner mt12" style="margin-bottom:0">'+esc(t('authPurchaseHint',{plan:pending.plan==='team'?t('planTeam'):t('planPro'),cycle:pending.cycle==='yearly'?t('yearly'):t('monthly')}))+'</div>' : '';
+  $('#modalCard').innerHTML = '<h2>'+esc(title)+'</h2><p class="sub">'+esc(sub)+'</p>'+intent
+    + '<form data-form="auth" class="mt12"><div class="field"><label>'+esc(t('authEmail'))+'</label><input class="input" name="email" type="email" required autocomplete="email" inputmode="email"></div>'
     + (reg ? '<div class="field mt12"><label>'+esc(t('authName'))+'</label><input class="input" name="name" autocomplete="name"></div>' : '')
     + '<div class="field mt12"><label>'+esc(t('authPassword'))+'</label><input class="input" name="password" type="password" required minlength="8" autocomplete="'+(reg?'new-password':'current-password')+'"></div>'
-    + '<div class="row mt16"><button class="btn" type="submit">'+esc(reg ? t('authRegisterBtn') : t('authLoginBtn'))+'</button><button class="btn ghost" type="button" data-action="open-auth" data-mode="'+(reg?'login':'register')+'">'+esc(reg ? t('switchLogin') : t('switchRegister'))+'</button></div></form>';
+    + (reg ? '<div class="field mt12"><label>'+esc(t('confirmPassword'))+'</label><input class="input" name="confirmPassword" type="password" required minlength="8" autocomplete="new-password"></div>' : '')
+    + '<div class="row mt16" style="flex-wrap:wrap;gap:8px"><button class="btn" type="submit">'+esc(reg ? t('authRegisterBtn') : t('authLoginBtn'))+'</button><button class="btn ghost" type="button" data-action="open-auth" data-mode="'+(reg?'login':'register')+'">'+esc(reg ? t('switchLogin') : t('switchRegister'))+'</button></div></form>';
   $('#modal').classList.remove('hidden');
 }
 function closeModal(){ $('#modal').classList.add('hidden'); }
+function authErrorText(res){
+  const map = {email_already_registered:t('authEmailTaken'),invalid_credentials:t('invalidCredentials'),too_many_attempts:t('tooManyAttempts'),password_too_short:t('passwordTooShort'),invalid_email:t('authError')};
+  return map[res && res.error] || (res && res.message) || (res && res.error) || t('authError');
+}
 async function handleAuth(e){
   e.preventDefault(); const fd = new FormData(e.target); const reg = state.authMode === 'register';
-  const body = { email: fd.get('email'), password: fd.get('password') }; if(reg) body.name = fd.get('name');
+  const email = fd.get('email'); const password = fd.get('password');
+  if(reg){ if(password !== fd.get('confirmPassword')){ toast(t('passwordMismatch')); return; } if(String(password).length < 8){ toast(t('passwordTooShort')); return; } }
+  const body = { email, password }; if(reg) body.name = fd.get('name');
   const res = await api('/v1/auth/' + (reg ? 'register' : 'login'), { method:'POST', body });
-  if(!res.ok){ toast((res.error || t('authError')) + (res.message ? ': ' + res.message : '')); return; }
-  state.token = res.token; state.user = res.user; localStorage.setItem('ig_token', res.token); state.billing = null; state.projects = null;
-  closeModal(); renderHeader(); toast(t('loggedIn')); render();
+  if(!res.ok){ toast(authErrorText(res)); return; }
+  state.token = res.token; state.user = res.user; localStorage.setItem('ig_token', res.token); state.billing = null; state.projects = null; state.billingPollCount = 0;
+  const pending = state.pendingPurchase; state.pendingPurchase = null;
+  closeModal(); renderHeader(); toast(t('loggedIn')); await render();
+  if(pending) upgrade(pending.plan, pending.cycle);
 }
-async function logout(){ if(state.token){ await api('/v1/auth/logout', {method:'POST'}); } state.token=''; state.user=null; localStorage.removeItem('ig_token'); state.billing=null; renderHeader(); toast(t('loggedOut')); navigate('/'); }
-async function upgrade(plan){
-  if(!requireLogin()) return;
+async function logout(){ if(state.token){ await api('/v1/auth/logout', {method:'POST'}); } state.token=''; state.user=null; localStorage.removeItem('ig_token'); state.billing=null; state.billingNotice=''; state.pendingPurchase=null; renderHeader(); toast(t('loggedOut')); navigate('/'); }
+async function upgrade(plan, cycle){
+  cycle = cycle === 'yearly' ? 'yearly' : (cycle === 'monthly' ? 'monthly' : (state.billingCycle === 'yearly' ? 'yearly' : 'monthly'));
+  if(!state.user){ state.pendingPurchase = { plan, cycle }; openAuth('register'); return; }
+  state.pendingPurchase = null; state.billingNotice = '';
   if(state.lang === 'zh') toast(t('checkoutRedirect'));
-  const res = await api('/v1/billing/checkout', { method:'POST', body:{ plan } });
+  const res = await api('/v1/billing/checkout', { method:'POST', body:{ plan, cycle } });
   if(res.ok && res.url){ location.href = res.url; return; }
   if(res.error === 'billing_not_configured'){ toast(t('checkoutUnavailable')); return; }
-  toast((res.message || res.error || t('actionFailed')));
+  if(res.error === 'already_subscribed' || res.error === 'manage_existing_subscription'){ toast(t('switchPlanHint')); navigate('/account'); return; }
+  toast(res.message || res.error || t('actionFailed'));
+}
+async function manageBilling(){
+  toast(t('portalOpening'));
+  const res = await api('/v1/billing/portal', { method:'POST' });
+  if(res.ok && res.url){ location.href = res.url; return; }
+  toast(res.error === 'billing_not_configured' ? t('portalUnavailable') : (res.message || res.error || t('actionFailed')));
+}
+async function cancelSubscription(){
+  if(!confirm(t('cancelSubscriptionConfirm'))) return;
+  const res = await api('/v1/billing/cancel', { method:'POST' });
+  if(!res.ok){ toast(res.message || res.error || t('actionFailed')); return; }
+  toast(t('cancelScheduled')); state.billing = null; if(routePath() === '/account') $('#app').innerHTML = await renderAccount();
+}
+async function resumeSubscription(){
+  const res = await api('/v1/billing/resume', { method:'POST' });
+  if(!res.ok){ toast(res.message || res.error || t('actionFailed')); return; }
+  toast(t('resumed')); state.billing = null; if(routePath() === '/account') $('#app').innerHTML = await renderAccount();
 }
 async function redeem(){
   if(!requireLogin()) return;
@@ -591,7 +719,7 @@ document.addEventListener('click', async (e) => {
   const a = act.getAttribute('data-action');
   if(a === 'open-auth'){ openAuth(act.getAttribute('data-mode') || 'login'); return; }
   if(a === 'account'){ navigate('/account'); return; }
-  if(a === 'claim-install'){ const inp = $('#claimToken'); state.claimToken = inp ? inp.value.trim() : ''; await claimInstallation(state.claimToken); if(routePath() === '/account') $('#app').innerHTML = renderAccount(); return; }
+  if(a === 'claim-install'){ const inp = $('#claimToken'); state.claimToken = inp ? inp.value.trim() : ''; await claimInstallation(state.claimToken); if(routePath() === '/account') $('#app').innerHTML = await renderAccount(); return; }
   if(a === 'logout'){ logout(); return; }
   if(a === 'print'){ window.print(); return; }
   if(a === 'copy-report'){ if(state.scan){ const r = state.scan.report || state.scan; try { await navigator.clipboard.writeText(JSON.stringify(r, null, 2)); toast(t('copied')); } catch(err){ window.prompt('JSON', JSON.stringify(r)); } } return; }
@@ -605,7 +733,11 @@ document.addEventListener('click', async (e) => {
   if(a === 'monitor-run'){ const id = act.getAttribute('data-id'); act.disabled = true; const res = await api('/v1/web/monitors/'+encodeURIComponent(id)+'/run', {method:'POST'}); toast(res.ok ? (state.lang==='zh'?'已运行':'Run completed') : t('actionFailed')); render(); return; }
   if(a === 'monitor-toggle'){ const id = act.getAttribute('data-id'); await api('/v1/web/monitors/'+encodeURIComponent(id), {method:'PATCH', body:{ enabled: act.getAttribute('data-enabled') === '1' }}); render(); return; }
   if(a === 'monitor-delete'){ if(!confirm(t('deleteConfirm'))) return; await api('/v1/web/monitors/'+encodeURIComponent(act.getAttribute('data-id')), {method:'DELETE'}); render(); return; }
-  if(a === 'upgrade'){ upgrade(act.getAttribute('data-plan')); return; }
+  if(a === 'upgrade'){ upgrade(act.getAttribute('data-plan'), act.getAttribute('data-cycle')); return; }
+  if(a === 'billing-cycle'){ state.billingCycle = act.getAttribute('data-cycle') === 'yearly' ? 'yearly' : 'monthly'; state.billingNotice = ''; render(); return; }
+  if(a === 'manage-billing'){ manageBilling(); return; }
+  if(a === 'cancel-subscription'){ cancelSubscription(); return; }
+  if(a === 'resume-subscription'){ resumeSubscription(); return; }
   if(a === 'redeem'){ redeem(); return; }
   if(a === 'team-add'){ const pid = ($('#teamProject') && $('#teamProject').value) || ''; const email = ($('#teamEmail') && $('#teamEmail').value || '').trim(); const role = ($('#teamRole') && $('#teamRole').value) || 'viewer'; const res = await api('/v1/web/team', {method:'POST', body:{projectId:pid,email,role}}); toast(res.ok ? t('memberAdded') : (res.message || res.error || t('actionFailed'))); render(); return; }
   if(a === 'team-remove'){ const res = await api('/v1/web/team?id='+encodeURIComponent(act.getAttribute('data-id')), {method:'DELETE'}); if(!res.ok) toast(res.error || t('actionFailed')); render(); return; }
@@ -616,6 +748,19 @@ document.addEventListener('submit', async (e) => {
   if(name === 'scan') return runPageScan(e);
   if(name === 'site') return runSiteScan(e);
   if(name === 'auth') return handleAuth(e);
+  if(name === 'change-password'){
+    e.preventDefault();
+    const fd = new FormData(form);
+    const currentPassword = String(fd.get('currentPassword') || '');
+    const newPassword = String(fd.get('newPassword') || '');
+    const confirmPassword = String(fd.get('confirmPassword') || '');
+    if(newPassword.length < 8){ toast(t('passwordTooShort')); return; }
+    if(newPassword !== confirmPassword){ toast(t('passwordMismatch')); return; }
+    if(currentPassword === newPassword){ toast(t('authError')); return; }
+    const res = await api('/v1/auth/change-password', { method:'POST', body:{ currentPassword, newPassword } });
+    if(!res.ok){ toast(res.error === 'invalid_current_password' ? t('invalidCurrentPassword') : (res.error === 'password_too_short' ? t('passwordTooShort') : (res.message || res.error || t('actionFailed')))); return; }
+    form.reset(); toast(t('passwordChanged')); return;
+  }
   if(name === 'monitor'){
     e.preventDefault(); if(!requireLogin()) return;
     const fd = new FormData(form);
@@ -629,7 +774,19 @@ document.addEventListener('change', (e) => { if(e.target && e.target.id === 'tea
 window.addEventListener('popstate', render);
 (async function boot(){
   await loadUser();
-  render();
+  const q = new URLSearchParams(location.search);
+  const planQ = q.get('plan');
+  const billingQ = q.get('billing');
+  const p = routePath();
+  if((planQ === 'pro' || planQ === 'team') && !billingQ && (p === '/pricing' || p === '/app' || p === '/')){
+    const cyc = q.get('cycle') === 'yearly' ? 'yearly' : 'monthly';
+    state.billingCycle = cyc;
+    if(!state.user){ state.pendingPurchase = { plan: planQ, cycle: cyc }; if(p !== '/pricing'){ try { history.replaceState({}, '', '/pricing?plan=' + planQ + '&cycle=' + cyc); } catch(e){} } }
+    await render();
+    if(state.user) upgrade(planQ, cyc); else openAuth('register');
+    return;
+  }
+  await render();
 })();
 })();
 </script>

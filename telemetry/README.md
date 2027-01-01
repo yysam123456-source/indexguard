@@ -47,12 +47,21 @@ Cloudflare Worker + D1 backend for IndexGuard. It keeps legacy aggregate telemet
 - `/v1/web/monitors` CRUD, `POST /:id/run`, `GET /:id/runs` — single-page and site monitors (6h / daily / weekly), webhook alerts, cron runner
 - `/v1/web/team` — Team/Enterprise project members (viewer / editor / admin)
 - `GET /v1/web/overview`, `GET /v1/web/stats` — account overview and public aggregate counters
-- `GET /v1/billing/plans|me`, `POST /v1/billing/checkout|redeem|webhook` — plan display, Stripe checkout when configured, early-access license redeem, signed Stripe webhook
+- `GET /v1/billing/plans|me?session_id=`, `POST /v1/billing/checkout|redeem|webhook|portal|cancel|resume` — plan display with monthly/yearly prices, Stripe Checkout (inline price or configured Stripe Price IDs), return-from-checkout confirmation, signed + timestamped + idempotent Stripe webhook (checkout / subscription / invoice events), billing portal, cancel-at-period-end / resume, billing history, early-access license redeem
+- `POST /v1/auth/register|login|logout|change-password` — email+password accounts with login/registration rate limits; password change keeps the current session and signs out other sessions
+- `/account` / `/pricing` pages — account page now includes subscription status, cancel/resume, portal entry, billing history and password change; pricing page supports monthly/yearly switch and resumes checkout after sign-in/registration
 - `POST /v1/me/claim-installation` — link an existing anonymous userscript installation to a signed-in account
+
+Payment activation (Cloudflare Worker secrets — never commit):
+- `STRIPE_SECRET_KEY` — enables self-serve card checkout (without it checkout returns 503 `billing_not_configured`, account/license flows still work)
+- `STRIPE_WEBHOOK_SECRET` — verifies Stripe webhook signatures; endpoint `POST https://<worker>/v1/billing/webhook`, subscribe to `checkout.session.completed`, `checkout.session.expired`, `customer.subscription.created|updated|deleted`, `invoice.paid`, `invoice.payment_failed`
+- Optional: `STRIPE_PRICE_PRO_MONTHLY`, `STRIPE_PRICE_PRO_YEARLY`, `STRIPE_PRICE_TEAM_MONTHLY`, `STRIPE_PRICE_TEAM_YEARLY` (if unset, Checkout uses inline `price_data` at $9/mo, $79/yr Pro and $29/mo, $290/yr Team), `STRIPE_API_BASE` for a mock Stripe API in tests
+- D1 migration: `wrangler d1 execute indexguard-telemetry --remote --file=migrations/0002_payment_chain.sql` (subscriptions, webhook idempotency, auth attempts)
 
 Tests:
 - `BASE=http://127.0.0.1:8799 node smoke.mjs` — legacy v2 API (62 assertions)
 - `BASE=http://127.0.0.1:8799 LICENSE_ADMIN_TOKEN=... STRIPE_WEBHOOK_SECRET=... node web-smoke.mjs` — Web workbench + billing + teams + monitors + claim (67 assertions local; 64 on production without Stripe secret)
+- `BASE=http://127.0.0.1:8799 STRIPE_WEBHOOK_SECRET=whsec_test node payment-smoke.mjs` — full payment chain against the in-script mock Stripe API (46 assertions: register/login/change-password, monthly+yearly checkout, return sync, signed webhooks, idempotency, portal/cancel/resume, history, rate limit); start local worker with `--var STRIPE_SECRET_KEY:sk_test_mock --var STRIPE_WEBHOOK_SECRET:whsec_test --var STRIPE_API_BASE:http://127.0.0.1:8798`
 
 ## Full API (v1)
 

@@ -4,10 +4,10 @@ import { RULES_DOC, THRESHOLDS_DOC, evaluate, RULES_VERSION, FIX_TEMPLATES } fro
 import { probeUrl, discoverSiteUrls, isPublicUrl, normalizeHttpUrl, parseRobots, parseSitemap, isDisallowedByRobots, fetchDocument, extractHtml, countCjk } from './probe.mjs';
 
 const PLAN_LIMITS = {
-  free: { sitePages: 50, defaultSitePages: 50, monitors: 1, concurrentSite: 1, siteScansPerDay: 5, singlePerHour: 60, team: false, priceMonthly: 0 },
-  pro: { sitePages: 50000, defaultSitePages: 10000, monitors: 25, concurrentSite: 3, siteScansPerDay: 50, singlePerHour: 600, team: false, priceMonthly: 900 },
-  team: { sitePages: 50000, defaultSitePages: 10000, monitors: 100, concurrentSite: 10, siteScansPerDay: 200, singlePerHour: 1200, team: true, priceMonthly: 2900 },
-  enterprise: { sitePages: 50000, defaultSitePages: 10000, monitors: 500, concurrentSite: 30, siteScansPerDay: 1000, singlePerHour: 3000, team: true, priceMonthly: null },
+  free: { sitePages: 50, defaultSitePages: 50, monitors: 1, concurrentSite: 1, siteScansPerDay: 5, singlePerHour: 60, team: false, priceMonthly: 0, priceYearly: 0 },
+  pro: { sitePages: 50000, defaultSitePages: 10000, monitors: 25, concurrentSite: 3, siteScansPerDay: 50, singlePerHour: 600, team: false, priceMonthly: 900, priceYearly: 7900 },
+  team: { sitePages: 50000, defaultSitePages: 10000, monitors: 100, concurrentSite: 10, siteScansPerDay: 200, singlePerHour: 1200, team: true, priceMonthly: 2900, priceYearly: 29000 },
+  enterprise: { sitePages: 50000, defaultSitePages: 10000, monitors: 500, concurrentSite: 30, siteScansPerDay: 1000, singlePerHour: 3000, team: true, priceMonthly: null, priceYearly: null },
 };
 const FREQ_MS = { '6h': 21600000, daily: 86400000, weekly: 604800000 };
 const SITE_STATUS_ACTIVE = new Set(['queued', 'discovering', 'running']);
@@ -135,14 +135,358 @@ export function createWeb(ctx) {
       ...ctx.publicPlan(id),
       web: limitsForPlan(id),
       priceMonthlyCents: limitsForPlan(id).priceMonthly,
+      priceYearlyCents: limitsForPlan(id).priceYearly,
     }));
+    const checkoutAvailable = !!env.STRIPE_SECRET_KEY;
     return {
       plans,
-      checkoutAvailable: !!(env.STRIPE_SECRET_KEY && env.STRIPE_PRICE_PRO),
+      checkoutAvailable,
+      portalAvailable: false,
       currency: 'usd',
-      earlyAccess: true,
+      cycles: ['monthly', 'yearly'],
+      earlyAccess: !checkoutAvailable,
       licenseRedemption: true,
     };
+  }
+
+  const STRIPE_DEFAULT_API_BASE = 'https://api.stripe.com';
+  function stripeApiBase(env) { return String(env.STRIPE_API_BASE || STRIPE_DEFAULT_API_BASE).replace(/\/+$/, ''); }
+  function stripePriceFor(env, plan, cycle) {
+    const suffix = cycle === 'yearly' ? 'YEARLY' : 'MONTHLY';
+    const override = env[`STRIPE_PRICE_${plan.toUpperCase()}_${suffix}`] || (cycle === 'monthly' ? env[`STRIPE_PRICE_${plan.toUpperCase()}`] : '');
+    return override || '';
+  }
+  async function stripeRequest(env, method, path, params) {
+    const opts = { method, headers: { authorization: `Bearer ${env.STRIPE_SECRET_KEY}` } };
+    if (params) { opts.headers['content-type'] = 'application/x-www-form-urlencoded'; opts.body = params instanceof URLSearchParams ? params.toString() : params; }
+    let res;
+    try { res = await fetch(stripeApiBase(env) + path, opts); } catch (e) { return { ok: false, network: true, status: 0, data: null }; }
+    let data = null; try { data = await res.json(); } catch (e) {}
+    return { ok: res.ok, status: res.status, data: data || {} };
+  }
+  function idOf(v) { return v && typeof v === 'object' ? (v.id || '') : (v || ''); }
+  function isoFromUnix(sec) { const n = Number(sec); return Number.isFinite(n) && n > 0 ? new Date(n * 1000).toISOString() : null; }
+  function publicSubscription(row) {
+    if (!row) return null;
+    return {
+      provider: row.provider || 'stripe', plan: row.plan || 'free', cycle: row.cycle || 'monthly', status: row.status || 'none',
+      currentPeriodEnd: row.current_period_end || null, cancelAtPeriodEnd: !!row.cancel_at_period_end,
+      hasSubscription: !!row.subscription_id, hasCustomer: !!row.customer_id, updatedAt: row.updated_at || null,
+    };
+  }
+  async function getSubscriptionRow(env, userId) {
+    try { return await env.DB.prepare('SELECT * FROM billing_subscriptions WHERE user_id = ? LIMIT 1').bind(userId).first(); } catch (e) { return null; }
+  }
+  async function getSubscriptionByStripe(env, subscriptionId, customerId) {
+    try {
+      if (subscriptionId) { const r = await env.DB.prepare('SELECT * FROM billing_subscriptions WHERE subscription_id = ? LIMIT 1').bind(subscriptionId).first(); if (r) return r; }
+      if (customerId) { const r = await env.DB.prepare('SELECT * FROM billing_subscriptions WHERE customer_id = ? LIMIT 1').bind(customerId).first(); if (r) return r; }
+    } catch (e) {}
+    return null;
+  }
+  async function upsertSubscription(env, row) {
+    const now = nowIso();
+    const existing = await getSubscriptionRow(env, row.user_id);
+    const merged = {
+      user_id: row.user_id, provider: 'stripe',
+      customer_id: row.customer_id || (existing && existing.customer_id) || null,
+      subscription_id: row.subscription_id || (existing && existing.subscription_id) || null,
+      plan: row.plan || (existing && existing.plan) || 'free',
+      cycle: row.cycle || (existing && existing.cycle) || 'monthly',
+      status: row.status || (existing && existing.status) || 'none',
+      current_period_end: row.current_period_end !== undefined ? row.current_period_end : ((existing && existing.current_period_end) || null),
+      cancel_at_period_end: row.cancel_at_period_end !== undefined ? (row.cancel_at_period_end ? 1 : 0) : ((existing && existing.cancel_at_period_end) || 0),
+    };
+    if (existing) {
+      await env.DB.prepare(
+        `UPDATE billing_subscriptions SET provider = ?, customer_id = ?, subscription_id = ?, plan = ?, cycle = ?, status = ?,
+           current_period_end = ?, cancel_at_period_end = ?, updated_at = ? WHERE user_id = ?`
+      ).bind(merged.provider, merged.customer_id, merged.subscription_id, merged.plan, merged.cycle, merged.status, merged.current_period_end, merged.cancel_at_period_end, now, merged.user_id).run();
+    } else {
+      await env.DB.prepare(
+        `INSERT INTO billing_subscriptions(user_id, provider, customer_id, subscription_id, plan, cycle, status, current_period_end, cancel_at_period_end, created_at, updated_at)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?)`
+      ).bind(merged.user_id, merged.provider, merged.customer_id, merged.subscription_id, merged.plan, merged.cycle, merged.status, merged.current_period_end, merged.cancel_at_period_end, now, now).run();
+    }
+    return merged;
+  }
+  async function insertBillingEvent(env, opts) {
+    try {
+      await env.DB.prepare('INSERT INTO billing_events(id, user_id, provider, event_type, plan, amount_cents, currency, external_id, meta_json, created_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
+        .bind(`bil_${crypto.randomUUID()}`, opts.userId || null, opts.provider || 'stripe', opts.eventType || '', opts.plan || null, opts.amountCents ?? null, opts.currency || 'usd', opts.externalId || null, jsonText(opts.meta || {}, 2000), nowIso()).run();
+    } catch (e) { console.error('insertBillingEvent', e); }
+  }
+  async function setUserPlan(env, userId, plan) {
+    if (!userId || !LICENSE_PLANS[plan]) return;
+    await env.DB.prepare('UPDATE users SET plan = ?, updated_at = ? WHERE id = ?').bind(plan, nowIso(), userId).run();
+  }
+  function effectivePlanForStatus(plan, status, periodEnd) {
+    if (!LICENSE_PLANS[plan]) return 'free';
+    const s = String(status || '').toLowerCase();
+    if (s === 'active' || s === 'trialing' || s === 'past_due') return plan;
+    if (s === 'canceled') {
+      // Stripe sends deleted when the paid period actually ends; keep access if period end is still in the future.
+      return (periodEnd && Date.parse(periodEnd) > Date.now()) ? plan : 'free';
+    }
+    if (s === 'unpaid' || s === 'incomplete_expired') return 'free';
+    return plan;
+  }
+  async function applyCheckoutSession(env, session, source) {
+    const userId = session?.metadata?.user_id || session?.client_reference_id || '';
+    const plan = session?.metadata?.plan || '';
+    const cycle = session?.metadata?.cycle === 'yearly' ? 'yearly' : 'monthly';
+    if (!userId || !LICENSE_PLANS[plan] || plan === 'free' || plan === 'enterprise') return { applied: false };
+    const paid = session.payment_status === undefined || session.payment_status === null || session.payment_status === 'paid' || session.payment_status === 'no_payment_required' || session.status === 'complete';
+    const existing = await getSubscriptionRow(env, userId);
+    const isSameSub = existing && existing.subscription_id && idOf(session.subscription) && existing.subscription_id === idOf(session.subscription) && existing.plan === plan && existing.status === 'active';
+    if (paid && !isSameSub) {
+      await upsertSubscription(env, {
+        user_id: userId, customer_id: idOf(session.customer) || null, subscription_id: idOf(session.subscription) || null,
+        plan, cycle, status: 'active', cancel_at_period_end: 0,
+      });
+      await setUserPlan(env, userId, plan);
+      if (source === 'sync') {
+        await insertBillingEvent(env, { userId, provider: 'stripe', eventType: 'checkout.completed', plan, amountCents: session.amount_total ?? null, currency: (session.currency || 'usd').toLowerCase(), externalId: session.id || null, meta: { cycle, source: 'return_sync' } });
+      }
+      return { applied: true, plan, cycle, userId };
+    }
+    return { applied: false, plan, cycle, userId, paid };
+  }
+
+  // ---------- billing ----------
+  async function handleBillingPlans(request, env) { return json({ ok: true, ...(await publicPlanInfo(env)) }); }
+  async function handleBillingCheckout(request, env) {
+    const { auth, error } = await requireUserAuth(request, env);
+    if (error) return error;
+    const { data, error: bodyErr } = await readJsonBody(request, 8 * 1024);
+    if (bodyErr) return bodyErr;
+    const plan = data.plan === 'pro' || data.plan === 'team' ? data.plan : '';
+    if (!plan) return json({ ok: false, error: 'invalid_plan' }, 400);
+    const cycle = data.cycle === 'yearly' ? 'yearly' : 'monthly';
+    if (!env.STRIPE_SECRET_KEY) {
+      return json({
+        ok: false, error: 'billing_not_configured',
+        message: 'Self-serve card checkout is not configured on this deployment yet. Redeem an early-access license key below or contact support.',
+        licenseRedemption: '/v1/billing/redeem', plans: await publicPlanInfo(env),
+      }, 503);
+    }
+    const existing = await getSubscriptionRow(env, auth.user.id);
+    if (existing && existing.subscription_id && ['active', 'trialing', 'past_due'].includes(existing.status)) {
+      if (existing.plan === plan && existing.cycle === cycle) return json({ ok: false, error: 'already_subscribed', subscription: publicSubscription(existing) }, 409);
+      return json({ ok: false, error: 'manage_existing_subscription', message: 'You already have an active subscription. Open the billing portal to change your plan or billing cycle.', subscription: publicSubscription(existing) }, 409);
+    }
+    const limits = limitsForPlan(plan);
+    const amount = cycle === 'yearly' ? limits.priceYearly : limits.priceMonthly;
+    if (!Number.isFinite(amount) || amount <= 0) return json({ ok: false, error: 'invalid_plan' }, 400);
+    const price = stripePriceFor(env, plan, cycle);
+    const origin = originFromUrl(request.url) || 'https://indexguard.example';
+    const body = new URLSearchParams();
+    body.set('mode', 'subscription');
+    if (existing && existing.customer_id) body.set('customer', existing.customer_id);
+    else body.set('customer_email', auth.user.email);
+    if (price) {
+      body.set('line_items[0][price]', price);
+    } else {
+      body.set('line_items[0][price_data][currency]', 'usd');
+      body.set('line_items[0][price_data][product_data][name]', `IndexGuard ${plan === 'pro' ? 'Pro' : 'Team'} (${cycle})`);
+      body.set('line_items[0][price_data][product_data][metadata][plan]', plan);
+      body.set('line_items[0][price_data][unit_amount]', String(amount));
+      body.set('line_items[0][price_data][recurring][interval]', cycle === 'yearly' ? 'year' : 'month');
+    }
+    body.set('line_items[0][quantity]', '1');
+    body.set('allow_promotion_codes', 'true');
+    body.set('client_reference_id', auth.user.id);
+    body.set('success_url', `${origin}/account?billing=success&plan=${plan}&cycle=${cycle}&session_id={CHECKOUT_SESSION_ID}`);
+    body.set('cancel_url', `${origin}/pricing?billing=cancelled&plan=${plan}&cycle=${cycle}`);
+    body.set('metadata[user_id]', auth.user.id);
+    body.set('metadata[plan]', plan);
+    body.set('metadata[cycle]', cycle);
+    body.set('subscription_data[metadata][user_id]', auth.user.id);
+    body.set('subscription_data[metadata][plan]', plan);
+    body.set('subscription_data[metadata][cycle]', cycle);
+    const res = await stripeRequest(env, 'POST', '/v1/checkout/sessions', body);
+    if (!res.ok || !res.data.id) {
+      if (res.network) return json({ ok: false, error: 'stripe_unreachable' }, 502);
+      return json({ ok: false, error: 'stripe_error', message: cleanText(res.data?.error?.message || 'Stripe request failed', 300) }, 502);
+    }
+    await insertBillingEvent(env, { userId: auth.user.id, provider: 'stripe', eventType: 'checkout.created', plan, amountCents: amount, currency: 'usd', externalId: res.data.id, meta: { cycle, url: res.data.url || '' } });
+    return json({ ok: true, url: res.data.url, id: res.data.id, plan, cycle, amountCents: amount });
+  }
+  async function handleBillingPortal(request, env) {
+    const { auth, error } = await requireUserAuth(request, env);
+    if (error) return error;
+    if (!env.STRIPE_SECRET_KEY) return json({ ok: false, error: 'billing_not_configured' }, 503);
+    const sub = await getSubscriptionRow(env, auth.user.id);
+    if (!sub || !sub.customer_id) return json({ ok: false, error: 'no_billing_account' }, 404);
+    const origin = originFromUrl(request.url) || 'https://indexguard.example';
+    const body = new URLSearchParams();
+    body.set('customer', sub.customer_id);
+    body.set('return_url', `${origin}/account`);
+    const res = await stripeRequest(env, 'POST', '/v1/billing_portal/sessions', body);
+    if (!res.ok) return json({ ok: false, error: 'stripe_error', message: cleanText(res.data?.error?.message || 'Unable to open billing portal', 300) }, 502);
+    return json({ ok: true, url: res.data.url, id: res.data.id || null });
+  }
+  async function stripeUpdateCancel(request, env, cancel) {
+    const { auth, error } = await requireUserAuth(request, env);
+    if (error) return error;
+    if (!env.STRIPE_SECRET_KEY) return json({ ok: false, error: 'billing_not_configured' }, 503);
+    const sub = await getSubscriptionRow(env, auth.user.id);
+    if (!sub || !sub.subscription_id) return json({ ok: false, error: 'no_subscription' }, 404);
+    if (sub.status !== 'active' && sub.status !== 'trialing' && sub.status !== 'past_due') return json({ ok: false, error: 'subscription_not_active' }, 409);
+    const body = new URLSearchParams();
+    body.set('cancel_at_period_end', cancel ? 'true' : 'false');
+    const res = await stripeRequest(env, 'POST', `/v1/subscriptions/${encodeURIComponent(sub.subscription_id)}`, body);
+    if (!res.ok) return json({ ok: false, error: 'stripe_error', message: cleanText(res.data?.error?.message || 'Stripe request failed', 300) }, 502);
+    const updated = await upsertSubscription(env, { user_id: auth.user.id, cancel_at_period_end: cancel ? 1 : 0 });
+    await insertBillingEvent(env, { userId: auth.user.id, provider: 'stripe', eventType: cancel ? 'subscription.cancel_scheduled' : 'subscription.resumed', plan: sub.plan, amountCents: 0, currency: 'usd', externalId: sub.subscription_id, meta: {} });
+    return json({ ok: true, subscription: publicSubscription(updated), cancelAtPeriodEnd: cancel });
+  }
+  async function handleBillingRedeem(request, env) {
+    const { auth, error } = await requireUserAuth(request, env);
+    if (error) return error;
+    const { data, error: bodyErr } = await readJsonBody(request, 8 * 1024);
+    if (bodyErr) return bodyErr;
+    const key = String(data.licenseKey || data.key || '').trim().toUpperCase();
+    if (!/^IG1(?:-[A-Z2-9]{4}){6}$/.test(key)) return json({ ok: false, error: 'invalid_license_key' }, 400);
+    const hash = await sha256Hex(key);
+    const lic = await env.DB.prepare('SELECT * FROM licenses WHERE key_hash = ? LIMIT 1').bind(hash).first();
+    if (!lic) return json({ ok: false, error: 'license_not_found' }, 404);
+    if (lic.revoked) return json({ ok: false, error: 'license_revoked' }, 403);
+    if (lic.expires_at && Date.parse(lic.expires_at) < Date.now()) return json({ ok: false, error: 'license_expired' }, 403);
+    const externalId = hash.slice(0, 40);
+    const used = await env.DB.prepare("SELECT user_id FROM billing_events WHERE provider = 'license' AND event_type = 'license.redeemed' AND external_id = ? LIMIT 1").bind(externalId).first();
+    if (used && used.user_id !== auth.user.id) return json({ ok: false, error: 'license_already_redeemed' }, 409);
+    const plan = lic.plan;
+    if (!LICENSE_PLANS[plan]) return json({ ok: false, error: 'invalid_license_plan' }, 400);
+    const now = nowIso();
+    await env.DB.batch([
+      env.DB.prepare('UPDATE users SET plan = ?, updated_at = ? WHERE id = ?').bind(plan, now, auth.user.id),
+      env.DB.prepare('UPDATE licenses SET last_verified_at = ? WHERE key_hash = ?').bind(now, hash),
+      env.DB.prepare('INSERT INTO billing_events(id, user_id, provider, event_type, plan, amount_cents, currency, external_id, meta_json, created_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
+        .bind(`bil_${crypto.randomUUID()}`, auth.user.id, 'license', 'license.redeemed', plan, 0, 'usd', externalId, jsonText({ label: lic.label || '' }, 1000), now),
+    ]);
+    return json({ ok: true, plan, planInfo: await publicPlanInfo(env), message: 'License redeemed; your plan is now ' + plan + '.' });
+  }
+  async function handleBillingWebhook(request, env) {
+    if (!env.STRIPE_WEBHOOK_SECRET) return json({ ok: false, error: 'billing_not_configured' }, 503);
+    const payload = await request.text();
+    const sig = request.headers.get('stripe-signature') || '';
+    const parts = {}; const v1s = [];
+    for (const p of sig.split(',')) { const i = p.indexOf('='); if (i > 0) { const k = p.slice(0, i); const v = p.slice(i + 1); if (k === 'v1') v1s.push(v); else parts[k] = v; } }
+    if (!parts.t || !v1s.length) return json({ ok: false, error: 'invalid_signature' }, 400);
+    const ts = Number(parts.t);
+    const expected = await hmacHex(env.STRIPE_WEBHOOK_SECRET, `${parts.t}.${payload}`);
+    if (!v1s.some((v) => timingSafeEqualStr(expected, v))) return json({ ok: false, error: 'invalid_signature' }, 400);
+    if (!Number.isFinite(ts) || Math.abs(Math.floor(Date.now() / 1000) - ts) > 300) return json({ ok: false, error: 'invalid_signature_timestamp' }, 400);
+    let evt; try { evt = JSON.parse(payload); } catch (e) { return json({ ok: false, error: 'invalid_json' }, 400); }
+    const evtId = evt.id || '';
+    if (evtId) {
+      const seen = await env.DB.prepare('SELECT id FROM webhook_events WHERE id = ? LIMIT 1').bind(evtId).first().catch(() => null);
+      if (seen) return json({ ok: true, received: true, duplicate: true, type: evt.type || null });
+    }
+    const obj = evt.data && evt.data.object ? evt.data.object : {};
+    const type = evt.type || 'webhook';
+    const subId = idOf(obj.subscription) || (type.startsWith('customer.subscription.') ? idOf(obj.id) : '');
+    const customerId = idOf(obj.customer);
+    const metaUserId = obj.metadata?.user_id || obj.subscription_details?.metadata?.user_id || (type === 'checkout.session.completed' ? obj.client_reference_id : '') || '';
+    const metaPlan = obj.metadata?.plan || obj.subscription_details?.metadata?.plan || '';
+    const metaCycle = (obj.metadata?.cycle || obj.subscription_details?.metadata?.cycle) === 'yearly' ? 'yearly' : ((obj.metadata?.cycle || obj.subscription_details?.metadata?.cycle) === 'monthly' ? 'monthly' : '');
+    let userId = metaUserId || '';
+    let planForEvent = metaPlan || '';
+    let subRow = null;
+    try { subRow = await getSubscriptionByStripe(env, subId, customerId); } catch (e) {}
+    if (!userId && subRow) userId = subRow.user_id;
+    if (!planForEvent && subRow) planForEvent = subRow.plan;
+    let appliedPlan = null;
+    if (type === 'checkout.session.completed') {
+      // A checkout session can complete with delayed payment methods; only activate when paid (or no payment required).
+      if (!obj.payment_status || obj.payment_status === 'paid' || obj.payment_status === 'no_payment_required' || obj.status === 'complete') {
+        const r = await applyCheckoutSession(env, obj, 'webhook');
+        if (r.applied) appliedPlan = r.plan;
+      } else if (userId) {
+        await upsertSubscription(env, { user_id: userId, customer_id: customerId || null, subscription_id: subId || null, plan: metaPlan || 'pro', cycle: metaCycle || 'monthly', status: 'incomplete', cancel_at_period_end: 0 });
+      }
+    } else if (type === 'checkout.session.expired') {
+      // no-op: checkout abandoned or expired; local plan untouched
+    } else if (type === 'customer.subscription.created' || type === 'customer.subscription.updated') {
+      const status = String(obj.status || 'incomplete').toLowerCase();
+      const plan = LICENSE_PLANS[metaPlan] && metaPlan !== 'free' && metaPlan !== 'enterprise' ? metaPlan : (subRow?.plan || 'pro');
+      const cycle = metaCycle || subRow?.cycle || 'monthly';
+      const periodEnd = isoFromUnix(obj.current_period_end || obj.items?.data?.[0]?.current_period_end);
+      if (userId) {
+        await upsertSubscription(env, {
+          user_id: userId, customer_id: customerId || null, subscription_id: subId || null, plan, cycle, status,
+          current_period_end: periodEnd, cancel_at_period_end: obj.cancel_at_period_end ? 1 : 0,
+        });
+        const effective = effectivePlanForStatus(plan, status, periodEnd);
+        await setUserPlan(env, userId, effective);
+        appliedPlan = effective;
+      }
+      planForEvent = plan;
+    } else if (type === 'customer.subscription.deleted') {
+      if (userId) {
+        await upsertSubscription(env, { user_id: userId, status: 'canceled', cancel_at_period_end: 0, subscription_id: subId || null, customer_id: customerId || null });
+        await setUserPlan(env, userId, 'free');
+        appliedPlan = 'free';
+      }
+    } else if (type === 'invoice.paid' || type === 'invoice.payment_succeeded') {
+      if (subRow) {
+        const periodEnd = isoFromUnix(obj.lines?.data?.[0]?.period?.end || obj.period_end);
+        await upsertSubscription(env, { user_id: subRow.user_id, status: 'active', current_period_end: periodEnd || subRow.current_period_end, cancel_at_period_end: subRow.cancel_at_period_end ? 1 : 0 });
+        await setUserPlan(env, subRow.user_id, subRow.plan);
+        appliedPlan = subRow.plan;
+        userId = subRow.user_id;
+        planForEvent = subRow.plan;
+      }
+    } else if (type === 'invoice.payment_failed') {
+      if (subRow) {
+        await upsertSubscription(env, { user_id: subRow.user_id, status: 'past_due' });
+        userId = subRow.user_id;
+        planForEvent = subRow.plan;
+      }
+    }
+    const now = nowIso();
+    try {
+      if (evtId) {
+        await env.DB.prepare('INSERT OR IGNORE INTO webhook_events(id, provider, type, received_at, processed_at, payload_json) VALUES(?,?,?,?,?,?)')
+          .bind(evtId, 'stripe', type, now, now, jsonText({ type, userId: userId || null, plan: planForEvent || null, subscription: subId || null }, 1000)).run();
+      }
+    } catch (e) { console.error('webhook idempotency insert', e); }
+    await insertBillingEvent(env, {
+      userId: userId || null, provider: 'stripe', eventType: type, plan: appliedPlan || planForEvent || null,
+      amountCents: obj.amount_total ?? obj.amount_paid ?? null, currency: (obj.currency || 'usd').toLowerCase(), externalId: evtId || null,
+      meta: { cycle: metaCycle || null, status: obj.status || null, cancelAtPeriodEnd: !!obj.cancel_at_period_end },
+    });
+    return json({ ok: true, received: true, type, plan: appliedPlan || planForEvent || null });
+  }
+  async function handleBillingMe(request, env) {
+    const { auth, error } = await requireUserAuth(request, env);
+    if (error) return error;
+    let plan = auth.user.plan || 'free';
+    const reqUrl = new URL(request.url);
+    // Return-from-checkout fast path: confirm the Checkout Session directly with Stripe (works even before the webhook arrives).
+    const sessionId = cleanText(reqUrl.searchParams.get('session_id') || '', 200);
+    let syncState = null;
+    if (sessionId && /^cs_[A-Za-z0-9_]+$/.test(sessionId) && env.STRIPE_SECRET_KEY) {
+      const sres = await stripeRequest(env, 'GET', `/v1/checkout/sessions/${encodeURIComponent(sessionId)}`, null);
+      if (sres.ok && sres.data && sres.data.metadata && sres.data.metadata.user_id === auth.user.id) {
+        const applied = await applyCheckoutSession(env, sres.data, 'sync');
+        syncState = { paid: sres.data.payment_status === 'paid' || sres.data.payment_status === 'no_payment_required' || sres.data.status === 'complete', applied: !!applied.applied, paymentStatus: sres.data.payment_status || null, sessionStatus: sres.data.status || null };
+        if (applied.applied) plan = applied.plan;
+        else plan = await getUserPlan(env, auth.user.id);
+      } else {
+        syncState = { paid: false, applied: false, error: 'session_not_found_or_forbidden' };
+      }
+    }
+    const info = await publicPlanInfo(env);
+    let sub = await getSubscriptionRow(env, auth.user.id);
+    const events = await env.DB.prepare('SELECT id, provider, event_type, plan, amount_cents, currency, external_id, created_at FROM billing_events WHERE user_id = ? ORDER BY created_at DESC LIMIT 30').bind(auth.user.id).all();
+    return json({
+      ok: true, plan, planInfo: info.plans.find((p) => p.id === plan) || info.plans[0],
+      checkoutAvailable: info.checkoutAvailable, portalAvailable: !!(env.STRIPE_SECRET_KEY && sub && sub.customer_id),
+      licenseRedemption: true, currency: info.currency,
+      subscription: publicSubscription(sub), billingEvents: events.results || [], sync: syncState,
+    });
   }
 
   // ---------- single page web scan ----------
@@ -1091,105 +1435,6 @@ export function createWeb(ctx) {
     return json({ ok: false, error: 'method_not_allowed' }, 405);
   }
 
-  // ---------- billing ----------
-  async function handleBillingPlans(request, env) { return json({ ok: true, ...(await publicPlanInfo(env)) }); }
-  async function handleBillingCheckout(request, env) {
-    const { auth, error } = await requireUserAuth(request, env);
-    if (error) return error;
-    const { data, error: bodyErr } = await readJsonBody(request, 8 * 1024);
-    if (bodyErr) return bodyErr;
-    const plan = data.plan === 'pro' || data.plan === 'team' ? data.plan : '';
-    if (!plan) return json({ ok: false, error: 'invalid_plan' }, 400);
-    if (!env.STRIPE_SECRET_KEY || !(plan === 'pro' ? env.STRIPE_PRICE_PRO : env.STRIPE_PRICE_TEAM)) {
-      return json({
-        ok: false, error: 'billing_not_configured',
-        message: 'Self-serve card checkout is not configured on this deployment yet. Redeem an early-access license key below or contact support.',
-        licenseRedemption: '/v1/billing/redeem', plans: await publicPlanInfo(env),
-      }, 503);
-    }
-    const price = plan === 'pro' ? env.STRIPE_PRICE_PRO : env.STRIPE_PRICE_TEAM;
-    const origin = originFromUrl(request.url) || 'https://indexguard.example';
-    const body = new URLSearchParams();
-    body.set('mode', 'subscription');
-    body.set('customer_email', auth.user.email);
-    body.set('line_items[0][price]', price);
-    body.set('line_items[0][quantity]', '1');
-    body.set('success_url', `${origin}/app?billing=success&plan=${plan}`);
-    body.set('cancel_url', `${origin}/app?billing=cancelled`);
-    body.set('metadata[user_id]', auth.user.id);
-    body.set('metadata[plan]', plan);
-    body.set('subscription_data[metadata][user_id]', auth.user.id);
-    body.set('subscription_data[metadata][plan]', plan);
-    try {
-      const res = await fetch('https://api.stripe.com/v1/checkout/sessions', {
-        method: 'POST', headers: { authorization: `Bearer ${env.STRIPE_SECRET_KEY}`, 'content-type': 'application/x-www-form-urlencoded' },
-        body: body.toString(),
-      });
-      const out = await res.json();
-      if (!res.ok) return json({ ok: false, error: 'stripe_error', message: cleanText(out?.error?.message || 'Stripe request failed', 300) }, 502);
-      await env.DB.prepare('INSERT INTO billing_events(id, user_id, provider, event_type, plan, amount_cents, currency, external_id, meta_json, created_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
-        .bind(`bil_${crypto.randomUUID()}`, auth.user.id, 'stripe', 'checkout.created', plan, limitsForPlan(plan).priceMonthly, 'usd', out.id || null, jsonText({ url: out.url }, 2000), nowIso()).run();
-      return json({ ok: true, url: out.url, id: out.id });
-    } catch (e) { return json({ ok: false, error: 'stripe_unreachable' }, 502); }
-  }
-  async function handleBillingRedeem(request, env) {
-    const { auth, error } = await requireUserAuth(request, env);
-    if (error) return error;
-    const { data, error: bodyErr } = await readJsonBody(request, 8 * 1024);
-    if (bodyErr) return bodyErr;
-    const key = String(data.licenseKey || data.key || '').trim().toUpperCase();
-    if (!/^IG1(?:-[A-Z2-9]{4}){6}$/.test(key)) return json({ ok: false, error: 'invalid_license_key' }, 400);
-    const hash = await sha256Hex(key);
-    const lic = await env.DB.prepare('SELECT * FROM licenses WHERE key_hash = ? LIMIT 1').bind(hash).first();
-    if (!lic) return json({ ok: false, error: 'license_not_found' }, 404);
-    if (lic.revoked) return json({ ok: false, error: 'license_revoked' }, 403);
-    if (lic.expires_at && Date.parse(lic.expires_at) < Date.now()) return json({ ok: false, error: 'license_expired' }, 403);
-    const externalId = hash.slice(0, 40);
-    const used = await env.DB.prepare("SELECT user_id FROM billing_events WHERE provider = 'license' AND event_type = 'license.redeemed' AND external_id = ? LIMIT 1").bind(externalId).first();
-    if (used && used.user_id !== auth.user.id) return json({ ok: false, error: 'license_already_redeemed' }, 409);
-    const plan = lic.plan;
-    if (!LICENSE_PLANS[plan]) return json({ ok: false, error: 'invalid_license_plan' }, 400);
-    const now = nowIso();
-    await env.DB.batch([
-      env.DB.prepare('UPDATE users SET plan = ?, updated_at = ? WHERE id = ?').bind(plan, now, auth.user.id),
-      env.DB.prepare('UPDATE licenses SET last_verified_at = ? WHERE key_hash = ?').bind(now, hash),
-      env.DB.prepare('INSERT INTO billing_events(id, user_id, provider, event_type, plan, amount_cents, currency, external_id, meta_json, created_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
-        .bind(`bil_${crypto.randomUUID()}`, auth.user.id, 'license', 'license.redeemed', plan, 0, 'usd', externalId, jsonText({ label: lic.label || '' }, 1000), now),
-    ]);
-    return json({ ok: true, plan, planInfo: await publicPlanInfo(env), message: 'License redeemed; your plan is now ' + plan + '.' });
-  }
-  async function handleBillingWebhook(request, env) {
-    if (!env.STRIPE_WEBHOOK_SECRET) return json({ ok: false, error: 'billing_not_configured' }, 503);
-    const payload = await request.text();
-    const sig = request.headers.get('stripe-signature') || '';
-    const parts = {}; for (const p of sig.split(',')) { const i = p.indexOf('='); if (i > 0) parts[p.slice(0, i)] = p.slice(i + 1); }
-    if (!parts.t || !parts.v1) return json({ ok: false, error: 'invalid_signature' }, 400);
-    const expected = await hmacHex(env.STRIPE_WEBHOOK_SECRET, `${parts.t}.${payload}`);
-    if (!timingSafeEqualStr(expected, parts.v1)) return json({ ok: false, error: 'invalid_signature' }, 400);
-    let evt; try { evt = JSON.parse(payload); } catch (e) { return json({ ok: false, error: 'invalid_json' }, 400); }
-    const obj = evt.data && evt.data.object || {};
-    const userId = obj.metadata?.user_id || obj.subscription_details?.metadata?.user_id || null;
-    const plan = obj.metadata?.plan || obj.subscription_details?.metadata?.plan || null;
-    if (evt.type === 'checkout.session.completed' || evt.type === 'customer.subscription.updated') {
-      if (userId && plan && LICENSE_PLANS[plan]) {
-        await env.DB.prepare('UPDATE users SET plan = ?, updated_at = ? WHERE id = ?').bind(plan, nowIso(), userId).run();
-      }
-    } else if (evt.type === 'customer.subscription.deleted') {
-      if (userId) await env.DB.prepare("UPDATE users SET plan = 'free', updated_at = ? WHERE id = ?").bind(nowIso(), userId).run();
-    }
-    await env.DB.prepare('INSERT INTO billing_events(id, user_id, provider, event_type, plan, amount_cents, currency, external_id, meta_json, created_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
-      .bind(`bil_${crypto.randomUUID()}`, userId, 'stripe', evt.type || 'webhook', plan || null, obj.amount_total ?? null, (obj.currency || 'usd').toLowerCase(), evt.id || null, jsonText({}, 1000), nowIso()).run();
-    return json({ ok: true, received: true, type: evt.type || null });
-  }
-  async function handleBillingMe(request, env) {
-    const { auth, error } = await requireUserAuth(request, env);
-    if (error) return error;
-    const plan = auth.user.plan || 'free';
-    const info = await publicPlanInfo(env);
-    const events = await env.DB.prepare('SELECT id, provider, event_type, plan, amount_cents, currency, created_at FROM billing_events WHERE user_id = ? ORDER BY created_at DESC LIMIT 20').bind(auth.user.id).all();
-    return json({ ok: true, plan, planInfo: info.plans.find((p) => p.id === plan) || info.plans[0], checkoutAvailable: info.checkoutAvailable, billingEvents: events.results || [] });
-  }
-
   // ---------- web overview / data ----------
   async function handleWebOverview(request, env) {
     const { auth, error } = await requireUserAuth(request, env);
@@ -1293,6 +1538,9 @@ export function createWeb(ctx) {
     if (path === '/v1/billing/redeem' && method === 'POST') return await handleBillingRedeem(request, env);
     if (path === '/v1/billing/webhook' && method === 'POST') return await handleBillingWebhook(request, env);
     if (path === '/v1/billing/me' && method === 'GET') return await handleBillingMe(request, env);
+    if (path === '/v1/billing/portal' && method === 'POST') return await handleBillingPortal(request, env);
+    if (path === '/v1/billing/cancel' && method === 'POST') return await stripeUpdateCancel(request, env, true);
+    if (path === '/v1/billing/resume' && method === 'POST') return await stripeUpdateCancel(request, env, false);
     return null;
   }
 
