@@ -21,13 +21,13 @@
 | TinyLaunch | tagline、description 已更新为英文收益导向；公开页已生效 | Comments 0，votes 0 |
 | Mastodon @samkaibuilds | 通过 Cloudflare 邮箱 hello@craftisle.com 找回并登录；旧帖已编辑为英文收益导向，隐私口径改为「默认上传匿名行为与扫描摘要，不上传报告正文/DOM/截图/页面正文」 | 0 favourites / 0 reblogs / 0 replies |
 | LearnKu | 通过 Cloudflare 邮箱 hello@craftisle.com 重置密码并登录；文章 98674 标题与正文已改为收益导向（7 层 56 条规则、四类场景、隐私口径与扫描限制） | 0 评论；页面显示 0 赞 / 0 收藏 |
+| Product Hunt | 已登录 Sam Yy 并编辑 launch：tagline 改为「Page not indexed, blank, or rejected? Find why in 2 minutes.」，description 改为收益导向并纠正隐私口径，Visit website 改为 GitHub Pages（旧 doubao.link 链接已替换） | 0 points / 0 comments / 1 follower |
 | GitHub Release / OpenUserJS / GreasyFork 旧链接 | 把 `tcnhnahz8w8j.doubao.link/app/app_17mxbyp5w2s` 替换为 GitHub Pages / GitHub Issues | — |
 
 ## 需要登录/人工协助或平台限制，尚未更新
 
 | 渠道 | 残留旧文案 | 阻塞原因 | 待办 |
 |---|---|---|---|
-| Product Hunt | 旧 tagline/description、Visit website 仍指向旧 doubao 链接 | GitHub 登录回调卡在 Cloudflare「请验证您是真人」复选框 | 需在本机 Safari 勾选完成登录，再改 tagline、description、website 为 GitHub Pages；当前 0 points / 0 comments / 0 followers |
 | Fazier | 旧 tagline/description 仍写 local-only | 已用 Google 登录，但 My Launches 显示 No launches yet（预约 2027-01-29 的条目不在当前账号下或未显示管理入口） | 需确认提交账号或找平台编辑入口；当前 0 upvotes、除 maker 自评外无回复 |
 | Peerlist | tagline 仍为 "One-click page index audit: 56 SEO rules, all local." | Safari 页面空白（Cloudflare 未出内容）；编辑需登录；Launchpad 上线需账号 ID 认证 | 需本机 Safari 完成验证/登录后改项目资料；当前可见无用户反馈 |
 | DevHunt | slogan "56-rule on-page SEO audit userscript"、description 仍写 local-only | 免费队列（13,339 tools ahead）；编辑被平台锁定为需付费 launch（$19 起，「Editing needs a paid launch」） | 免费不能改；若接受付费或删掉重投免费队列需用户决策（重投会失去当前排队位） |
