@@ -1,0 +1,41 @@
+# IndexGuard 渠道文案与反馈巡检（2027-01-01）
+
+本轮目标：把对外文案统一为「用户痛点 → 解决什么问题 → 为什么想用」的收益导向，并逐个检查已发布渠道，确认反馈。
+
+## 已完成更新
+
+| 渠道 | 文案/链接状态 | 用户反馈 |
+|---|---|---|
+| 官方落地页 GitHub Pages | 已更新并部署：中文标题「页面不收录、打开白屏、投稿总被拒？两分钟查清原因，并告诉你怎么修」+ 中英场景卡、适用人群、边界与隐私、完整 56 条规则目录 | — |
+| Web 工作台 Worker | 已重建并部署；首页英文收益导向标题 + 场景卡 + 规则目录 | — |
+| GitHub 仓库 | README tagline 已改；repo description 改中英收益导向；homepage 设为 GitHub Pages；topics 已补 SEO/userscript 等 | Issues 0 |
+| GitHub Release v1.8.12 | body 已 PATCH 为中英双语收益导向；保留 56 条规则链接、限制与隐私口径 | 无评论/反馈 |
+| GreasyFork | v1.8.12，脚本元数据 + 附加信息已自动同步；旧 doubao 链接已移除 | 总安装 1，日安装 0，评分 0，反馈 0 |
+| OpenUserJS | v1.8.12，脚本简介与长描述已更新；Homepage/Support 改为 GitHub Pages/GitHub Issues | Installs 6，Rating 0，Issues 无反馈 |
+| Dev.to | 文章 id 5412136：标题、正文替换为英文收益导向长文（页面实测 0 reactions / 0 comments / views <25） | 0 评论、0 点赞 |
+| Hashnode | 标题、正文替换为同款英文收益导向长文，公开页已生效 | 0 评论 |
+| 掘金 | 标题、正文替换为中文收益导向长文；已更新成功 | 0 评论、0 点赞 |
+| 知乎 | 标题、正文更新为中文收益导向；使用纯文本版本避免编辑器显示 Markdown 符号 | 0 评论 |
+| SegmentFault 思否 | 标题、正文替换为中文收益导向长文；提交更新成功 | 0 评论 |
+| 腾讯云开发者社区 | 标题、正文替换为中文收益导向长文；已提交发布（平台审核中）；公开页标题已更新 | 0 评论 |
+| TinyLaunch | tagline、description 已更新为英文收益导向；公开页已生效 | Comments 0，votes 0 |
+| GitHub Release / OpenUserJS / GreasyFork 旧链接 | 把 `tcnhnahz8w8j.doubao.link/app/app_17mxbyp5w2s` 替换为 GitHub Pages / GitHub Issues | — |
+
+## 需要登录/人工协助或平台限制，尚未更新
+
+| 渠道 | 残留旧文案 | 阻塞原因 | 待办 |
+|---|---|---|---|
+| Mastodon @samkaibuilds | 旧帖仍写 "Runs 100% locally, no account, no uploads"（与现行默认匿名行为上传口径冲突） | Safari 未登录 mstdn.party | 需登录后编辑 Edit 该帖，把隐私段改为「本地扫描；默认上传匿名行为与扫描摘要，不上传报告内容/DOM/截图」；当前 API 0 favourites/0 reblogs/0 replies |
+| LearnKu | 旧文写「无账号、无埋点」 | 该站仅开放微信注册/登录，Safari 未登录 | 需微信扫码登录后编辑文章 98674 |
+| Product Hunt | 旧 tagline/description、Visit website 仍指向旧 doubao 链接 | GitHub 登录回调卡在 Cloudflare「请验证您是真人」复选框 | 需在本机 Safari 勾选完成登录，再改 tagline、description、website 为 GitHub Pages；当前 0 points / 0 comments / 0 followers |
+| Fazier | 旧 tagline/description 仍写 local-only | 已用 Google 登录，但 My Launches 显示 No launches yet（预约 2027-01-29 的条目不在当前账号下或未显示管理入口） | 需确认提交账号或找平台编辑入口；当前 0 upvotes、除 maker 自评外无回复 |
+| Peerlist | tagline 仍为 "One-click page index audit: 56 SEO rules, all local." | Safari 页面空白（Cloudflare 未出内容）；编辑需登录；Launchpad 上线需账号 ID 认证 | 需本机 Safari 完成验证/登录后改项目资料；当前可见无用户反馈 |
+| DevHunt | slogan "56-rule on-page SEO audit userscript"、description 仍写 local-only | 免费队列（13,339 tools ahead）；编辑被平台锁定为需付费 launch（$19 起，「Editing needs a paid launch」） | 免费不能改；若接受付费或删掉重投免费队列需用户决策（重投会失去当前排队位） |
+| TinyShelf | 描述仍写 "local-only ... nothing is sent" | 页面无登录入口与编辑入口；无法找到账号后台 | 需找提交确认邮件或平台联系入口修改；当前无反馈区 |
+| Hacker News | 旧标题 "IndexGuard Lite – One-click on-page SEO audit userscript (56 universal rules)" | 未登录；且发布已 2 天，超过可编辑窗口 | 无法改标题；当前 2 points、0 评论；如需补充可登录后发评论说明新版 |
+| Uneed | 待平台审核（未上线） | 非公开已上线渠道；当前未处理 | 上线后再同步文案；当前不出现在公开巡检 |
+| Launching Next | 队列约 4 个月，未上线 | 非公开已上线渠道 | 上线后再同步文案 |
+
+## 用户反馈结论
+
+本轮巡检中，所有已发布渠道**未发现真实用户反馈或评论**（GitHub Issues 0、Dev.to 0/0、Hashnode 0、Mastodon 0/0/0、Juejin 0、知乎 0、SegmentFault 0、腾讯云 0、TinyLaunch 0、Fazier 0、Product Hunt 0）；唯一互动指标为 Hacker News 2 points（0 评论）与 OpenUserJS 6 次安装、GreasyFork 1 次安装。先把隐私/文案冲突清理完，再继续观察渠道转化。
