@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>IndexGuard Lite — 56 条普适规则页面索引体检 / 56-rule on-page SEO audit userscript</title>
-<meta name="description" content="IndexGuard Lite：任意网页一键完成 56 条普适规则索引体检，43 项可调阈值，逐条实测值/修复建议/复测方法，A–D 评分，G-DIR 准入预检，可导出 HTML / Markdown / JSON 报告。油猴版本地扫描，并提供零下载 Web 工作台（整站扫描 / 云端监控 / 团队 / 基准）：https://indexguard-telemetry.yysam123456.workers.dev/ 。行为事件与扫描摘要默认上传（无开关），报告正文、页面 HTML / DOM / 截图与 URL 参数不上传。 | IndexGuard Lite: a 56-rule on-page audit userscript plus a zero-download Web workbench (https://indexguard-telemetry.yysam123456.workers.dev/) for site scans, cloud monitors, teams and benchmarks. Behavior events and scan summaries upload by default with no toggle; report content, page HTML/DOM/screenshots and URL params are never uploaded.">
+<title>IndexGuard — 7 层 56 条页面质量与索引规则 + G-DIR 目录准入 / 7-layer 56-rule page quality & index audit</title>
+<meta name="description" content="IndexGuard：不止收录检查——7 层 56 条页面质量与索引规则（访问部署/运行稳定性/性能体验/兼容降级/索引内容/站点内链/安全）+ 10 项 G-DIR 目录准入，43 项可调阈值，逐条证据/修复建议/复测方法，A–D 评分，HTML / Markdown / JSON / PDF 报告；零下载 Web 工作台负责整站最高 50,000 页扫描、云端监控、分享与团队。行为事件与扫描摘要默认上传（无开关），报告正文、页面 HTML/DOM/截图与 URL 参数不上传。 | IndexGuard: more than an indexing check — a 7-layer, 56-rule page quality audit (access/deployment, runtime, performance/UX, compatibility, indexing/content, site quality/links, security) + 10 G-DIR directory admission checks, 43 editable thresholds, evidence/fix/verify, A–D score, HTML/Markdown/JSON/PDF reports, plus a zero-download Web workbench for site scans up to 50,000 pages, cloud monitors, sharing and teams. Behavior events and scan summaries upload by default with no toggle; report content, page HTML/DOM/screenshots and URL params are never uploaded.">
 <style>
 :root{--bg:#f8fafc;--card:#fff;--ink:#0f172a;--muted:#475569;--line:#e2e8f0;--accent:#047857;--accent2:#0f766e}
 *{box-sizing:border-box}body{font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",Segoe UI,sans-serif;max-width:980px;margin:0 auto;padding:36px 20px 56px;line-height:1.7;color:var(--ink);background:var(--bg)}
@@ -19,6 +19,7 @@ a.btn.alt{background:#fff;color:#0f172a;border:1px solid #cbd5e1}.grid{display:g
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}.card h3{margin-top:0}.card p{margin:0;color:#334155}
 ul{margin:8px 0 0;padding-left:20px}li{margin:4px 0}.divider{height:1px;background:var(--line);margin:32px 0 24px}
 .badges{display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-top:18px}.foot{margin-top:26px;font-size:.9rem;color:var(--muted)}
+.feature-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin:16px 0}.rules-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin:14px 0}.rule-group{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px}.rule-group h3{margin:0 0 4px;font-size:1rem}.rule-group .count{font-weight:500;font-size:.82rem;color:var(--muted)}.rule-list{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:5px}.rule-list li{display:flex;gap:6px;flex-wrap:wrap;align-items:baseline;font-size:.9rem;line-height:1.45;margin:0}.rule-list code{font-size:.78rem;background:#f1f5f9;border:1px solid #e2e8f0;border-radius:5px;padding:1px 5px;white-space:nowrap}.sev{font-size:.7rem;font-weight:700;border-radius:999px;padding:1px 6px;margin-left:auto}.sev.P0{background:#fee2e2;color:#991b1b}.sev.P1{background:#ffedd5;color:#9a3412}.sev.P2{background:#fef3c7;color:#854d0e}.sev.P3{background:#e0f2fe;color:#075985}.tag{font-size:.7rem;background:#e2e8f0;color:#334155;border-radius:999px;padding:1px 6px}.rule-list.gdir{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px}.small{font-size:.9rem}
 </style>
 </head>
 <body>
@@ -34,7 +35,7 @@ ul{margin:8px 0 0;padding-left:20px}li{margin:4px 0}.divider{height:1px;backgrou
 <section class="hero" id="zh" lang="zh-CN">
   <div class="lang-label">中文</div>
   <h1>IndexGuard Lite · 页面索引体检</h1>
-  <p class="lead">任意网页一键完成单页索引体检：<strong>56 条普适规则</strong>、<strong>43 项可调阈值</strong>、A–D 评分、门户目录准入预检（G-DIR：ADMIT / REVIEW / REJECT），以及带实测证据的完整报告。油猴本地扫描；需要整站万页扫描、云端监控与团队协作时，直接用 <a href="https://indexguard-telemetry.yysam123456.workers.dev/">Web 工作台</a>（无需安装客户端）。行为事件与扫描摘要默认上传（无开关），报告正文、页面 HTML / DOM / 截图与 URL 参数不上传。</p>
+  <p class="lead">任意网页一键完成全面质检：<strong>7 层 56 条规则</strong>（51 条单页 + 5 条站点级）、<strong>G-DIR 10 项目录准入</strong>、<strong>43 项可调阈值</strong>、A–D 评分与带实测证据的完整报告，覆盖运行错误、性能、兼容降级、索引内容、内链与安全，不只是检查收录。<a href="#rules-zh">查看 56 条完整规则清单 →</a>油猴本地扫描；需要整站万页扫描、云端监控与团队协作时，直接用 <a href="https://indexguard-telemetry.yysam123456.workers.dev/">Web 工作台</a>（无需安装客户端）。行为事件与扫描摘要默认上传（无开关），报告正文、页面 HTML / DOM / 截图与 URL 参数不上传。</p>
   <div class="btns">
     <a class="btn" href="https://greasyfork.org/zh-CN/scripts/613776">从 GreasyFork 安装</a>
     <a class="btn" href="https://indexguard-telemetry.yysam123456.workers.dev/">打开 Web 工作台（零下载）</a>
@@ -55,7 +56,7 @@ ul{margin:8px 0 0;padding-left:20px}li{margin:4px 0}.divider{height:1px;backgrou
 <section id="en" lang="en">
   <div class="lang-label">English</div>
   <h1>IndexGuard Lite — 56-rule on-page SEO audit userscript</h1>
-  <p class="lead">Run a <strong>56-rule, local-first</strong> index and technical SEO audit on any web page with one click. <strong>43 editable thresholds</strong>, evidence and fix steps for every finding, an A–D score, a three-state directory admission verdict (ADMIT / REVIEW / REJECT), and a report you can take away. The userscript scans locally; for 10k-page site scans, cloud monitors and teams use the <a href="https://indexguard-telemetry.yysam123456.workers.dev/">Web workbench</a> (no download). Behavior events and scan summaries upload by default with no toggle; report content, page HTML / DOM / screenshots and URL params are never uploaded.</p>
+  <p class="lead">Run a full <strong>7-layer, 56-rule</strong> page audit with one click: 51 single-page + 5 site-level checks across runtime errors, performance, compatibility/fallback, indexing/content, link graph and security, plus <strong>10 G-DIR admission checks</strong> and <strong>43 editable thresholds</strong> — not just an indexing check. <a href="#rules-en">See the full 56-rule list →</a> <strong>43 editable thresholds</strong>, evidence and fix steps for every finding, an A–D score, a three-state directory admission verdict (ADMIT / REVIEW / REJECT), and a report you can take away. The userscript scans locally; for 10k-page site scans, cloud monitors and teams use the <a href="https://indexguard-telemetry.yysam123456.workers.dev/">Web workbench</a> (no download). Behavior events and scan summaries upload by default with no toggle; report content, page HTML / DOM / screenshots and URL params are never uploaded.</p>
   <div class="btns">
     <a class="btn" href="https://greasyfork.org/en/scripts/613776">Install from GreasyFork</a>
     <a class="btn" href="https://indexguard-telemetry.yysam123456.workers.dev/">Open Web workbench (zero download)</a>
@@ -71,6 +72,151 @@ ul{margin:8px 0 0;padding-left:20px}li{margin:4px 0}.divider{height:1px;backgrou
   <p class="muted">Install Tampermonkey, Violentmonkey or ScriptCat, install IndexGuard Lite, open any page, click the IndexGuard bubble and run the scan.</p>
 </section>
 
+
+<div class="divider"></div>
+<section id="rules-zh" lang="zh-CN">
+  <div class="lang-label">中文 · 完整能力说明</div>
+  <h2>不止“收录检查”：7 层 56 条规则 + 10 项目录准入（G-DIR）</h2>
+  <p class="lead">IndexGuard 检查的不是单一“有没有被收录”，而是页面<strong>对搜索引擎、对真实用户、对目录审核员是否合格</strong>。56 条规则 = 51 条单页规则 + 5 条站点级规则，覆盖访问部署、运行错误、性能体验、兼容降级、索引内容、站点质量与内链、安全；另有 10 项 G-DIR 门户准入预检。每条规则都给证据、阈值、修复步骤与复测方法，不是只给一个分数。</p>
+  <div class="feature-grid">
+    <div class="card"><h3>它覆盖哪些页面类型</h3><p>网站 / 落地页 / 游戏 / 工具页四类页面自适应规则（例如 H1 对 game/tool 豁免；零素材工具页检查外部请求、WebGPU/WebGL 回退、触屏与横竖屏等运行问题）。</p></div>
+    <div class="card"><h3>43 项阈值与证据链</h3><p>所有数值阈值默认给值、可手填覆盖、搜索、单项/全部恢复默认、导入导出；修改后就地重算，无需重扫。每条问题展示实测值、判定条件、当前阈值、修复建议、复测方法。</p></div>
+    <div class="card"><h3>不止单页：轻量工作台</h3><p>批量 URL（≤10）、同源静态站点扫描（≤50 页，含 5 条站点级规则）、历史 30 URL × 10 快照对比（fixed/added）、浏览器内定时复检（≤3 任务，最短 60 分钟）、备份导入导出、HTML / Markdown / JSON 报告与打印 PDF。</p></div>
+    <div class="card"><h3>零下载 Web 工作台</h3><p>打开 <a href="https://indexguard-telemetry.yysam123456.workers.dev/">Web 工作台</a> 即可：服务端单页静态体检、整站扫描（免费 50 页；Pro 最高 50,000 页，默认 10,000，支持 sitemap / 同站链接 / 路径通配 / 子域名 / 失败页重试 / 分享）、云端监控（每 6 小时 / 每天 / 每周 + Webhook 告警）、云端历史、团队角色、公开基准；报告可分享。</p></div>
+  </div>
+  <p class="muted small">边界说明：服务端静态扫描无法执行 JS 与真实浏览器测量，WebGPU、FPS、首帧、控制台错误、LCP/CLS、长任务等运行期指标会标为“未测”；这些指标由油猴版在真实页面中实测。IndexGuard 给出确定性的可修问题与准入判断，不承诺搜索引擎一定收录，也不是外链/关键词排名工具。</p>
+
+  <h3>完整 56 条规则清单</h3>
+  <div class="rules-grid">
+    <div class="rule-group"><h3>访问与部署 <span class="count">7 条</span></h3><p class="muted small">HTTP 状态、软 404、重定向跳数、TTFB、单文件体积、零素材工具页外部请求、TLS 证书到期。</p><ul class="rule-list"><li><code>R-NET-001</code> <span>HTTP 非 2xx</span> <span class="sev P0">P0</span></li>
+<li><code>R-NET-002</code> <span>软 404 命中（返回 200 但内容是错误页）</span> <span class="sev P0">P0</span></li>
+<li><code>R-NET-003</code> <span>重定向超过阈值跳</span> <span class="sev P1">P1</span></li>
+<li><code>R-NET-004</code> <span>TTFB 超阈</span> <span class="sev P2">P2</span></li>
+<li><code>R-NET-005</code> <span>单个静态文件超过体积阈值</span> <span class="sev P2">P2</span></li>
+<li><code>R-NET-006</code> <span>零素材工具页出现外部请求</span> <span class="sev P2">P2</span></li>
+<li><code>R-NET-007</code> <span>TLS 证书剩余天数不足</span> <span class="sev P1">P1</span></li></ul></div><div class="rule-group"><h3>页面运行与稳定性 <span class="count">8 条</span></h3><p class="muted small">JS 未捕获错误、控制台错误、首帧空白/过慢、页面崩溃无响应、canvas 缺失或不可见、WebGPU 缺少 WebGL2 回退。</p><ul class="rule-list"><li><code>R-RUN-001</code> <span>WebGPU 不可用且无 WebGL2 回退</span> <span class="sev P0">P0</span></li>
+<li><code>R-RUN-002</code> <span>无 canvas 元素或尺寸为 0</span> <span class="sev P0">P0</span></li>
+<li><code>R-RUN-003</code> <span>首帧空白</span> <span class="sev P0">P0</span></li>
+<li><code>R-RUN-004</code> <span>首帧超过失败阈值</span> <span class="sev P1">P1</span></li>
+<li><code>R-RUN-005</code> <span>首帧处于警告区间</span> <span class="sev P2">P2</span></li>
+<li><code>R-RUN-006</code> <span>存在未捕获页面错误</span> <span class="sev P0">P0</span></li>
+<li><code>R-RUN-007</code> <span>控制台错误数超阈</span> <span class="sev P1">P1</span></li>
+<li><code>R-RUN-008</code> <span>页面崩溃或无响应</span> <span class="sev P0">P0</span></li></ul></div><div class="rule-group"><h3>性能与体验 <span class="count">6 条</span></h3><p class="muted small">桌面/低配帧率、长任务次数、首屏预热、静态资源 s-maxage 缓存、gzip/brotli 压缩。</p><ul class="rule-list"><li><code>R-PERF-001</code> <span>桌面档帧率低于下限</span> <span class="sev P2">P2</span></li>
+<li><code>R-PERF-002</code> <span>低配档帧率低于下限</span> <span class="sev P1">P1</span></li>
+<li><code>R-PERF-003</code> <span>长任务次数超阈</span> <span class="sev P2">P2</span></li>
+<li><code>R-PERF-004</code> <span>无加载期预热</span> <span class="sev P3">P3</span></li>
+<li><code>R-PERF-005</code> <span>静态资源无 s-maxage</span> <span class="sev P2">P2</span></li>
+<li><code>R-PERF-006</code> <span>未启用 gzip/brotli 压缩</span> <span class="sev P3">P3</span></li></ul></div><div class="rule-group"><h3>兼容与降级 <span class="count">6 条</span></h3><p class="muted small">画质/档位降级路径、禁用 WebGPU 后白屏、低配注入崩溃、触屏响应、横竖屏切换、AudioContext 被挂起。</p><ul class="rule-list"><li><code>R-CMP-001</code> <span>无画质降级路径</span> <span class="sev P1">P1</span></li>
+<li><code>R-CMP-002</code> <span>禁用 WebGPU 后白屏</span> <span class="sev P0">P0</span></li>
+<li><code>R-CMP-003</code> <span>低配注入后不降档直接崩溃</span> <span class="sev P1">P1</span></li>
+<li><code>R-CMP-004</code> <span>触屏无响应</span> <span class="sev P1">P1</span></li>
+<li><code>R-CMP-005</code> <span>强制横竖屏切换异常</span> <span class="sev P2">P2</span></li>
+<li><code>R-CMP-007</code> <span>AudioContext 处于 suspended</span> <span class="sev P2">P2</span></li></ul></div><div class="rule-group"><h3>索引、内容与结构化数据 <span class="count">23 条</span></h3><p class="muted small">noindex、canonical 自指/他指、title/description/H1 长度与缺失、图片 alt、薄页、JSON-LD 是否存在/可解析、hydration 空壳、动态 chunk 404、robots.txt 全站封锁或挡 sitemap、sitemap 跨站/3xx/死链/sitemapindex、sitemap 缺 lastmod、站内重复标题、薄页占比。</p><ul class="rule-list"><li><code>R-SEO-001</code> <span>缺少 JSON-LD 结构化数据</span> <span class="sev P2">P2</span></li>
+<li><code>R-SEO-002</code> <span>JSON-LD 语法错误</span> <span class="sev P1">P1</span></li>
+<li><code>R-SEO-003</code> <span>hydration 前后 DOM 空壳</span> <span class="sev P1">P1</span></li>
+<li><code>R-SEO-004</code> <span>缺少 title 或 description</span> <span class="sev P2">P2</span></li>
+<li><code>R-SEO-005</code> <span>缺少 canonical</span> <span class="sev P3">P3</span></li>
+<li><code>R-SEO-006</code> <span>robots.txt 或 sitemap 取不到</span> <span class="sev P2">P2</span></li>
+<li><code>R-SEO-007</code> <span>动态 chunk 404</span> <span class="sev P1">P1</span></li>
+<li><code>R-SEO-008</code> <span>页面被 noindex</span> <span class="sev P0">P0</span></li>
+<li><code>R-SEO-009</code> <span>H1 数量不等于期望值</span> <span class="sev P2">P2</span></li>
+<li><code>R-SEO-010</code> <span>title 超长（按语言阈值）</span> <span class="sev P3">P3</span></li>
+<li><code>R-SEO-011</code> <span>description 超长</span> <span class="sev P3">P3</span></li>
+<li><code>R-SEO-012</code> <span>图片缺 alt 比例过高</span> <span class="sev P3">P3</span></li>
+<li><code>R-SEO-013</code> <span>薄页（正文词数低于阈值）</span> <span class="sev P2">P2</span></li>
+<li><code>R-SEO-014</code> <span>canonical 指向他址</span> <span class="sev P1">P1</span></li>
+<li><code>R-SEO-015</code> <span>robots.txt 全站封锁（仅认 User-agent: * 组）</span> <span class="sev P0">P0</span></li>
+<li><code>R-SEO-016</code> <span>robots.txt 挡住了 sitemap 里的 URL</span> <span class="sev P0">P0</span></li>
+<li><code>R-SEO-017</code> <span>sitemap 是 sitemapindex 且未展开</span> <span class="sev P2">P2</span></li>
+<li><code>R-SEO-018</code> <span>sitemap 含跨站 URL</span> <span class="sev P2">P2</span></li>
+<li><code>R-SEO-019</code> <span>sitemap 列了 3xx 跳转 URL</span> <span class="sev P2">P2</span></li>
+<li><code>R-SEO-020</code> <span>sitemap 抽样到死链</span> <span class="sev P1">P1</span></li>
+<li><code>R-SEO-021</code> <span>sitemap 无 lastmod</span> <span class="sev P3">P3</span> <span class="tag">站点级</span></li>
+<li><code>R-SEO-024</code> <span>站内重复标题</span> <span class="sev P2">P2</span> <span class="tag">站点级</span></li>
+<li><code>R-SEO-025</code> <span>站点薄页占比过高</span> <span class="sev P2">P2</span> <span class="tag">站点级</span></li></ul></div><div class="rule-group"><h3>站点质量与内链 <span class="count">5 条</span></h3><p class="muted small">连续复扫失败、临时免费托管域、标题与域名撞名、孤儿页占比、点击深度。</p><ul class="rule-list"><li><code>R-STB-001</code> <span>复扫连续 2 次失败</span> <span class="sev P0">P0</span></li>
+<li><code>R-STB-002</code> <span>使用临时免费托管域特征</span> <span class="sev P2">P2</span></li>
+<li><code>R-STB-003</code> <span>标题与域名精确撞名</span> <span class="sev P2">P2</span></li>
+<li><code>R-SEO-022</code> <span>孤儿页占比过高</span> <span class="sev P2">P2</span> <span class="tag">站点级</span></li>
+<li><code>R-SEO-023</code> <span>点击深度超过阈值</span> <span class="sev P2">P2</span> <span class="tag">站点级</span></li></ul></div><div class="rule-group"><h3>安全 <span class="count">1 条</span></h3><p class="muted small">HTTPS 页面混合加载 HTTP 资源（mixed content）。</p><ul class="rule-list"><li><code>R-SEC-001</code> <span>HTTPS 页面混合加载 HTTP 资源</span> <span class="sev P1">P1</span></li></ul></div>
+  </div>
+
+  <h3>G-DIR 门户目录准入预检（10 项）</h3>
+  <p class="muted">根据目录站/聚合站实际审核口径输出 <strong>ADMIT 准入 / REVIEW 需人工复核 / REJECT 拒绝</strong>，启发式项明确标低置信度，无法机测项显式要求人工复核。</p>
+  <ul class="rule-list gdir"><li><code>G-DIR-00a</code> 主链接不可用（404/5xx/非预期码）→ 拒绝</li><li><code>G-DIR-00b</code> 主链接需人工确认（403/405/429）→ 复核</li><li><code>G-DIR-01a</code> 首屏 canvas 占比不足（疑似门户页而非直达页）→ 复核</li><li><code>G-DIR-01b</code> 命中门户页/菜单/商店页特征 → 复核</li><li><code>G-DIR-02</code> iframe 不可嵌入（X-Frame-Options / frame-ancestors）→ 拒绝</li><li><code>G-DIR-03</code> 未全站 HTTPS 或含混合内容 → 拒绝</li><li><code>G-DIR-04</code> 登录墙 / 付费墙 / 年龄门 → 拒绝</li><li><code>G-DIR-05</code> 触屏不可用 → 复核</li><li><code>G-DIR-06</code> 英文文案弱信号 → 需人工确认</li><li><code>G-DIR-07</code> 完成度 / 复访 / 版权 / 合规 → 无法机测，需人工复核</li></ul>
+</section>
+
+<div class="divider"></div>
+<section id="rules-en" lang="en">
+  <div class="lang-label">English · Full capability</div>
+  <h2>More than an “indexed or not” check: 7 layers, 56 rules + 10 G-DIR admission checks</h2>
+  <p class="lead">IndexGuard audits whether a page is fit for <strong>search engines, real users and directory reviewers</strong> — not just whether it appears indexed. The 56 rules are 51 single-page checks + 5 site-level checks across access/deployment, runtime errors, performance/UX, compatibility/fallback, indexing/content, site quality/link graph and security, plus 10 G-DIR directory admission checks. Every finding comes with evidence, the threshold used, fix steps and a re-test method — not just a score.</p>
+  <div class="feature-grid">
+    <div class="card"><h3>Page types covered</h3><p>Website, landing page, game and tool pages get tailored rules: H1 is waived for game/tool pages; zero-asset tool pages are checked for external requests, WebGPU/WebGL fallback, touch input and orientation behaviour.</p></div>
+    <div class="card"><h3>43 thresholds &amp; evidence</h3><p>Every numeric threshold ships with a default and can be edited, searched, reset, imported/exported; reports recalculate in place without rescanning. Each issue shows measured value, rule condition, threshold, fix steps and verification.</p></div>
+    <div class="card"><h3>Beyond one page: lite workbench</h3><p>Batch URLs (≤10), same-origin static site scan (≤50 pages, including 5 site-level rules), history of 30 URLs × 10 snapshots with fixed/added diff, up to 3 in-browser schedules (min 60 min), backup import/export, HTML / Markdown / JSON reports and print-to-PDF.</p></div>
+    <div class="card"><h3>Zero-download Web workbench</h3><p>Open the <a href="https://indexguard-telemetry.yysam123456.workers.dev/">Web workbench</a> for server-side single-page static audits, full-site scans (free 50 pages; Pro up to 50,000 pages, 10,000 by default, with sitemap/link discovery, path wildcards, subdomains, retry-failed and sharing), cloud monitors (every 6 h / daily / weekly + webhook alerts), cloud history, team roles and public benchmarks.</p></div>
+  </div>
+  <p class="muted small">Scope note: server-side static scans cannot execute JS or measure real browser runtime, so WebGPU, FPS, first frame, console errors, LCP/CLS and long tasks are marked “not measured” there; the userscript measures those in the real page. IndexGuard reports deterministic fixable issues and an admission verdict; it does not guarantee indexing and is not a backlink or keyword-rank tool.</p>
+
+  <h3>Full list of 56 rules</h3>
+  <div class="rules-grid">
+    <div class="rule-group"><h3>Access & delivery <span class="count">7 checks</span></h3></div><ul class="rule-list"><li><code>R-NET-001</code> <span>Non-2xx HTTP status</span> <span class="sev P0">P0</span></li>
+<li><code>R-NET-002</code> <span>Soft 404 page</span> <span class="sev P0">P0</span></li>
+<li><code>R-NET-003</code> <span>Too many redirects</span> <span class="sev P1">P1</span></li>
+<li><code>R-NET-004</code> <span>TTFB above threshold</span> <span class="sev P2">P2</span></li>
+<li><code>R-NET-005</code> <span>Single static file exceeds size threshold</span> <span class="sev P2">P2</span></li>
+<li><code>R-NET-006</code> <span>External requests on a zero-asset tool page</span> <span class="sev P2">P2</span></li>
+<li><code>R-NET-007</code> <span>TLS certificate expires soon</span> <span class="sev P1">P1</span></li></ul><div class="rule-group"><h3>Runtime & stability <span class="count">8 checks</span></h3></div><ul class="rule-list"><li><code>R-RUN-001</code> <span>No WebGPU and no WebGL2 fallback</span> <span class="sev P0">P0</span></li>
+<li><code>R-RUN-002</code> <span>No visible canvas</span> <span class="sev P0">P0</span></li>
+<li><code>R-RUN-003</code> <span>Blank first frame</span> <span class="sev P0">P0</span></li>
+<li><code>R-RUN-004</code> <span>First frame exceeds failure threshold</span> <span class="sev P1">P1</span></li>
+<li><code>R-RUN-005</code> <span>First frame in warning range</span> <span class="sev P2">P2</span></li>
+<li><code>R-RUN-006</code> <span>Uncaught page errors</span> <span class="sev P0">P0</span></li>
+<li><code>R-RUN-007</code> <span>Console errors above threshold</span> <span class="sev P1">P1</span></li>
+<li><code>R-RUN-008</code> <span>Page crash or unresponsive</span> <span class="sev P0">P0</span></li></ul><div class="rule-group"><h3>Performance & UX <span class="count">6 checks</span></h3></div><ul class="rule-list"><li><code>R-PERF-001</code> <span>Desktop FPS below minimum</span> <span class="sev P2">P2</span></li>
+<li><code>R-PERF-002</code> <span>Low-tier FPS below minimum</span> <span class="sev P1">P1</span></li>
+<li><code>R-PERF-003</code> <span>Too many long tasks</span> <span class="sev P2">P2</span></li>
+<li><code>R-PERF-004</code> <span>No loading-phase preheat</span> <span class="sev P3">P3</span></li>
+<li><code>R-PERF-005</code> <span>Static assets missing s-maxage</span> <span class="sev P2">P2</span></li>
+<li><code>R-PERF-006</code> <span>gzip/brotli compression not enabled</span> <span class="sev P3">P3</span></li></ul><div class="rule-group"><h3>Compatibility & fallback <span class="count">6 checks</span></h3></div><ul class="rule-list"><li><code>R-CMP-001</code> <span>No visual quality downgrade path</span> <span class="sev P1">P1</span></li>
+<li><code>R-CMP-002</code> <span>Blank screen when WebGPU is disabled</span> <span class="sev P0">P0</span></li>
+<li><code>R-CMP-003</code> <span>Low-tier crashes without downgrade</span> <span class="sev P1">P1</span></li>
+<li><code>R-CMP-004</code> <span>Touch input unresponsive</span> <span class="sev P1">P1</span></li>
+<li><code>R-CMP-005</code> <span>Orientation change breaks layout</span> <span class="sev P2">P2</span></li>
+<li><code>R-CMP-007</code> <span>AudioContext is suspended</span> <span class="sev P2">P2</span></li></ul><div class="rule-group"><h3>Indexing, content & structured data <span class="count">23 checks</span></h3></div><ul class="rule-list"><li><code>R-SEO-001</code> <span>Missing JSON-LD structured data</span> <span class="sev P2">P2</span></li>
+<li><code>R-SEO-002</code> <span>Invalid JSON-LD syntax</span> <span class="sev P1">P1</span></li>
+<li><code>R-SEO-003</code> <span>Hydration DOM shell</span> <span class="sev P1">P1</span></li>
+<li><code>R-SEO-004</code> <span>Missing title or description</span> <span class="sev P2">P2</span></li>
+<li><code>R-SEO-005</code> <span>Missing canonical</span> <span class="sev P3">P3</span></li>
+<li><code>R-SEO-006</code> <span>robots.txt or sitemap unreachable</span> <span class="sev P2">P2</span></li>
+<li><code>R-SEO-007</code> <span>Dynamic chunk 404</span> <span class="sev P1">P1</span></li>
+<li><code>R-SEO-008</code> <span>Page is noindex</span> <span class="sev P0">P0</span></li>
+<li><code>R-SEO-009</code> <span>H1 count differs from expected</span> <span class="sev P2">P2</span></li>
+<li><code>R-SEO-010</code> <span>Title too long for language</span> <span class="sev P3">P3</span></li>
+<li><code>R-SEO-011</code> <span>Description too long</span> <span class="sev P3">P3</span></li>
+<li><code>R-SEO-012</code> <span>Too many images missing alt</span> <span class="sev P3">P3</span></li>
+<li><code>R-SEO-013</code> <span>Thin page content</span> <span class="sev P2">P2</span></li>
+<li><code>R-SEO-014</code> <span>Canonical points elsewhere</span> <span class="sev P1">P1</span></li>
+<li><code>R-SEO-015</code> <span>robots.txt blocks entire site</span> <span class="sev P0">P0</span></li>
+<li><code>R-SEO-016</code> <span>robots.txt blocks sitemap URLs</span> <span class="sev P0">P0</span></li>
+<li><code>R-SEO-017</code> <span>sitemapindex not expanded</span> <span class="sev P2">P2</span></li>
+<li><code>R-SEO-018</code> <span>Sitemap contains cross-host URLs</span> <span class="sev P2">P2</span></li>
+<li><code>R-SEO-019</code> <span>Sitemap lists redirecting URLs</span> <span class="sev P2">P2</span></li>
+<li><code>R-SEO-020</code> <span>Sitemap sampling found dead links</span> <span class="sev P1">P1</span></li>
+<li><code>R-SEO-021</code> <span>Sitemap has no lastmod</span> <span class="sev P3">P3</span> <span class="tag">site-level</span></li>
+<li><code>R-SEO-024</code> <span>Duplicate site titles</span> <span class="sev P2">P2</span> <span class="tag">site-level</span></li>
+<li><code>R-SEO-025</code> <span>High thin-page share</span> <span class="sev P2">P2</span> <span class="tag">site-level</span></li></ul><div class="rule-group"><h3>Site quality & link graph <span class="count">5 checks</span></h3></div><ul class="rule-list"><li><code>R-STB-001</code> <span>Two consecutive failed re-scans</span> <span class="sev P0">P0</span></li>
+<li><code>R-STB-002</code> <span>Temporary free-hosting domain signature</span> <span class="sev P2">P2</span></li>
+<li><code>R-STB-003</code> <span>Title collides with domain name</span> <span class="sev P2">P2</span></li>
+<li><code>R-SEO-022</code> <span>High orphan page share</span> <span class="sev P2">P2</span> <span class="tag">site-level</span></li>
+<li><code>R-SEO-023</code> <span>Click depth exceeds threshold</span> <span class="sev P2">P2</span> <span class="tag">site-level</span></li></ul><div class="rule-group"><h3>Security <span class="count">1 checks</span></h3></div><ul class="rule-list"><li><code>R-SEC-001</code> <span>Mixed HTTP content on HTTPS page</span> <span class="sev P1">P1</span></li></ul>
+  </div>
+
+  <h3>G-DIR directory admission checks (10)</h3>
+  <p class="muted">Produces <strong>ADMIT / REVIEW / REJECT</strong> using directory-review criteria; heuristic checks are marked low-confidence and non-machine-testable items explicitly require manual review.</p>
+  <ul class="rule-list gdir"><li><code>G-DIR-00a</code> Main URL unavailable (404/5xx/unexpected) → REJECT</li><li><code>G-DIR-00b</code> Main URL needs manual confirmation (403/405/429) → REVIEW</li><li><code>G-DIR-01a</code> First-screen canvas ratio too low (portal-like, not a direct page) → REVIEW</li><li><code>G-DIR-01b</code> Portal/menu/store-page pattern detected → REVIEW</li><li><code>G-DIR-02</code> iframe embedding blocked (X-Frame-Options / frame-ancestors) → REJECT</li><li><code>G-DIR-03</code> Not full HTTPS or mixed content present → REJECT</li><li><code>G-DIR-04</code> Login wall / paywall / age gate → REJECT</li><li><code>G-DIR-05</code> Touch interaction unavailable → REVIEW</li><li><code>G-DIR-06</code> English copy weak signal → manual confirmation</li><li><code>G-DIR-07</code> Completeness / return visits / copyright / compliance → not machine-testable, manual review</li></ul>
+</section>
+
 <div class="divider"></div>
 
 <section id="products">
@@ -79,7 +225,7 @@ ul{margin:8px 0 0;padding-left:20px}li{margin:4px 0}.divider{height:1px;backgrou
     <div class="card"><h3>Community · Userscript</h3><p>v1.8.12。免费轻量入口：单页 56 条规则、43 项阈值与 G-DIR，批量 ≤10、同源静态站点 ≤50 页、历史 30×10、浏览器内定时 ≤3、备份与打印 PDF；新增 3 步引导、真实 LCP/CLS/长任务指标、Web 工作台直达、安装认领、逐条反馈与 CSAT、分享摘要与离线队列退避。许可证入口保持隐藏，Pro/Team 能力由 <a href="https://indexguard-telemetry.yysam123456.workers.dev/">Web 工作台</a>承接。<br><span lang="en">Free entry: full 56-rule audit, 43 thresholds, G-DIR, batch ≤10 URLs, 50-page same-origin scan, 30×10 history, up to 3 in-browser schedules, backup and print-to-PDF; adds 3-step onboarding, real LCP/CLS/long-task metrics, Web workbench links, installation claim, per-issue notes + CSAT, markdown share summary and offline queue backoff. License UI stays hidden; Pro/Team live in the <a href="https://indexguard-telemetry.yysam123456.workers.dev/">Web workbench</a>.</span></p></div>
     <div class="card"><h3>Pro · Chrome Extension</h3><p>基础壳已建立，复用同一核心，加载即注入、单页扫描可用；商店上架与付费能力在路线中。</p></div>
     <div class="card"><h3>Studio · Desktop</h3><p>v0.2.0 本地验收 66/66 通过（功能/界面 63 项 + 压力验收 3 项）：单页打开即自动扫描、批量 URL 扫描（进度条/ETA/取消/失败页重试合并）、结果搜索筛选排序与展开证据、跨页高频问题排行、页面阈值分组搜索与自动保存、批量输入实时校验与 txt/csv 导入、定时任务卡片倒计时/历史/编辑、导出格式勾选与品牌实时预览、配置备份恢复；并支持站点 sitemap / robots / 渲染链接发现、站点级规则聚合、历史快照趋势、定时巡检（启停/改间隔/部分失败标记）、托盘常驻与通知，以及 HTML / Markdown / JSON / PDF 报告导出；站点级 5 项与页面级 43 项阈值均可手填覆盖；支持品牌报告模板、报告自动清理与可选 Pro 授权激活（默认不锁功能）；整站扫描区分标准模式（上限 50 页）与全站全量扫描 Pro（最高 50,000 URL、默认 10,000；支持 sitemap 展开、无 sitemap/SPA 同站链接深度扩展、GET 表单入口发现且不提交 POST、外部 URL 清单导入，路径包含/排除通配、跳过参数页、参数归一化、login 窗口共用会话、包含子域名、仅扫 ETag/Last-Modified 变化或上次有问题页面、失败页仅重试并合并、全站定时任务、每页间隔调节与暂停/断点续扫；页面明细写 full-scan-results.jsonl，万页基准 1.05 页/秒、预计约 2.6 小时，10,000 URL 发现/队列压测通过）。macOS 本地打包产出 .app / .zip / .dmg，Chrome 扩展可打 zip。</p></div>
-    <div class="card"><h3>Team / Enterprise</h3><p>规划中：账号、云端报告、定时巡检、团队协作与 API；按规模与协作收费，免费单页能力保持可用。</p></div>
+    <div class="card"><h3>Web 工作台 · Team / Enterprise</h3><p>已上线（<a href="https://indexguard-telemetry.yysam123456.workers.dev/">indexguard-telemetry.yysam123456.workers.dev</a>）：账号、云端历史与报告分享、整站扫描（最高 50,000 页）、云端监控与告警、团队角色、公开基准；在线支付待配置 Stripe 密钥，当前可用授权码兑换。</p></div>
   </div>
   <p class="muted">商业化路线：免费层负责获客，Pro 负责自动化与规模，Team/Enterprise 负责协作、监控与私有化。<a href="https://github.com/yysam123456-source/indexguard/blob/main/docs/commercialization-roadmap.md">查看完整路线 / Roadmap</a></p>
 </section>
