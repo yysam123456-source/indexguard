@@ -1,12 +1,12 @@
 # IndexGuard Lite · 页面索引体检 / On-page index audit
 
-> 在任意网页右下角一键体检：**56 条普适规则 · 43 项可调阈值 · A–D 评分 · 门户准入预检（G-DIR）**，默认全程在浏览器本地完成，不上传页面内容；可选匿名使用统计默认关闭。
+> 在任意网页右下角一键体检：**56 条普适规则 · 43 项可调阈值 · A–D 评分 · 门户准入预检（G-DIR）**；另有无需安装客户端的 **Web 工作台**（单页体检、整站扫描、云端监控、历史、团队与基准）：https://indexguard-telemetry.yysam123456.workers.dev/ 。油猴版本地扫描；默认上传匿名行为事件与扫描摘要（无关闭开关），不上传报告正文、页面 HTML / DOM / 截图或 URL 参数。
 >
-> One-click on-page index & technical SEO audit in your browser: **56 universal rules · 43 editable thresholds · A–D score · directory admission verdict (G-DIR)**, local by default with no page upload; optional anonymous usage stats are off by default.
+> One-click on-page index & technical SEO audit in your browser: **56 universal rules · 43 editable thresholds · A–D score · directory admission verdict (G-DIR)**. A zero-download **Web workbench** (web audit, site scan, cloud monitors, history, teams, benchmarks) lives at https://indexguard-telemetry.yysam123456.workers.dev/ . The userscript scans locally; anonymous behavior events and scan summaries are uploaded by default (no opt-out toggle), while report content, page HTML / DOM / screenshots and URL query params are never uploaded.
 
 [![GreasyFork](https://img.shields.io/badge/GreasyFork-IndexGuard%20Lite-ff6b35)](https://greasyfork.org/en/scripts/613776)
 [![OpenUserJS](https://img.shields.io/badge/OpenUserJS-IndexGuard%20Lite-1f6feb)](https://openuserjs.org/scripts/IndexGuard/IndexGuard_Lite_·_页面索引体检)
-[![Version](https://img.shields.io/badge/version-1.7.0-blue)](https://github.com/yysam123456-source/indexguard)
+[![Version](https://img.shields.io/badge/version-1.8.12-blue)](https://github.com/yysam123456-source/indexguard)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/yysam123456-source/indexguard)
 [![Userscript](https://img.shields.io/badge/userscript-Tampermonkey%20%2F%20ScriptCat-orange)](https://greasyfork.org/en/scripts/613776)
 [![Launched on Fazier](https://fazier.com/api/v1//public/badges/launch_badges.svg?badge_type=launched&theme=light)](https://fazier.com/)
@@ -27,9 +27,20 @@
 
 3. 打开任意网页 → 点右下角 IndexGuard 浮标 → 「开始扫描」。
 
+## Web 工作台（零下载，主形态）/ Web workbench (zero-download, primary surface)
+
+- **地址**：https://indexguard-telemetry.yysam123456.workers.dev/ （中文 / English 自动切换，右上角可手动切换）
+- **单页体检**：匿名或登录直接扫描；服务端生成完整 56 规则报告、证据与修复步骤，可分享只读链接（不暴露访问令牌）、复制 JSON、打印 / PDF；登录后保存历史与反馈。
+- **整站扫描**：免费 50 页；Pro / Team / Enterprise 最高 50,000 页（默认 10,000），支持 `auto | sitemap | crawl`、深度、包含 / 排除通配、跳过参数、包含子域名；按批续跑 `step`，可取消、仅重试失败页、分享摘要；站点级规则与逐页明细入库。
+- **云端监控**：单页或整站、每 6 小时 / 每天 / 每周；失败与评分回退 webhook 告警、连续失败计数、运行历史；由 Worker 定时触发，不依赖浏览器打开。
+- **账号与数据**：邮箱注册登录；行为事件、扫描摘要、报告导出元数据、反馈默认上传；报告正文、页面 HTML / DOM / 截图、登录凭证不上传。服务端自生成的 Web 扫描结果可保存到账号供查看与分享。
+- **计费与团队**：`/v1/billing/plans|me|checkout|redeem|webhook`；未配置 Stripe 时支持早期授权码兑换；Team / Enterprise 支持项目成员（viewer / editor / admin）。
+- **公开基准与统计**：`/benchmarks` 展示近 30 天行业基准；`/v1/web/stats` 返回累计 Web 扫描 / 整站扫描 / 监控数。
+- **与油猴联动**：油猴报告可一键在 Web 打开复检、整站扫描或云端监控；设置页可复制安装认领链接，把已有匿名扫描摘要关联到 Web 账号。
+
 ## 产品形态 / Product forms
 
-- **Community Userscript**：`indexguard-lite.user.js`，免费轻量工作台（当前主形态）：单页体检 + 批量 URL（单次 ≤10，后台标签页顺序扫描并复用当前登录态）+ 同源静态站点扫描（≤50 页，不执行 JS，含 5 条站点级规则）+ 多快照历史（最近 30 URL × 10 次快照，含 fixed/added 对比）+ 浏览器内定时复检（最多 3 个单页任务、最短 60 分钟、仅浏览器打开时生效）+ 配置/历史/定时备份导入导出 + HTML/Markdown/JSON 及浏览器打印 PDF；商业化入口保持隐藏。
+- **Community Userscript**：`indexguard-lite.user.js` v1.8.12，免费轻量入口：单页体检 + 批量 URL（单次 ≤10）+ 同源静态站点扫描（≤50 页，含 5 条站点级规则）+ 多快照历史（30 URL × 10 快照）+ 浏览器内定时复检（≤3 个、最短 60 分钟）+ 配置/历史/定时备份 + HTML/Markdown/JSON/打印 PDF；v1.8.12 新增 3 步新手引导、LCP/CLS/长任务/console 与页面错误真实指标采集、Web 工作台直达、安装认领链接、逐条反馈说明与 CSAT、云端监控迁移入口、Markdown 分享摘要、离线队列指数退避、规则库更新提示、窄屏/键盘可访问性，并保持许可证入口隐藏。
 - **Pro Chrome Extension**：`products/chrome-extension/`，MV3 基础壳，复用同一核心；`npm run build:products` 同步脚本。
 - **Studio Desktop**：`products/desktop/`，Electron 桌面端（付费高阶版，与油猴轻量版形成规模/自动化/交付差异）：除单页审计外已支持批量 URL 扫描、站点 sitemap / robots / 静态+渲染链接发现、站点级规则聚合、多快照历史趋势对比、定时巡检（部分失败标记、启停、改间隔、重启恢复）、失败重试与取消，以及 HTML / Markdown / JSON / PDF 报告导出；站点级 5 项与页面级 43 项阈值均可在界面手填覆盖或恢复默认；支持报告品牌模板（品牌名/标题/Logo/主题色/页脚）、报告自动清理、托盘常驻与系统通知、可选 Pro 授权激活（默认不锁功能，`INDEXGUARD_ENFORCE_PRO=1` 开启门禁）（UX 优化后新增单页自动注入并自动扫描、进度条/ETA/取消与失败页重试、结果搜索/筛选/排序/展开与跨页高频问题排行、页面阈值分组搜索与自动保存、模式页签、批量输入实时校验与 txt/csv 导入、站点发现可视化、定时任务卡片倒计时/运行历史/编辑、导出格式勾选与可点开报告、品牌实时预览/重置、首次引导、备份导出/导入与快捷键；全量验收 66/66 通过（功能/界面 63 项 + 万页级压力 3 项），v0.2.0）。macOS 本地打包产出 `dist/IndexGuard Studio.app`、`.zip`、`.dmg`；Chrome 扩展包产出 `dist/indexguard-chrome-v1.7.0.zip`。
 
@@ -59,7 +70,7 @@
 
 **English**: Standard site scan is capped at 50 pages (sitemap up to 3 files / sitemapindex depth 2, or same-host BFS depth 6). **Full-site scan (Pro)** supports four sources: auto (sitemap first, links fallback), sitemap-only (up to 200 sitemap files, depth 3), same-host links (for no-sitemap / SPA sites, rendered links and GET form actions expanded to a configurable depth 0–10; POST forms are never submitted automatically), and imported URL lists (paste or import txt/csv/sitemap XML, up to 50,000 URLs, no link expansion, cross-domain allowed). It supports include/exclude path wildcards, skipping query-string URLs, query canonicalization (drops utm_*/gclid/fbclid and sorts remaining params), sitemap `lastmod` filter, incremental modes (content changes via ETag/Last-Modified HEAD comparison, or previously problematic pages only), shared login window session (cookies reused by scans), optional subdomain scope, per-page delay 0–10,000ms, pause/resume across restarts, up to 50,000 URLs (default 10,000), retry-failed-only for full jobs (failed URLs rescanned and merged into the original detail JSONL and report), per-page details in `full-scan-results.jsonl`, scheduled full-site jobs, a compact HTML/MD/JSON summary, and a 66/66 local acceptance suite (63 functional/UI + 3 stress checks: 10,000-URL discovery/queue and a 120-page real-render throughput benchmark). To scan a 10k+ page site: Site mode → choose source → set start URL or URL list → set max URLs → Start; expect hours for 10k pages, tray is fine. If filters match nothing the app reports “no URLs left after filters” instead of silently scanning the homepage. Pro gating follows the same switch as other desktop Pro features (`INDEXGUARD_ENFORCE_PRO=1` enforces; default is not enforced). Self-serve checkout is not open yet; license keys are issued manually.
 - **Team / Enterprise**：规划中，路线见 [docs/commercialization-roadmap.md](docs/commercialization-roadmap.md)。
-- **授权底座（v1.7.0）**：授权码、套餐与 Worker 校验底座保留在核心中，但油猴版当前通过 `LITE_COMMERCIAL_UI = false` 隐藏许可证与套餐入口，保持免费单页体检完整；收费能力待后续阶段再启用。套餐说明见 [定价区](https://yysam123456-source.github.io/indexguard/#pricing)。
+- **授权与商业化（v1.8.12）**：油猴版保持免费，`LITE_COMMERCIAL_UI = false` 隐藏许可证卡片；仅在设置页提供「查看 Web 版 Pro / Team」与「登录 Web 保存历史」入口，由 Web 工作台承接付费能力（整站万页、云端监控、团队）。套餐接口 `https://indexguard-telemetry.yysam123456.workers.dev/v1/billing/plans`，说明页 `https://indexguard-telemetry.yysam123456.workers.dev/pricing`。
 
 ## 给谁用
 
@@ -92,14 +103,14 @@
 
 - 所有探针在当前浏览器标签页内运行，页面内容与报告只在本地内存处理，不上传服务器。
 - 无账号、无登录；默认不发送任何统计或埋点数据。
-- 可选「匿名使用统计」在「设置」页手动开启，**默认关闭**。开启后仅发送匿名汇总事件：脚本版本、规则库版本、扫描成功/失败、耗时区间、页面类型、评分档位、G-DIR 结论、问题/严重/通过/未测数量、阈值调整档位、触发的规则 ID、报告导出格式。**不包含 URL、页面内容、账号、设备标识或 IP 原始值**；服务端只保存按天聚合计数，不保存原始事件日志。
+- 行为事件与扫描摘要**默认上传（无关闭开关）**：匿名安装 / 会话标识、脚本与规则版本、语言、平台、时区、行为事件（打开面板、扫描、切换视图、阈值调整、导出、反馈等）、扫描摘要（去 query/hash 的站点 URL、页面类型、评分、G-DIR、问题与规则命中摘要、耗时、页面数）和报告导出元数据。**不上传**报告正文、页面 HTML / DOM / 截图、登录凭证或 URL 参数；服务端不接收报告内容。上传失败时事件在本机队列保留并按指数退避重试。
 - 扫描结果可导出 HTML / Markdown / JSON 报告，阈值配置和上次扫描摘要仅保存在本机浏览器。
 
 ## 关于 IndexGuard
 
 IndexGuard 是一套「网站上架前体检 / 普适性索引监控」规则引擎，规则全部为通用判据，可配置阈值，不绑定任何特定站点。Lite 版本聚焦**单页、本地、无账号、默认不上传页面内容**：把规则证据、阈值调节和可读报告直接交给用户，不在检查流程里放升级提示或跨产品推销。
 
-- 项目主页 / 反馈：https://tcnhnahz8w8j.doubao.link/app/app_17mxbyp5w2s
+- 项目主页 / 反馈：https://indexguard-telemetry.yysam123456.workers.dev
 
 ## English
 
@@ -130,7 +141,7 @@ Export **HTML / Markdown / JSON** reports. The same URL keeps a previous snapsho
 
 All probes run inside the current browser tab. Page content and reports stay in memory and are never uploaded. No account, no login, and no tracking by default.
 
-Optional **anonymous usage stats** are opt-in and off by default under the **Settings** tab. When enabled, IndexGuard Lite sends aggregate events only: script version, rules version, scan success/failure, duration bucket, page type, score band, G-DIR verdict, issue/severity/passed/unmeasured counts, threshold-override bucket, triggered rule IDs, and report export format. It **never sends URLs, page content, account IDs, device identifiers, or raw IP addresses**; the server stores daily aggregate counters only, not raw event logs.
+Behavior events and scan summaries are **uploaded by default with no opt-out toggle**: anonymous installation / session IDs, script and rules versions, locale, platform, timezone, behavior events (panel opens, scans, view switches, threshold changes, exports, feedback, etc.), scan summaries (site URL without query/hash, page type, score, G-DIR verdict, issue counts and triggered rule summary, duration, page counts) and report export metadata. Report content, page HTML / DOM / screenshots, login credentials and URL query params are **never uploaded**; the server does not accept report content. Failed uploads stay in a local queue and retry with exponential backoff.
 
 ### Install
 

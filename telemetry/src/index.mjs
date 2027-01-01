@@ -17,6 +17,8 @@
  *     stored only as hashes where applicable. Page cookies / login sessions are never stored here.
  */
 
+import { createWeb } from './web.mjs';
+
 const SERVICE = 'indexguard-api';
 const SCHEMA_VERSION = 'indexguard.api.v2';
 
@@ -631,6 +633,20 @@ async function handleMeta(env) {
       heartbeat: '/v1/installations/heartbeat',
     },
     auth: { user: 'Bearer igs_...', installation: 'Bearer igi_...', worker: 'Bearer igw_...' },
+    web: {
+      app: '/app',
+      scan: 'POST /v1/web/scan',
+      scans: 'GET /v1/web/scans',
+      siteScans: 'POST /v1/web/site-scans',
+      monitors: '/v1/web/monitors',
+      publicScan: '/v1/web/public/scan/:shareToken',
+      publicSite: '/v1/web/public/site/:shareToken',
+      overview: '/v1/web/overview',
+      team: '/v1/web/team',
+      billing: { plans: '/v1/billing/plans', checkout: '/v1/billing/checkout', redeem: '/v1/billing/redeem', webhook: '/v1/billing/webhook', me: '/v1/billing/me' },
+      engine: 'server-static (rules ' + '1.1.0' + ')',
+      runtimeLimits: ['no headless browser eval', 'static server probe measures HTTP/HTML/SEO signals; runtime-only rules are not_measured'],
+    },
     endpoints: {
       auth: { register: '/v1/auth/register', login: '/v1/auth/login', me: '/v1/auth/me', logout: '/v1/auth/logout' },
       scans: '/v1/scans', projects: '/v1/projects', sites: '/v1/sites', jobs: '/v1/jobs',
@@ -1739,7 +1755,7 @@ async function handleWorkerList(request, env) {
 
 async function handleAdminOverview(request, env) {
   if (!statsAdminAuthorized(request, env)) return json({ ok: false, error: 'unauthorized' }, 401);
-  const tables = ['users', 'sessions', 'installations', 'projects', 'sites', 'scans', 'report_exports', 'feedback', 'events', 'benchmarks_daily', 'jobs', 'workers', 'licenses'];
+  const tables = ['users', 'sessions', 'installations', 'projects', 'sites', 'scans', 'report_exports', 'feedback', 'events', 'benchmarks_daily', 'jobs', 'workers', 'licenses', 'web_scans', 'site_scans', 'site_scan_pages', 'monitors', 'monitor_runs', 'team_members', 'billing_events'];
   const counts = {};
   await Promise.all(tables.map(async (t) => {
     const r = await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${t}`).first();
@@ -1816,9 +1832,17 @@ async function cleanupExpired(env) {
   ], 20);
 }
 
+// ---------- web workbench module ----------
+const web = createWeb({
+  json, readJsonBody, resolveAuth, requireUserAuth, authUserId, authInstallationId, getUserPlan, LICENSE_PLANS,
+  publicPlan, publicUser, cleanText, cleanId, cleanInt, cleanVersion, nowIso, addDays, randomHex, sha256Hex,
+  jsonText, safeJson, ensureSiteForUser, ensureDefaultProject, sanitizeUrlForStorage, hostFromUrl, originFromUrl,
+  retentionDaysForPlan, normalizeTopRules, cleanString, PAGE_TYPES, GRADES, VERDICTS, userIdOwnsInstallation, sizeBucketForPages,
+});
+
 // ---------- router ----------
 
-async function handleRequest(request, env) {
+async function handleRequest(request, env, ctx) {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const method = request.method.toUpperCase();
@@ -1827,6 +1851,10 @@ async function handleRequest(request, env) {
   if (path === '/health' && method === 'GET') {
     return json({ ok: true, service: SERVICE, schema: SCHEMA_VERSION });
   }
+  // Web workbench (static app shell + /v1/web + /v1/billing)
+  const webWaitUntil = ctx && typeof ctx.waitUntil === 'function' ? (p) => ctx.waitUntil(p) : null;
+  const webRes = await web.handle(request, env, url, path, method, webWaitUntil);
+  if (webRes) return webRes;
   if (path === '/' && method === 'GET') {
     return json({ ok: true, service: SERVICE, schema: SCHEMA_VERSION, docs: '/v1/meta', health: '/health' });
   }
@@ -1925,7 +1953,7 @@ async function handleRequest(request, env) {
 export default {
   async fetch(request, env, ctx) {
     try {
-      return await handleRequest(request, env);
+      return await handleRequest(request, env, ctx);
     } catch (err) {
       console.error('indexguard_api_error', err && err.stack || err);
       return json({ ok: false, error: 'internal_error', message: String(err && err.message || err).slice(0, 300) }, 500);
@@ -1934,6 +1962,7 @@ export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil((async () => {
       await cleanupExpired(env);
+      try { await web.onScheduled(env, ctx); } catch (e) { console.error('web scheduled failed', e); }
       const today = nowIso().slice(0, 10);
       const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
       await rebuildDailyBenchmarks(env, yesterday);

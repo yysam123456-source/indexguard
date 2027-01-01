@@ -33,9 +33,26 @@ Cloudflare Worker + D1 backend for IndexGuard. It keeps legacy aggregate telemet
 - `POST /event` — legacy aggregate event (`scan`, `opt_in`, `export`)
 - `GET /stats` — legacy aggregate stats (auth: `STATS_TOKEN`)
 - `GET /license/plans`
-- `POST /license/verify` — body `{"key":"IG1-...","product":"userscript","version":"1.8.0"}`
+- `POST /license/verify` — body `{"key":"IG1-...","product":"userscript","version":"1.8.12"}`
 - `POST /admin/license/issue` — body `{"plan":"pro|team|enterprise","days":30,"label":"..."}`
 - `POST /admin/license/revoke` — body `{"key":"IG1-..."}`
+
+## Web workbench & billing (v1.6+)
+
+- `GET /` `/app` `/site` `/history` `/monitors` `/pricing` `/benchmarks` `/team` `/account` `/share/*` — bilingual SPA (EN / 中文 auto-detect, manual toggle)
+- `POST /v1/web/scan` — anonymous or signed-in server-side static audit (56 rules, runtime-only rules marked not_measured), SSRF guard; returns `scanId` + `accessToken`
+- `GET/DELETE /v1/web/scans/:id?key=`, `GET /v1/web/scans`, `POST/DELETE /v1/web/scans/:id/share`, `GET /v1/web/public/scan/:token`
+- `POST /v1/web/site-scans` — login required; 50 pages free, up to 50,000 (default 10,000) on Pro/Team/Enterprise; `auto|sitemap|crawl`, include/exclude, depth, skipQuery, includeSubdomains; resumable batches via `POST /v1/web/site-scans/:id/step`, plus `GET` status/pages/share, `cancel`, `retry-failed`, `DELETE`
+- `GET /v1/web/public/site/:token` — shared site scan summary + top pages
+- `/v1/web/monitors` CRUD, `POST /:id/run`, `GET /:id/runs` — single-page and site monitors (6h / daily / weekly), webhook alerts, cron runner
+- `/v1/web/team` — Team/Enterprise project members (viewer / editor / admin)
+- `GET /v1/web/overview`, `GET /v1/web/stats` — account overview and public aggregate counters
+- `GET /v1/billing/plans|me`, `POST /v1/billing/checkout|redeem|webhook` — plan display, Stripe checkout when configured, early-access license redeem, signed Stripe webhook
+- `POST /v1/me/claim-installation` — link an existing anonymous userscript installation to a signed-in account
+
+Tests:
+- `BASE=http://127.0.0.1:8799 node smoke.mjs` — legacy v2 API (62 assertions)
+- `BASE=http://127.0.0.1:8799 LICENSE_ADMIN_TOKEN=... STRIPE_WEBHOOK_SECRET=... node web-smoke.mjs` — Web workbench + billing + teams + monitors + claim (67 assertions local; 64 on production without Stripe secret)
 
 ## Full API (v1)
 

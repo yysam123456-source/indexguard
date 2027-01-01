@@ -826,3 +826,13 @@ telemetry/
 ---
 
 **最终方向：Web 负责“不用下载就能用”，Worker 负责“把重活接走”，油猴负责“真实浏览器增强与反馈”，数据负责“基准、留存和长期壁垒”。先按 Phase 0 → Phase 1 做闭环，再进入 Phase 2/3 规模化。**
+
+---
+
+## 落地状态（2027-01-01 核销）
+
+- **服务端**：Cloudflare Worker + D1（`indexguard-telemetry.yysam123456.workers.dev`，D1 `indexguard-telemetry`）已部署，含 Web 工作台 API、整站扫描状态机与分片入库（实测 sitemap 1796 页发现/取消；支持 10k 分片路径，上限 50k 受 D1 查询与 Worker 时长约束）、云端监控 cron、团队、计费底座（plans/me/checkout/redeem/签名 Stripe webhook）、公开基准/统计、安装认领；SSRF 防护覆盖 IPv4 私网/回环/保留、IPv6、localhost/.local/.internal。
+- **Web 工作台**：`/` `/app` `/site` `/history` `/monitors` `/pricing` `/benchmarks` `/team` `/account` `/share/*` 双语 SPA 已上线，零下载；与油猴联动（`?url=&autoscan=1`、站点/监控预填、安装认领）。
+- **油猴**：`indexguard-lite.user.js` v1.8.12（1.8.1–1.8.12 步进见提交记录），商业化 UI 保持隐藏，与 Web Pro/Team 形成差异；Chrome 扩展壳同步 1.8.12。
+- **验收**：本地 `smoke.mjs` + `web-smoke.mjs` 62 + 67 断言全过；生产 62 + 64 断言全过（Stripe 未配置跳过 4 条签名 webhook）；油猴 Electron `npm run accept:lite` 16/16。
+- **边界/待配置**：Stripe 真实支付密钥未配置（checkout 返回 503 `billing_not_configured`，可用授权码兑换）；团队仅成员/API 层，尚未全面接入既有 projects/sites 权限；邮件服务商未选（监控 webhook 已可用）；服务端静态探针无法采集运行期指标（LCP/CLS/长任务等标为未测，由油猴实测）。

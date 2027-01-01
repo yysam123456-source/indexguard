@@ -278,3 +278,181 @@ CREATE TABLE IF NOT EXISTS workers (
 ) WITHOUT ROWID;
 
 CREATE INDEX IF NOT EXISTS idx_workers_user ON workers(user_id);
+
+-- ---------- Web workbench: server-side scans (v3) ----------
+-- Server-generated scan results are retained for the owner (or share link); they are NOT uploaded client reports.
+CREATE TABLE IF NOT EXISTS web_scans (
+  id TEXT PRIMARY KEY,
+  user_id TEXT,
+  installation_id TEXT,
+  url TEXT NOT NULL,
+  final_url TEXT,
+  host TEXT,
+  page_type TEXT NOT NULL DEFAULT 'website',
+  status TEXT NOT NULL DEFAULT 'done',
+  score REAL,
+  grade TEXT,
+  verdict TEXT,
+  issues_count INTEGER NOT NULL DEFAULT 0,
+  passed_count INTEGER NOT NULL DEFAULT 0,
+  unmeasured_count INTEGER NOT NULL DEFAULT 0,
+  coverage_pct INTEGER NOT NULL DEFAULT 0,
+  access_token_hash TEXT,
+  is_public INTEGER NOT NULL DEFAULT 0,
+  share_token TEXT UNIQUE,
+  report_json TEXT NOT NULL DEFAULT '{}',
+  diagnostics_json TEXT NOT NULL DEFAULT '{}',
+  duration_ms INTEGER,
+  ip_hash TEXT,
+  trigger_source TEXT NOT NULL DEFAULT 'web',
+  error_category TEXT,
+  created_at TEXT NOT NULL,
+  expires_at TEXT,
+  updated_at TEXT NOT NULL
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS idx_web_scans_user ON web_scans(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_web_scans_created ON web_scans(created_at);
+CREATE INDEX IF NOT EXISTS idx_web_scans_share ON web_scans(share_token);
+CREATE INDEX IF NOT EXISTS idx_web_scans_host ON web_scans(host);
+
+CREATE TABLE IF NOT EXISTS site_scans (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  project_id TEXT,
+  site_id TEXT,
+  name TEXT NOT NULL DEFAULT '',
+  url TEXT NOT NULL,
+  host TEXT NOT NULL DEFAULT '',
+  mode TEXT NOT NULL DEFAULT 'auto',
+  status TEXT NOT NULL DEFAULT 'queued',
+  config_json TEXT NOT NULL DEFAULT '{}',
+  discovered_count INTEGER NOT NULL DEFAULT 0,
+  pages_total INTEGER NOT NULL DEFAULT 0,
+  pages_done INTEGER NOT NULL DEFAULT 0,
+  pages_ok INTEGER NOT NULL DEFAULT 100,
+  pages_failed INTEGER NOT NULL DEFAULT 0,
+  pages_skipped INTEGER NOT NULL DEFAULT 0,
+  current_url TEXT,
+  avg_score REAL,
+  grade TEXT,
+  verdict TEXT,
+  issues_total INTEGER NOT NULL DEFAULT 0,
+  is_public INTEGER NOT NULL DEFAULT 0,
+  share_token TEXT UNIQUE,
+  site_meta_json TEXT NOT NULL DEFAULT '{}',
+  summary_json TEXT NOT NULL DEFAULT '{}',
+  error TEXT,
+  created_at TEXT NOT NULL,
+  started_at TEXT,
+  finished_at TEXT,
+  updated_at TEXT NOT NULL,
+  monitor_id TEXT,
+  expires_at TEXT
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS idx_site_scans_user ON site_scans(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_site_scans_status ON site_scans(status, updated_at);
+CREATE INDEX IF NOT EXISTS idx_site_scans_share ON site_scans(share_token);
+
+CREATE TABLE IF NOT EXISTS site_scan_pages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  scan_id TEXT NOT NULL,
+  url TEXT NOT NULL,
+  depth INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'pending',
+  http_status INTEGER,
+  score REAL,
+  grade TEXT,
+  issues_count INTEGER NOT NULL DEFAULT 0,
+  top_issues_json TEXT NOT NULL DEFAULT '[]',
+  title TEXT NOT NULL DEFAULT '',
+  ttfb_ms INTEGER,
+  words_cjk INTEGER NOT NULL DEFAULT 0,
+  words_latin INTEGER NOT NULL DEFAULT 0,
+  expanded INTEGER NOT NULL DEFAULT 0,
+  error TEXT,
+  started_at TEXT,
+  finished_at TEXT,
+  UNIQUE(scan_id, url)
+);
+CREATE INDEX IF NOT EXISTS idx_site_scan_pages_queue ON site_scan_pages(scan_id, status, id);
+
+-- ---------- monitors / alerting ----------
+CREATE TABLE IF NOT EXISTS monitors (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  project_id TEXT,
+  site_id TEXT,
+  name TEXT NOT NULL DEFAULT '',
+  url TEXT NOT NULL,
+  host TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL DEFAULT 'single',
+  frequency TEXT NOT NULL DEFAULT 'daily',
+  enabled INTEGER NOT NULL DEFAULT 1,
+  config_json TEXT NOT NULL DEFAULT '{}',
+  webhook_url TEXT,
+  alert_on TEXT NOT NULL DEFAULT 'regression_or_failure',
+  next_run_at TEXT,
+  last_run_at TEXT,
+  last_status TEXT,
+  last_score REAL,
+  last_grade TEXT,
+  last_scan_id TEXT,
+  last_site_scan_id TEXT,
+  consecutive_failures INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS idx_monitors_due ON monitors(enabled, next_run_at);
+CREATE INDEX IF NOT EXISTS idx_monitors_user ON monitors(user_id, created_at);
+
+CREATE TABLE IF NOT EXISTS monitor_runs (
+  id TEXT PRIMARY KEY,
+  monitor_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'ok',
+  score REAL,
+  grade TEXT,
+  issues_count INTEGER NOT NULL DEFAULT 0,
+  scan_id TEXT,
+  site_scan_id TEXT,
+  alert_sent INTEGER NOT NULL DEFAULT 0,
+  error TEXT,
+  duration_ms INTEGER,
+  created_at TEXT NOT NULL
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS idx_monitor_runs_monitor ON monitor_runs(monitor_id, created_at);
+
+-- ---------- teams / project collaboration ----------
+CREATE TABLE IF NOT EXISTS team_members (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  email TEXT NOT NULL DEFAULT '',
+  role TEXT NOT NULL DEFAULT 'viewer',
+  invited_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE(project_id, user_id)
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS idx_team_members_user ON team_members(user_id);
+CREATE INDEX IF NOT EXISTS idx_team_members_project ON team_members(project_id);
+
+-- ---------- billing events (no card data) ----------
+CREATE TABLE IF NOT EXISTS billing_events (
+  id TEXT PRIMARY KEY,
+  user_id TEXT,
+  provider TEXT NOT NULL DEFAULT 'manual',
+  event_type TEXT NOT NULL DEFAULT '',
+  plan TEXT,
+  amount_cents INTEGER,
+  currency TEXT,
+  external_id TEXT,
+  meta_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS idx_billing_events_user ON billing_events(user_id, created_at);

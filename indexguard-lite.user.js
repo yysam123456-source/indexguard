@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         IndexGuard Lite · 页面索引体检
 // @namespace    https://indexguard.app/
-// @version      1.8.0
+// @version      1.8.12
 // @description  在任意网页完成索引体检：单页 56 条规则、43 项可调阈值、证据与修复建议、A–D 评分、G-DIR 准入预检；免费轻量工作台支持批量 URL（≤10）、同源静态站点扫描（≤50 页，含 5 条站点级规则）、多快照历史、浏览器内定时复检与 HTML / Markdown / JSON / 打印 PDF 报告。默认上传匿名行为与扫描摘要（无开关），报告内容/页面明细不上传。
 // @author       IndexGuard
 // @match        *://*/*
@@ -641,6 +641,14 @@ function hostHeuristics(url, titleText) {
 function mainProbe() {
   return (async () => {
     const out = {};
+    let __lcp = 0, __cls = 0, __longTasks = 0, __consoleErrors = 0, __pageErrors = 0;
+    const __onErr = () => { __pageErrors += 1; };
+    try { window.addEventListener('error', __onErr, true); window.addEventListener('unhandledrejection', __onErr, true); } catch (e) {}
+    let __origConsoleError = null;
+    try { __origConsoleError = console.error; console.error = function () { __consoleErrors += 1; return __origConsoleError && __origConsoleError.apply(console, arguments); }; } catch (e) {}
+    try { new PerformanceObserver((list) => { for (const e of list.getEntries()) if (e && e.startTime > __lcp) __lcp = e.startTime; }).observe({ type: 'largest-contentful-paint', buffered: true }); } catch (e) {}
+    try { new PerformanceObserver((list) => { for (const e of list.getEntries()) if (e && !e.hadRecentInput) __cls += Number(e.value) || 0; }).observe({ type: 'layout-shift', buffered: true }); } catch (e) {}
+    try { new PerformanceObserver((list) => { __longTasks += list.getEntries().length; }).observe({ type: 'longtask', buffered: true }); } catch (e) {}
     try {
       const canvases = Array.from(document.querySelectorAll('canvas'));
       out.canvasCount = canvases.length;
@@ -701,6 +709,11 @@ function mainProbe() {
       const paints = performance.getEntriesByType ? performance.getEntriesByType('paint') : [];
       const fcp = paints.find((p) => p.name === 'first-contentful-paint');
       out.firstFrameMs = fcp ? Math.round(fcp.startTime) : undefined;
+      out.lcpMs = __lcp > 0 ? Math.round(__lcp) : undefined;
+      out.cls = Math.round(__cls * 1000) / 1000;
+      out.longTasks = __longTasks;
+      out.consoleErrors = __consoleErrors;
+      out.pageErrors = __pageErrors;
 
       const nav = performance.getEntriesByType ? performance.getEntriesByType('navigation')[0] : null;
       if (nav) {
@@ -736,6 +749,8 @@ function mainProbe() {
     } catch (e) {
       out._error = String(e && e.message ? e.message : e);
     }
+    try { window.removeEventListener('error', __onErr, true); window.removeEventListener('unhandledrejection', __onErr, true); } catch (e) {}
+    try { if (__origConsoleError) console.error = __origConsoleError; } catch (e) {}
     return out;
   })();
 }
@@ -1030,9 +1045,11 @@ async function liteScan(pageType, scanUrl) {
       webgl2Available: main.webgl2Available,
       firstFrameMs: main.firstFrameMs,
       interactiveMs: main.interactiveMs,
+      consoleErrors: main.consoleErrors,
+      pageErrors: main.pageErrors,
       loadingPreheat: dom.loadingPreheat,
     },
-    perf: { fpsDesktop: main.fpsDesktop, assetSMaxAgeSec, assetsCompressed },
+    perf: { fpsDesktop: main.fpsDesktop, lcpMs: main.lcpMs, cls: main.cls, longTasks: main.longTasks, assetSMaxAgeSec, assetsCompressed },
     seo: site,
     stability: hostHeuristics(finalUrl || url, dom.titleText || ''),
     gdir: {
@@ -1048,12 +1065,12 @@ async function liteScan(pageType, scanUrl) {
 }
 
 // ---------- Lite 报告层（v1.3） ----------
-const LITE_VERSION = '1.8.0';
+const LITE_VERSION = '1.8.12';
 const LITE_COMMERCIAL_UI = false; // 油猴版暂不展示商业化授权入口，保留能力供桌面/扩展启用
 const LITE_API_BASE = 'https://indexguard-telemetry.yysam123456.workers.dev';
 const LITE_TELEMETRY_ENDPOINT = LITE_API_BASE + '/v1/ingest/events';
 const LITE_LICENSE_VERIFY_ENDPOINT = LITE_API_BASE + '/license/verify';
-const LITE_PRICING_URL = 'https://yysam123456-source.github.io/indexguard/#pricing';
+const LITE_PRICING_URL = LITE_API_BASE + '/pricing';
 const LITE_PLAN_LABELS = { free: 'Community', pro: 'Pro', team: 'Team', enterprise: 'Enterprise' };
 const LITE_STORE_KEYS = {
   overrides: 'indexguard.lite.overrides.v1',
@@ -1066,6 +1083,9 @@ const LITE_STORE_KEYS = {
   site: 'indexguard.lite.site.v1',
   schedules: 'indexguard.lite.schedules.v1',
   scheduleLock: 'indexguard.lite.schedule.lock.v1',
+  onboarded: 'indexguard.lite.onboarded.v1',
+  lastVersion: 'indexguard.lite.lastVersion.v1',
+  lastRules: 'indexguard.lite.lastRules.v1',
 };
 // 免费轻量工作台边界（与桌面付费版的规模/渲染级能力区分）
 const LITE_BATCH_MAX = 10;
@@ -2054,6 +2074,7 @@ let liteInstallPromise = null;
 let liteFlushInFlight = false;
 let liteFlushTimer = null;
 const LITE_QUEUE_MAX = 120;
+let liteFlushBackoffMs = 0;
 
 function liteSessionId() {
   if (!liteSessionIdCache) liteSessionIdCache = 'sess_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
@@ -2161,7 +2182,7 @@ async function liteFlushQueue() {
   liteFlushInFlight = true;
   try {
     const inst = await liteEnsureInstallation();
-    if (!inst) { liteScheduleFlush(15000); return; }
+    if (!inst) { liteFlushBackoffMs = Math.min(300000, Math.max(15000, liteFlushBackoffMs * 2 || 15000)); liteScheduleFlush(liteFlushBackoffMs); return; }
     for (let guard = 0; guard < 40; guard++) {
       const q = liteQueueLoad();
       if (!q.length) break;
@@ -2172,17 +2193,20 @@ async function liteFlushQueue() {
         const batch = q.slice(0, n).map((x) => x.body);
         const rest = q.slice(n);
         const r = await liteApiRequest('/v1/ingest/events', { context: liteClientContext(), events: batch }, inst.installToken);
-        if (!r) { liteScheduleFlush(15000); return; }
-        if (r.status === 401) { liteClearInstallation(); return; }
-        if (r.status >= 500) { liteScheduleFlush(15000); return; }
+        if (!r) { liteFlushBackoffMs = Math.min(300000, Math.max(15000, liteFlushBackoffMs * 2 || 15000)); liteScheduleFlush(liteFlushBackoffMs); return; }
+        if (r.status === 401) { liteClearInstallation(); liteScheduleFlush(2000); return; }
+        if (r.status === 429 || r.status >= 500) { liteFlushBackoffMs = Math.min(300000, Math.max(10000, liteFlushBackoffMs * 2 || 10000)); liteScheduleFlush(liteFlushBackoffMs); return; }
+        if (r.status >= 400) { liteQueueSave(rest); continue; }
+        liteFlushBackoffMs = 0;
         liteQueueSave(rest);
         continue;
       }
       const path = item.kind === 'scan' ? '/v1/ingest/scan' : (item.kind === 'report' ? '/v1/reports' : '/v1/feedback');
       const r = await liteApiRequest(path, item.body, inst.installToken);
-      if (!r) { liteScheduleFlush(15000); return; }
-      if (r.status === 401) { liteClearInstallation(); return; }
-      if (r.status >= 500) { liteScheduleFlush(15000); return; }
+      if (!r) { liteFlushBackoffMs = Math.min(300000, Math.max(15000, liteFlushBackoffMs * 2 || 15000)); liteScheduleFlush(liteFlushBackoffMs); return; }
+      if (r.status === 401) { liteClearInstallation(); liteScheduleFlush(2000); return; }
+      if (r.status === 429 || r.status >= 500) { liteFlushBackoffMs = Math.min(300000, Math.max(10000, liteFlushBackoffMs * 2 || 10000)); liteScheduleFlush(liteFlushBackoffMs); return; }
+      liteFlushBackoffMs = 0;
       liteQueueSave(q.slice(1));
     }
   } finally {
@@ -2384,7 +2408,9 @@ function liteSubmitFeedback(ruleId, verdict, scanId, extra) {
     pageType: 'website',
     sessionId: liteSessionId(),
   }, (extra && typeof extra === 'object') ? extra : {});
+  body.note = String(body.note || '').slice(0, 500);
   liteQueuePush({ kind: 'feedback', body });
+  liteTrackEvent('feedback.submitted', { ruleId: body.ruleId || '', verdict, hasNote: !!body.note });
 }
 
 // ---------- 商业授权基础能力（Free / Pro / Team / Enterprise） ----------
@@ -2630,6 +2656,30 @@ const LITE_CSS = `
 .ig-details .ig-table-wrap{margin-top:8px;margin-bottom:2px;max-height:220px}
 .ig-viewhead{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:8px}
 .ig-viewhead h4{margin:0;font-size:12.5px;color:#f1f5f9}
+.ig-banner{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:0 0 8px}
+.ig-onboard{background:#0f2a24;border:1px solid #047857;border-radius:11px;padding:12px 13px;margin-bottom:10px;line-height:1.65}
+.ig-onboard-step{font-size:10.5px;letter-spacing:.05em;color:#6ee7b7;font-weight:700;margin-bottom:4px}
+.ig-onboard h4{margin:0 0 6px;font-size:13px;color:#f0fdfa}
+.ig-onboard p{margin:0 0 9px;color:#cbd5e1;font-size:12px;line-height:1.7}
+.ig-onboard-dots{display:flex;gap:5px;margin-bottom:9px}
+.ig-dot{width:18px;height:4px;border-radius:999px;background:#334155;display:inline-block}
+.ig-dot.active{background:#34d399;width:30px}
+.ig-webtools{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px;font-size:11px;line-height:1.5}
+.ig-fb-note{width:100%;min-height:44px;max-height:120px;resize:vertical;margin-top:2px;padding:6px 8px;line-height:1.5;font-size:11.5px}
+.ig-panel{max-width:calc(100vw - 16px)}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid #38bdf8;outline-offset:2px;border-radius:6px}
+@media (max-width:520px){
+  .ig-top h3{font-size:13.5px}
+  .ig-top{padding:9px 10px;gap:6px;flex-wrap:wrap}
+  .ig-nav{gap:3px;padding:6px 8px;overflow-x:auto}
+  .ig-formrow{flex-wrap:wrap;gap:6px}
+  .ig-formrow label{width:100%;min-width:0}
+  .ig-formrow input.ig-input,.ig-formrow select.ig-input,.ig-formrow textarea{flex:1 1 100%;min-width:0}
+  .ig-btnrow{flex-wrap:wrap}
+  .ig-onboard{padding:10px 11px}
+  .ig-score{font-size:30px}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none !important;transition:none !important}}
 `;
 
 function liteEsc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
@@ -2644,6 +2694,39 @@ function liteDownload(filename, text, mime) {
     a.click();
     setTimeout(() => { try { a.remove(); URL.revokeObjectURL(url); } catch (e) {} }, 800);
   } catch (e) {}
+}
+
+function liteCopyText(text) {
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      return navigator.clipboard.writeText(String(text)).then(() => true).catch(() => liteCopyFallback(text));
+    }
+  } catch (e) {}
+  return Promise.resolve(liteCopyFallback(text));
+}
+
+function liteCopyFallback(text) {
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = String(text);
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed'; ta.style.left = '-9999px'; ta.style.top = '0';
+    (document.body || document.documentElement).appendChild(ta);
+    ta.select(); ta.setSelectionRange(0, ta.value.length);
+    const ok = document.execCommand && document.execCommand('copy');
+    ta.remove();
+    return !!ok;
+  } catch (e) { return false; }
+}
+
+function liteWebUrl(path, params) {
+  const q = [];
+  const src = params && typeof params === 'object' ? params : {};
+  for (const k of Object.keys(src)) {
+    if (src[k] === undefined || src[k] === null || src[k] === '') continue;
+    q.push(encodeURIComponent(k) + '=' + encodeURIComponent(String(src[k])));
+  }
+  return LITE_API_BASE + (path || '/') + (q.length ? '?' + q.join('&') : '');
 }
 
 function liteBuildHtmlReport(r, state) {
@@ -2788,7 +2871,26 @@ function liteBoot() {
     scheduleOk: false,
     backupMsg: '',
     backupOk: false,
+    onboardStep: liteStoreGet(LITE_STORE_KEYS.onboarded, false) ? -1 : 0,
+    updateNotice: '',
+    rulesNotice: '',
+    updateNoticeDismissed: false,
+    feedbackNotes: {},
+    feedbackMsg: '',
+    csatVote: '',
+    shareMsg: '',
+    claimMsg: '',
+    claimOk: false,
   };
+  try {
+    const prevVer = liteStoreGet(LITE_STORE_KEYS.lastVersion, '');
+    const prevRules = liteStoreGet(LITE_STORE_KEYS.lastRules, '');
+    const curRules = liteTelemetryRulesVersion();
+    if (prevVer && prevVer !== LITE_VERSION) state.updateNotice = '已从 v' + prevVer + ' 更新到 v' + LITE_VERSION + '：新增 Web 工作台联动、运行指标采集与反馈改进。';
+    if (prevRules && curRules && prevRules !== curRules) state.rulesNotice = '规则库已从 ' + prevRules + ' 更新到 ' + curRules + '，建议重新扫描当前页面。';
+    liteStoreSet(LITE_STORE_KEYS.lastVersion, LITE_VERSION);
+    if (curRules) liteStoreSet(LITE_STORE_KEYS.lastRules, curRules);
+  } catch (e) {}
   const bubble = sr.querySelector('.ig-bubble');
   bubble.addEventListener('click', () => { if (state.panel) closePanel(); else openPanel(); });
 
@@ -2808,9 +2910,11 @@ function liteBoot() {
     state.panel.setAttribute('role', 'dialog');
     state.panel.setAttribute('aria-label', 'IndexGuard Lite');
     sr.appendChild(state.panel);
+    state.panel.setAttribute('tabindex', '-1');
     state.panel.addEventListener('click', onPanelClick);
     state.panel.addEventListener('change', onPanelChange);
     state.panel.addEventListener('input', onPanelInput);
+    state.panel.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { try { ev.preventDefault(); ev.stopPropagation(); } catch (e2) {} closePanel(); } });
     render();
   }
 
@@ -2862,14 +2966,95 @@ function liteBoot() {
     render();
   }
 
+  async function copyClaimLink() {
+    const inst = await liteEnsureInstallation();
+    if (!inst || !inst.installToken) {
+      state.claimMsg = '安装尚未注册成功，请稍后重试'; state.claimOk = false;
+      liteTrackEvent('installation.claim_link_copied', { ok: false }); render(); return;
+    }
+    const url = LITE_API_BASE + '/account#claim_token=' + encodeURIComponent(inst.installToken);
+    const ok = await liteCopyText(url);
+    state.claimMsg = ok ? '认领链接已复制：在已登录的 Web 账号页打开该链接即可自动关联本机安装' : '复制失败，请重试或检查浏览器剪贴板权限';
+    state.claimOk = !!ok;
+    liteTrackEvent('installation.claim_link_copied', { ok: !!ok });
+    render();
+  }
+
+  function openWebTarget(target) {
+    const pageUrl = liteCleanUrl(location.href);
+    const map = {
+      scan: ['/', { url: pageUrl, autoscan: 1, from: 'userscript' }],
+      site: ['/site', { url: location.origin + '/', from: 'userscript' }],
+      history: ['/history', { from: 'userscript' }],
+      monitors: ['/monitors', { url: pageUrl, from: 'userscript' }],
+      pricing: ['/pricing', { from: 'userscript' }],
+      account: ['/account', { from: 'userscript' }],
+    };
+    const cfg = map[target] || map.scan;
+    const url = liteWebUrl(cfg[0], cfg[1]);
+    liteTrackEvent('web.opened', { target: target || 'scan' });
+    try { window.open(url, '_blank', 'noopener,noreferrer'); } catch (e) {}
+  }
+
+  async function copyShareSummary() {
+    const r = state.report;
+    if (!r) return;
+    const top = (r.issues || []).slice(0, 5).map((i) => `- [${i.severity}] ${i.ruleId} ${i.name}`);
+    const md = [
+      '# IndexGuard Lite 页面体检摘要',
+      '',
+      '- URL：' + liteCleanUrl(location.href),
+      '- 评分：' + r.score + '（' + r.grade + ' 级）',
+      '- G-DIR 准入：' + (r.admission ? r.admission.verdict : '—'),
+      '- 规则库：' + ((__RULES__ && __RULES__.rulesVersion) || '—'),
+      '- 问题 / 通过 / 未测：' + r.issues.length + ' / ' + r.counts.passed + ' / ' + r.counts.notMeasured,
+      '',
+      '## Top 问题',
+      ...(top.length ? top : ['- 无问题项']),
+      '',
+      '在线复检：' + liteWebUrl('/', { url: liteCleanUrl(location.href), autoscan: 1, from: 'userscript-share' }),
+    ].join('\n');
+    const ok = await liteCopyText(md);
+    state.shareMsg = ok ? '已复制分享摘要（Markdown）' : '复制失败，请重试';
+    liteTrackEvent('share.summary_copied', { ok: !!ok, score: r.score, grade: r.grade, issues: r.issues.length });
+    render();
+  }
+
   function onPanelClick(e) {
     const el = e.target.closest('[data-act]');
     if (!el) return;
     const act = el.getAttribute('data-act');
     if (act === 'close') { closePanel(); return; }
+    if (act === 'onboard-next') {
+      if (Number(state.onboardStep) >= 2) { liteStoreSet(LITE_STORE_KEYS.onboarded, true); state.onboardStep = -1; liteTrackEvent('onboarding.completed', { step: 2 }); }
+      else { state.onboardStep = Math.max(0, Number(state.onboardStep) || 0) + 1; liteTrackEvent('onboarding.step', { step: state.onboardStep }); }
+      render(); return;
+    }
+    if (act === 'onboard-back') { state.onboardStep = Math.max(0, (Number(state.onboardStep) || 0) - 1); render(); return; }
+    if (act === 'onboard-skip') { liteStoreSet(LITE_STORE_KEYS.onboarded, true); liteTrackEvent('onboarding.skipped', { step: Number(state.onboardStep) || 0 }); state.onboardStep = -1; render(); return; }
+    if (act === 'dismiss-update') { state.updateNoticeDismissed = true; render(); return; }
+    if (act === 'dismiss-rules') { state.rulesNoticeDismissed = true; render(); return; }
+    if (act === 'web-open') { openWebTarget(el.getAttribute('data-target') || 'scan'); return; }
+    if (act === 'copy-share-summary') { copyShareSummary(); return; }
+    if (act === 'claim-copy') { copyClaimLink(); return; }
+    if (act === 'schedule-cloud') { openWebTarget('monitors'); liteTrackEvent('schedule.cloud_redirect', {}); return; }
+    if (act === 'upgrade-web') { openWebTarget('pricing'); liteTrackEvent('upgrade.clicked', { target: 'pricing' }); return; }
+    if (act === 'csat') {
+      const verdict = el.getAttribute('data-verdict') || '';
+      if (!['helpful', 'not_helpful'].includes(verdict)) return;
+      state.csatVote = verdict;
+      liteSubmitFeedback('__scan__', verdict, state.lastScanId || null, { pageType: state.pageType || 'website', host: liteHostOf(location.href), note: '' });
+      liteTrackEvent('csat.submitted', { verdict });
+      render(); return;
+    }
     if (act === 'run-scan') { runScan(); return; }
     if (act === 'set-view') { setView(el.getAttribute('data-view') || 'single'); return; }
-    if (act === 'set-tab') { state.tab = el.getAttribute('data-tab') || 'issues'; liteTrackEvent('tab.switched', { view: state.view, tab: state.tab }); render(); return; }
+    if (act === 'set-tab') {
+      state.tab = el.getAttribute('data-tab') || 'issues';
+      liteTrackEvent('tab.switched', { view: state.view, tab: state.tab });
+      if (state.tab === 'settings') { liteTrackEvent('settings.opened', { view: state.view }); liteTrackEvent('privacy.viewed', {}); }
+      render(); return;
+    }
     if (act === 'filter-sev') { state.severityFilter = el.getAttribute('data-sev') || 'all'; render(); return; }
     if (act === 'batch-start') {
       const res = liteStartBatch(state.batchInput, state.pageType);
@@ -2947,8 +3132,10 @@ function liteBoot() {
       const ruleId = el.getAttribute('data-rule') || '';
       const verdict = el.getAttribute('data-verdict') || '';
       if (!ruleId || !['false_positive', 'ignored', 'fixed'].includes(verdict)) return;
+      const note = String(state.feedbackNotes && state.feedbackNotes[ruleId] || '').slice(0, 500);
       state.feedbackByRule = Object.assign({}, state.feedbackByRule, { [ruleId]: verdict });
-      liteSubmitFeedback(ruleId, verdict, state.lastScanId || null, { pageType: state.pageType || 'website', host: liteHostOf(location.href) });
+      state.feedbackMsg = '反馈已记录，感谢补充' + (note ? '（含说明）' : '');
+      liteSubmitFeedback(ruleId, verdict, state.lastScanId || null, { pageType: state.pageType || 'website', host: liteHostOf(location.href), note });
       render();
       return;
     }
@@ -2984,6 +3171,7 @@ function liteBoot() {
     }
     if (e.target.matches('[data-site-start]')) { state.siteStartUrl = e.target.value; return; }
     if (e.target.matches('[data-search-issues]')) { state.issueSearch = e.target.value; updateIssueListDom(); return; }
+    if (e.target.matches('[data-feedback-note]')) { const rid = e.target.getAttribute('data-feedback-note'); if (rid) state.feedbackNotes = Object.assign({}, state.feedbackNotes, { [rid]: String(e.target.value || '').slice(0, 300) }); return; }
     if (e.target.matches('[data-search-history]')) {
       const q = String(e.target.value || '').trim().toLowerCase();
       state.historySearch = q;
@@ -3163,6 +3351,7 @@ function liteBoot() {
     state.view = ['single', 'batch', 'site', 'history', 'schedule'].includes(view) ? view : 'single';
     liteTrackEvent('view.switched', { from: prev, view: state.view });
     if (state.view === 'history') liteTrackEvent('history.opened', { entries: Object.keys(liteLoadHistory()).length });
+    if (state.view === 'schedule') liteTrackEvent('schedule.viewed', { count: liteLoadSchedules().length });
     if (state.view === 'batch') {
       state.batchJob = liteLoadBatchJob();
       state.batchJobJson = JSON.stringify(state.batchJob);
@@ -3171,6 +3360,41 @@ function liteBoot() {
     if (state.view === 'history') { state.historyData = liteLoadHistory(); state.historySearch = ''; }
     if (state.view === 'schedule') { if (!state.scheduleUrl) state.scheduleUrl = liteCleanUrl(location.href); }
     render();
+  }
+
+  function buildBanners() {
+    let h = '';
+    if (state.updateNotice && !state.updateNoticeDismissed) {
+      h += `<div class="ig-notice ig-banner"><span>${liteEsc(state.updateNotice)}</span><button class="ig-btn" data-act="dismiss-update">知道了</button></div>`;
+    }
+    if (state.rulesNotice && !state.rulesNoticeDismissed) {
+      h += `<div class="ig-notice ig-banner" style="background:#1e293b;border-color:#475569;color:#e2e8f0"><span>${liteEsc(state.rulesNotice)}</span><button class="ig-btn" data-act="dismiss-rules">知道了</button></div>`;
+    }
+    return h;
+  }
+
+  function buildOnboarding() {
+    if (state.onboardStep == null || state.onboardStep < 0) return '';
+    const step = Math.max(0, Math.min(2, Number(state.onboardStep) || 0));
+    const cards = [
+      { title: '1 / 3 · 一键体检当前页面', body: '点「开始扫描」在本地检查 56 条规则、43 项阈值：每条问题都给出实测值、判定条件、修复建议与复测方法，并生成 A–D 评分与 G-DIR 准入结论。' },
+      { title: '2 / 3 · 隐私与数据说明', body: '报告正文、页面 HTML / DOM / 截图、URL 参数都不会上传。默认只上传匿名行为事件与扫描摘要（去 query 的站点地址、评分、命中规则等），用于行业基准与产品改进；无关闭开关。' },
+      { title: '3 / 3 · 免费边界与 Web 工作台', body: '油猴轻量版永久免费：单页完整、批量 ≤10、同源静态站点 ≤50 页、历史与浏览器内定时；需要万页级整站扫描、云端定时、团队与告警时，可在 Web 工作台直接使用，无需安装客户端。' },
+    ];
+    const c = cards[step];
+    return `<section class="ig-onboard" aria-label="新手引导">
+      <div class="ig-onboard-step">新手引导 · ${step + 1}/3</div>
+      <h4>${liteEsc(c.title)}</h4>
+      <p>${liteEsc(c.body)}</p>
+      <div class="ig-onboard-dots" aria-hidden="true">${[0, 1, 2].map((i) => `<span class="ig-dot${i === step ? ' active' : ''}"></span>`).join('')}</div>
+      <div class="ig-btnrow" style="justify-content:space-between;margin-bottom:0">
+        <button class="ig-btn" data-act="onboard-skip">跳过引导</button>
+        <div style="display:flex;gap:6px">
+          ${step > 0 ? '<button class="ig-btn" data-act="onboard-back">上一步</button>' : ''}
+          <button class="ig-btn primary" data-act="onboard-next">${step >= 2 ? '开始扫描' : '下一步'}</button>
+        </div>
+      </div>
+    </section>`;
   }
 
   function render() {
@@ -3185,31 +3409,31 @@ function liteBoot() {
     const hidden = '<input type="file" data-th-import accept="application/json,.json" style="display:none"><input type="file" data-backup-import accept="application/json,.json" style="display:none">';
     const footer = `<div class="ig-footer">IndexGuard Lite v${LITE_VERSION} · 本地扫描 + 云端行为摘要（默认开启，不上传报告内容）</div>`;
     if (state.view === 'batch') {
-      p.innerHTML = `${header}${nav}<div class="ig-scroll">${renderBatchView()}${footer}</div>${hidden}`;
+      p.innerHTML = `${header}${nav}${buildBanners()}<div class="ig-scroll">${renderBatchView()}${footer}</div>${hidden}`;
       return;
     }
     if (state.view === 'site') {
-      p.innerHTML = `${header}${nav}<div class="ig-scroll">${renderSiteView()}${footer}</div>${hidden}`;
+      p.innerHTML = `${header}${nav}${buildBanners()}<div class="ig-scroll">${renderSiteView()}${footer}</div>${hidden}`;
       return;
     }
     if (state.view === 'history') {
-      p.innerHTML = `${header}${nav}<div class="ig-scroll">${renderHistoryView()}${footer}</div>${hidden}`;
+      p.innerHTML = `${header}${nav}${buildBanners()}<div class="ig-scroll">${renderHistoryView()}${footer}</div>${hidden}`;
       return;
     }
     if (state.view === 'schedule') {
-      p.innerHTML = `${header}${nav}<div class="ig-scroll">${renderScheduleView()}${footer}</div>${hidden}`;
+      p.innerHTML = `${header}${nav}${buildBanners()}<div class="ig-scroll">${renderScheduleView()}${footer}</div>${hidden}`;
       return;
     }
     if (state.busy) {
-      p.innerHTML = `${header}${nav}<div class="ig-scroll"><div class="ig-start"><div class="ig-lead">正在扫描：页面探针 → 文档头 → robots / sitemap → 规则计算…</div><div class="ig-muted">扫描探针在当前浏览器本地运行；仅在你主动开启匿名统计时，完成后发送匿名汇总事件。</div></div></div>`;
+      p.innerHTML = `${header}${nav}${buildBanners()}<div class="ig-scroll"><div class="ig-start"><div class="ig-lead">正在扫描：页面探针 → 文档头 → robots / sitemap → 规则计算…</div><div class="ig-muted">扫描探针在当前浏览器本地运行；仅在你主动开启匿名统计时，完成后发送匿名汇总事件。</div></div></div>`;
       return;
     }
     if (state.error) {
-      p.innerHTML = `${header}${nav}<div class="ig-scroll"><div class="ig-error">扫描失败：${liteEsc(state.error)}</div><button class="ig-primary" data-act="run-scan">重试扫描</button></div>`;
+      p.innerHTML = `${header}${nav}${buildBanners()}<div class="ig-scroll"><div class="ig-error">扫描失败：${liteEsc(state.error)}</div><button class="ig-primary" data-act="run-scan">重试扫描</button></div>`;
       return;
     }
     if (!state.report) {
-      p.innerHTML = `${header}${nav}<div class="ig-scroll"><div class="ig-start">
+      p.innerHTML = `${header}${nav}${buildBanners()}<div class="ig-scroll">${buildOnboarding()}<div class="ig-start">
         <p class="ig-lead">对当前页面做一次可核验的单页索引体检。每条问题都给出实测值、判定条件、修复建议和复测方法；阈值可自行调整。多页/整站请用上方「批量 / 站点」，历史与定时在对应页签。</p>
         <div class="ig-formrow"><label>页面类型</label><select class="ig-input" data-page-type>
           <option value="website"${state.pageType === 'website' ? ' selected' : ''}>website 通用站点</option>
@@ -3222,7 +3446,7 @@ function liteBoot() {
       </div></div>`;
       return;
     }
-    p.innerHTML = `${header}${nav}<div class="ig-scroll">${renderSummary()}<div class="ig-tabs">${renderTabs()}</div>${renderTabContent()}${footer}</div>${hidden}`;
+    p.innerHTML = `${header}${nav}${buildBanners()}<div class="ig-scroll">${renderSummary()}<div class="ig-tabs">${renderTabs()}</div>${renderTabContent()}${footer}</div>${hidden}`;
   }
 
   function renderBatchView() {
@@ -3392,7 +3616,8 @@ function liteBoot() {
     const list = liteLoadSchedules();
     const urlVal = state.scheduleUrl || liteCleanUrl(location.href);
     let html = `<div class="ig-viewhead"><div><h4>浏览器内定时复检</h4><div class="ig-muted">浏览器打开期间生效：到点后在后台标签页复检单个 URL 并写入历史，结果通过通知提醒；关闭浏览器后不执行。</div></div></div>`;
-    html += `<div class="ig-notice" style="background:#0f172a;border-color:#334155;color:#cbd5e1">免费轻量边界：最多 ${LITE_SCHEDULES_MAX} 个任务 · 最短 ${LITE_SCHEDULE_MIN_MINUTES} 分钟 · 仅单页复检；常驻后台、全站定时、失败重试与告警属于桌面端能力。</div>`;
+    html += `<div class="ig-notice" style="background:#0f172a;border-color:#334155;color:#cbd5e1">免费轻量边界：最多 ${LITE_SCHEDULES_MAX} 个任务 · 最短 ${LITE_SCHEDULE_MIN_MINUTES} 分钟 · 仅单页复检；浏览器关闭后不执行。需要全天候运行请迁移到 Web 云端监控。</div>`;
+    html += `<div class="ig-report-card" style="margin-bottom:8px"><h4>云端定时监控（不依赖浏览器）</h4><p style="margin:0 0 7px">Web 版支持每 6 小时 / 每天 / 每周自动巡检、失败重试与评分回退告警，按账号保存在云端，关闭浏览器也会运行。</p><div class="ig-btnrow" style="margin:0"><button class="ig-btn primary" data-act="schedule-cloud">迁移到 Web 监控</button><button class="ig-btn" data-act="web-open" data-target="monitors">打开云端监控</button></div></div>`;
     html += `<div class="ig-formrow"><label>URL</label><input class="ig-input" style="flex:1;min-width:0" data-sched-url value="${liteEsc(urlVal)}" placeholder="https://example.com/page"></div>`;
     html += `<div class="ig-formrow"><label>间隔</label><select class="ig-input" data-sched-interval>${[[60, '每 60 分钟'], [240, '每 4 小时'], [720, '每 12 小时'], [1440, '每天']].map(([m, label]) => `<option value="${m}"${Number(state.scheduleInterval || 60) === m ? ' selected' : ''}>${label}</option>`).join('')}</select><button class="ig-primary" data-act="schedule-add">添加任务</button></div>`;
     if (state.scheduleMsg) html += `<div class="${state.scheduleOk ? 'ig-notice' : 'ig-error'}" style="${state.scheduleOk ? 'background:#0f2a24;border-color:#047857;color:#a7f3d0' : ''}">${liteEsc(state.scheduleMsg)}</div>`;
@@ -3429,8 +3654,9 @@ function liteBoot() {
         <li>历史：最近 ${LITE_HISTORY_URLS} 个 URL × ${LITE_HISTORY_SNAPSHOTS} 次快照</li>
         <li>定时：最多 ${LITE_SCHEDULES_MAX} 个单页任务，最短 ${LITE_SCHEDULE_MIN_MINUTES} 分钟，仅浏览器打开时生效</li>
         <li>报告：HTML / Markdown / JSON，PDF 通过浏览器打印</li>
-        <li>不含桌面端渲染级全站扫描（万页）、断点续扫/增量/子域名、常驻后台定时、品牌报告模板</li>
+        <li>万页级整站扫描、云端常驻定时、失败重试与告警、团队协作在 Web 工作台提供（无需安装客户端）</li>
       </ul>
+      <div class="ig-btnrow" style="margin:8px 0 0"><button class="ig-btn" data-act="upgrade-web">查看 Web 版 Pro / Team</button><button class="ig-btn" data-act="web-open" data-target="account">登录 Web 保存历史</button></div>
     </div>`;
   }
 
@@ -3448,6 +3674,8 @@ function liteBoot() {
     }
     const gdirChecks = r.admission && r.admission.checks ? r.admission.checks : [];
     const gdirHtml = gdirChecks.length ? `<details class="ig-details" style="margin-top:6px"><summary class="ig-muted" style="cursor:pointer">查看 G-DIR 逐项（${gdirChecks.length} 项）▾</summary><table class="ig-gdir-table"><tr><th>检查项</th><th>结果</th><th>说明</th></tr>${gdirChecks.map((c) => `<tr><td>${liteEsc(c.id)} ${liteEsc(c.name)}</td><td>${gitGdirClass(c.status)}${liteEsc(gdirLabel(c.status))}</span></td><td>${liteEsc(c.note || '')}</td></tr>`).join('')}</table></details>` : '';
+    const webTools = `<div class="ig-webtools"><span class="ig-muted">Web 工作台（无需安装客户端）：</span><button class="ig-btn" data-act="web-open" data-target="scan">完整报告 / 重新扫描</button><button class="ig-btn" data-act="web-open" data-target="site">整站扫描</button><button class="ig-btn" data-act="web-open" data-target="monitors">云端监控</button><button class="ig-btn" data-act="copy-share-summary">复制分享摘要</button>${state.shareMsg ? `<span class="ig-muted">${liteEsc(state.shareMsg)}</span>` : ''}</div>`;
+    const csat = `<div class="ig-feedback" style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span class="ig-muted">这次体检有帮助吗？</span><button class="ig-btn" data-act="csat" data-verdict="helpful" ${state.csatVote === 'helpful' ? 'disabled' : ''}>${state.csatVote === 'helpful' ? '✓ ' : ''}有帮助</button><button class="ig-btn" data-act="csat" data-verdict="not_helpful" ${state.csatVote === 'not_helpful' ? 'disabled' : ''}>${state.csatVote === 'not_helpful' ? '✓ ' : ''}没帮助</button>${state.csatVote ? '<span class="ig-muted">已记录，感谢反馈</span>' : ''}</div>`;
     return `<div class="ig-summary">
       <div class="ig-scorebox"><div class="ig-score">${liteEsc(r.score)}</div><span class="ig-grade ig-g-${liteEsc(r.grade)}">${liteEsc(r.grade)} 级</span></div>
       <div>
@@ -3458,6 +3686,7 @@ function liteBoot() {
       </div>
       ${gdirHtml ? `<div style="grid-column:1 / -1">${gdirHtml}</div>` : ''}
       ${deltaHtml ? `<div style="grid-column:1 / -1">${deltaHtml}</div>` : ''}
+      <div style="grid-column:1 / -1">${webTools}${csat}</div>
     </div>`;
   }
 
@@ -3496,7 +3725,8 @@ function liteBoot() {
     const ths = ev.thresholds && ev.thresholds.length ? `<table class="ig-ev-table"><tr><th>阈值项</th><th>当前值</th><th>默认值</th></tr>${ev.thresholds.map((t) => `<tr><td>${liteEsc(t.label)}<br><code>${liteEsc(t.key)}</code></td><td>${liteEsc(liteFmt(t.used))} ${liteEsc(t.unit)}${t.def !== t.used ? ' <span class="ig-tag ig-tag-mod">已调整</span>' : ''}</td><td>${liteEsc(liteFmt(t.def))} ${liteEsc(t.unit)}</td></tr>`).join('')}</table>` : '';
     const fix = ev.fix && ev.fix.length ? `<ol class="ig-fix">${ev.fix.map((x) => `<li>${liteEsc(x)}</li>`).join('')}</ol>` : '<div class="ig-muted">请按判定条件修复对应页面字段。</div>';
     const fb = state.feedbackByRule && state.feedbackByRule[i.ruleId];
-    const feedbackRow = `<div class="ig-feedback" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px"><span class="ig-muted" style="font-size:11px">这条问题：</span>${[['false_positive', '误报'], ['ignored', '忽略'], ['fixed', '已修复']].map(([v, label]) => `<button class="ig-btn" data-act="issue-feedback" data-rule="${liteEsc(i.ruleId)}" data-verdict="${v}" ${fb === v ? 'disabled' : ''}>${fb === v ? '✓ ' : ''}${label}</button>`).join('')}</div>`;
+    const fbNote = state.feedbackNotes && state.feedbackNotes[i.ruleId] || '';
+    const feedbackRow = `<div class="ig-feedback" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px"><span class="ig-muted" style="font-size:11px">这条问题：</span>${[['false_positive', '误报'], ['ignored', '忽略'], ['fixed', '已修复']].map(([v, label]) => `<button class="ig-btn" data-act="issue-feedback" data-rule="${liteEsc(i.ruleId)}" data-verdict="${v}" ${fb === v ? 'disabled' : ''}>${fb === v ? '✓ ' : ''}${label}</button>`).join('')}<textarea class="ig-input ig-fb-note" data-feedback-note="${liteEsc(i.ruleId)}" maxlength="300" placeholder="补充说明（可选，随反馈一起提交，最多 300 字）">${liteEsc(fbNote)}</textarea>${state.feedbackMsg ? `<div class="ig-muted" style="width:100%">${liteEsc(state.feedbackMsg)}</div>` : ''}</div>`;
     return `<details class="ig-issue" open><summary><span class="ig-sev ig-sev-${liteEsc(i.severity)}">${liteEsc(i.severity)}</span><div><div class="ig-issue-title">${liteEsc(i.name)}${i.pilot ? '<span class="ig-pilot">试点·只警告</span>' : ''}</div><div><span class="ig-id">${liteEsc(i.ruleId)}</span> <span class="ig-muted">· ${liteEsc(i.layer)} · 影响 ${liteEsc(i.impact)}/10 · 修复成本 ${liteEsc(i.effort)}/3</span></div></div></summary>
       <div class="ig-issue-body">
         <div class="ig-sec-title">实测值</div>${metrics}
@@ -3601,12 +3831,24 @@ function liteBoot() {
       <div class="ig-report-card"><h4>Markdown 报告</h4><p>适合贴到 issue、文档、博客或社区回复。</p><button class="ig-btn primary" data-act="export-report" data-format="md">下载 Markdown 报告</button></div>
       <div class="ig-report-card"><h4>JSON 数据</h4><p>完整结构化报告，包含规则、证据、阈值和 G-DIR 明细。</p><button class="ig-btn primary" data-act="export-report" data-format="json">下载 JSON 报告</button></div>
       <div class="ig-report-card"><h4>打印 / 另存 PDF</h4><p>打开本地 HTML 报告的打印窗口，由浏览器另存为 PDF；不含桌面端的品牌模板与直接 PDF 文件导出。</p><button class="ig-btn primary" data-act="export-report" data-format="pdf">打印 / 另存 PDF</button></div>
+      <div class="ig-report-card"><h4>Web 工作台（无需安装客户端）</h4><p>把当前页面交给云端再体检并生成可分享链接，或直接发起整站扫描 / 云端定时监控；Web 端支持免费单页与 Pro 万页级整站扫描。</p><div class="ig-btnrow" style="margin:6px 0 0"><button class="ig-btn" data-act="web-open" data-target="scan">打开 Web 完整报告</button><button class="ig-btn" data-act="web-open" data-target="site">打开整站扫描</button><button class="ig-btn" data-act="web-open" data-target="history">Web 历史</button></div></div>
+    </div>`;
+  }
+
+  function buildClaimCard() {
+    const inst = liteStoreGet(LITE_STORE_KEYS.installation, null);
+    const shortId = inst && inst.installationId ? String(inst.installationId).replace(/^inst_/, '').slice(0, 8) : '';
+    return `<div class="ig-report-card" style="margin-bottom:8px">
+      <h4>关联 Web 账号（保留历史与报告）</h4>
+      <p style="margin:0 0 7px">把本机安装标识关联到你的 Web 账号后，已有扫描摘要与之后的记录都会汇总到账号下。认领链接只包含本机匿名安装令牌，请勿转发给别人。</p>
+      <div class="ig-btnrow" style="margin:0"><button class="ig-btn" data-act="claim-copy">复制认领链接</button><button class="ig-btn" data-act="web-open" data-target="account">打开 Web 账号页</button>${shortId ? `<span class="ig-muted">本机安装：${liteEsc(shortId)}…</span>` : ''}</div>
+      ${state.claimMsg ? `<div class="${state.claimOk ? 'ig-notice' : 'ig-error'}" style="margin:8px 0 0;${state.claimOk ? 'background:#0f2a24;border-color:#047857;color:#a7f3d0' : ''}">${liteEsc(state.claimMsg)}</div>` : ''}
     </div>`;
   }
 
   function renderSettings() {
     const licenseCard = LITE_COMMERCIAL_UI ? buildLicenseCard() : '';
-    return `${licenseCard}${buildBackupCard()}${buildLimitsCard()}${buildTelemetryCard()}`;
+    return `${licenseCard}${buildClaimCard()}${buildBackupCard()}${buildLimitsCard()}${buildTelemetryCard()}`;
   }
 
   function buildLicenseCard() {

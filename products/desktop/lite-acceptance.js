@@ -105,7 +105,7 @@ app.whenReady().then(async () => {
     await poll(async () => await exec(main.webContents, `!!window.__INDEXGUARD_LITE__`), 10000, 'main api ready');
     await test('core version + API exposed', async () => {
       const info = await exec(main.webContents, `(function(){ var a=window.__INDEXGUARD_LITE__; return a ? { version: a.version, hasScan: typeof a.scan, hasSite: typeof a.runSiteScan, hasBatch: typeof a.startBatch, hasHistory: typeof a.loadHistory, hasSched: typeof a.addSchedule, hasBackup: typeof a.exportBackup, hasSetView: typeof a.setView } : null; })()`);
-      assert(info && info.version === '1.7.0', 'version ' + JSON.stringify(info));
+      assert(info && info.version === '1.8.12', 'version ' + JSON.stringify(info));
       assert(info.hasScan === 'function' && info.hasSite === 'function' && info.hasBatch === 'function' && info.hasHistory === 'function' && info.hasSched === 'function' && info.hasBackup === 'function' && info.hasSetView === 'function', 'api methods missing');
     });
 
@@ -270,7 +270,7 @@ app.whenReady().then(async () => {
         sr.querySelector('[data-act="set-tab"][data-tab="report"]').click();
         sr.querySelector('[data-act="export-report"][data-format="pdf"]').click();
         await new Promise(r=>setTimeout(r,600));
-        return { len: written.length, hasHtml: written.indexOf('<html')>=0, hasVer: written.indexOf('v1.7.0')>=0, printed };
+        return { len: written.length, hasHtml: written.indexOf('<html')>=0, hasVer: written.indexOf('v1.8.12')>=0, printed };
       })()`);
       assert(res.len > 500 && res.hasHtml && res.hasVer, 'pdf html missing ' + JSON.stringify(res));
       assert(res.printed, 'print not called');
@@ -287,6 +287,72 @@ app.whenReady().then(async () => {
         return { all, visible };
       })()`);
       assert(res.all >= 2 && res.visible >= 1 && res.visible < res.all || (res.all===res.visible && res.visible>0), 'history filter ' + JSON.stringify(res));
+    });
+
+    await test('v1.8.12 UI: settings claim card, Web upgrade link, no license UI', async () => {
+      const res = await exec(main.webContents, `(function(){
+        var a=window.__INDEXGUARD_LITE__; a.openPanel(); a.setView('single');
+        var sr=document.getElementById('indexguard-lite-host').shadowRoot;
+        sr.querySelector('[data-act="set-tab"][data-tab="settings"]').click();
+        var html=sr.querySelector('.ig-panel').innerHTML;
+        return {
+          claim: !!sr.querySelector('[data-act="claim-copy"]'),
+          upgrade: !!sr.querySelector('[data-act="upgrade-web"]'),
+          webAccount: !!sr.querySelector('[data-act="web-open"][data-target="account"]'),
+          licenseInput: !!sr.querySelector('[data-license-key]'),
+          privacy: html.indexOf('行为数据与扫描摘要') >= 0,
+          noDesktopOnly: html.indexOf('桌面端渲染级全站扫描') === -1 && html.indexOf('万页级整站扫描') >= 0
+        };
+      })()`);
+      assert(res.claim && res.upgrade && res.webAccount, 'settings new controls missing ' + JSON.stringify(res));
+      assert(!res.licenseInput && res.privacy && res.noDesktopOnly, 'settings commercialization/privacy mismatch ' + JSON.stringify(res));
+    });
+
+    await test('v1.8.12 UI: schedule cloud monitor entry and report Web card', async () => {
+      const res = await exec(main.webContents, `(function(){
+        var a=window.__INDEXGUARD_LITE__; a.openPanel(); a.setView('schedule');
+        var sr=document.getElementById('indexguard-lite-host').shadowRoot;
+        var sched=!!sr.querySelector('[data-act="schedule-cloud"]') && sr.querySelector('.ig-scroll').innerHTML.indexOf('云端定时监控')>=0;
+        a.setView('single');
+        sr.querySelector('[data-act="set-tab"][data-tab="report"]').click();
+        var html=sr.querySelector('.ig-panel').innerHTML;
+        return { sched, webCard: html.indexOf('Web 工作台（无需安装客户端）')>=0 && !!sr.querySelector('[data-act="web-open"][data-target="site"]') };
+      })()`);
+      assert(res.sched && res.webCard, 'schedule/report web entries missing ' + JSON.stringify(res));
+    });
+
+    await test('v1.8.12 UI: single report shows Web tools, share summary, CSAT and feedback note', async () => {
+      await exec(main.webContents, `(function(){ var a=window.__INDEXGUARD_LITE__; a.openPanel(); a.setView('single'); var sr=document.getElementById('indexguard-lite-host').shadowRoot; var btn=sr.querySelector('[data-act="run-scan"]'); if(btn) btn.click(); })()`);
+      await poll(async () => await exec(main.webContents, `(function(){ var sr=document.getElementById('indexguard-lite-host').shadowRoot; return !!sr.querySelector('.ig-summary'); })()`), 15000, 'report summary');
+      const res = await exec(main.webContents, `(function(){
+        var sr=document.getElementById('indexguard-lite-host').shadowRoot;
+        return {
+          webOpen: sr.querySelectorAll('.ig-summary [data-act="web-open"]').length,
+          share: !!sr.querySelector('[data-act="copy-share-summary"]'),
+          csat: sr.querySelectorAll('[data-act="csat"]').length,
+          note: !!sr.querySelector('[data-act="issue-feedback"][data-verdict="false_positive"]') && (function(){ var b=sr.querySelector('[data-act="issue-feedback"][data-verdict="false_positive"]'); if(b) b.click(); return true; })(),
+          noteAfter: sr.querySelectorAll('.ig-fb-note').length
+        };
+      })()`);
+      assert(res.webOpen >= 3 && res.share && res.csat === 2, 'summary v1.8.12 controls missing ' + JSON.stringify(res));
+      assert(res.note && res.noteAfter >= 1, 'feedback note/feedback button missing ' + JSON.stringify(res));
+    });
+
+    await test('v1.8.12 UI: onboarding 3 steps and dismiss persistence', async () => {
+      await exec(main.webContents, `(function(){ localStorage.removeItem('indexguard.lite.onboarded.v1'); location.reload(); })()`);
+      await poll(async () => await exec(main.webContents, `!!window.__INDEXGUARD_LITE__`), 15000, 'reload ready');
+      const res = await exec(main.webContents, `(function(){
+        var a=window.__INDEXGUARD_LITE__; a.openPanel();
+        var sr=document.getElementById('indexguard-lite-host').shadowRoot;
+        var first=!!sr.querySelector('.ig-onboard');
+        var step1=sr.querySelector('.ig-onboard-step') ? sr.querySelector('.ig-onboard-step').textContent : '';
+        sr.querySelector('[data-act="onboard-next"]').click();
+        var step2=sr.querySelector('.ig-onboard-step') ? sr.querySelector('.ig-onboard-step').textContent : '';
+        sr.querySelector('[data-act="onboard-skip"]').click();
+        var gone=!sr.querySelector('.ig-onboard');
+        return { first, step1, step2, gone, stored: localStorage.getItem('indexguard.lite.onboarded.v1') };
+      })()`);
+      assert(res.first && res.step1.includes('1/3') && res.step2.includes('2/3') && res.gone && res.stored === 'true', 'onboarding flow ' + JSON.stringify(res));
     });
 
   } catch (e) {

@@ -42,7 +42,7 @@
 
 - GitHub（MIT）：https://github.com/yysam123456-source/indexguard
 - 问题反馈：https://github.com/yysam123456-source/indexguard/issues
-- 项目主页：https://tcnhnahz8w8j.doubao.link/app/app_17mxbyp5w2s
+- 项目主页：https://indexguard-telemetry.yysam123456.workers.dev
 
 ---
 
@@ -90,4 +90,4 @@ All probes and reports run in the current browser tab; page content and report f
 
 - GitHub (MIT): https://github.com/yysam123456-source/indexguard
 - Issues: https://github.com/yysam123456-source/indexguard/issues
-- Homepage: https://tcnhnahz8w8j.doubao.link/app/app_17mxbyp5w2s
+- Homepage: https://indexguard-telemetry.yysam123456.workers.dev

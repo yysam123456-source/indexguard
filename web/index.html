@@ -1,0 +1,617 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IndexGuard — Web index audit, site scans & monitoring</title>
+<meta name="description" content="IndexGuard Web: zero-download 56-rule page index audit, full-site scans up to 50,000 pages, continuous monitoring, public benchmarks and shareable reports.">
+<style>
+:root{--bg:#f5f8f7;--bg2:#eef6f3;--card:#ffffff;--ink:#0f1f1b;--muted:#5b6f69;--line:#dbe7e2;--brand:#0b7a61;--brand2:#0f9d7a;--brandInk:#ffffff;--warn:#b45309;--danger:#b91c1c;--ok:#15803d;--chip:#eef7f4;--shadow:0 10px 30px rgba(15,46,38,.07);--radius:16px;--gap:20px}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:radial-gradient(1200px 500px at 12% -10%,#dff5ec 0%,rgba(223,245,236,0) 60%),var(--bg);color:var(--ink);line-height:1.6;font-size:15px}
+a{color:var(--brand);text-decoration:none}
+a:hover{text-decoration:underline}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+.topbar{position:sticky;top:0;z-index:30;background:rgba(255,255,255,.88);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.topbar-inner{max-width:1200px;margin:0 auto;padding:12px 24px;display:flex;align-items:center;gap:20px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:18px;color:var(--ink);white-space:nowrap;cursor:pointer}
+.brand-mark{width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,var(--brand),#34d399);display:grid;place-items:center;color:#fff;font-size:15px;font-weight:800}
+.nav{display:flex;align-items:center;gap:4px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}
+.nav::-webkit-scrollbar{display:none}
+.nav a{white-space:nowrap;padding:8px 12px;border-radius:10px;color:#314b43;font-weight:600;font-size:14px}
+.nav a:hover{background:var(--chip);text-decoration:none}
+.nav a.active{background:#e3f4ee;color:var(--brand)}
+.top-actions{display:flex;align-items:center;gap:8px;white-space:nowrap}
+.lang-toggle{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}
+.lang-toggle button{border:0;background:transparent;padding:6px 10px;font-size:12px;font-weight:700;color:var(--muted)}
+.lang-toggle button.on{background:var(--brand);color:#fff}
+main{max-width:1200px;margin:0 auto;padding:32px 24px 72px}
+.hero{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:28px;align-items:stretch;margin-bottom:24px}
+.hero-copy{padding:12px 0}
+.badge{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;background:#e3f4ee;color:#0a6652;font-size:12px;font-weight:700;letter-spacing:.02em;margin-bottom:14px;white-space:nowrap}
+h1{font-size:clamp(30px,4vw,46px);line-height:1.12;letter-spacing:-.02em;margin:0 0 14px;font-weight:800}
+.lead{font-size:17px;color:#314b43;max-width:620px;margin:0 0 18px}
+.points{display:grid;gap:10px;margin:18px 0 0;padding:0;list-style:none}
+.points li{display:flex;gap:10px;align-items:flex-start;color:#2e463f}
+.points .dot{flex:0 0 20px;height:20px;border-radius:999px;background:#d9f2e8;color:var(--brand);display:grid;place-items:center;font-size:12px;font-weight:800;margin-top:3px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:24px;box-shadow:var(--shadow)}
+.card.tight{padding:18px}
+.card h2{font-size:20px;margin:0 0 6px;letter-spacing:-.01em}
+.card h3{font-size:16px;margin:0 0 8px}
+.sub{color:var(--muted);font-size:14px;margin:0 0 16px}
+.scan-card{padding:24px}
+.form-row{display:flex;gap:10px;align-items:stretch;flex-wrap:wrap}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.field label{font-size:12px;font-weight:700;color:#48615a;letter-spacing:.02em;text-transform:uppercase}
+.input,select,textarea{width:100%;border:1px solid #cfded8;border-radius:12px;padding:11px 13px;background:#fff;outline:none;transition:border-color .15s,box-shadow .15s;min-height:44px}
+.input:focus,select:focus,textarea:focus{border-color:var(--brand2);box-shadow:0 0 0 3px rgba(15,157,122,.15)}
+.input.grow{flex:1;min-width:260px}
+.btn{border:1px solid transparent;border-radius:12px;padding:11px 16px;font-weight:700;background:var(--brand);color:var(--brandInk);display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;transition:transform .05s,opacity .15s;min-height:44px}
+.btn:hover{opacity:.95;text-decoration:none}
+.btn:active{transform:translateY(1px)}
+.btn:disabled{opacity:.6;cursor:not-allowed}
+.btn.alt{background:#fff;border-color:#cfded8;color:var(--ink)}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--brand);padding:8px 10px;min-height:36px}
+.btn.sm{padding:7px 11px;min-height:34px;font-size:13px;border-radius:10px}
+.btn.danger{background:#fff;border-color:#f0c9c9;color:var(--danger)}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.row.between{justify-content:space-between}
+.row.end{justify-content:flex-end}
+.mt8{margin-top:8px}.mt12{margin-top:12px}.mt16{margin-top:16px}.mt20{margin-top:20px}.mt24{margin-top:24px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+.tag{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:3px 9px;font-size:12px;font-weight:700;background:var(--chip);color:#33574d;white-space:nowrap}
+.tag.P0{background:#fde8e8;color:#991b1b}.tag.P1{background:#ffedd5;color:#9a3412}.tag.P2{background:#fef3c7;color:#854d0e}.tag.P3{background:#e0f2fe;color:#075985}
+.tag.ok{background:#dcfce7;color:#166534}.tag.warn{background:#ffedd5;color:#9a3412}.tag.bad{background:#fee2e2;color:#991b1b}
+.score-hero{display:flex;gap:20px;align-items:center;flex-wrap:wrap;padding:18px;border-radius:16px;background:linear-gradient(135deg,#f0fbf6,#f7fbfa);border:1px solid #d7ece4;margin-bottom:18px}
+.score-ring{width:88px;height:88px;border-radius:50%;display:grid;place-items:center;font-size:26px;font-weight:800;background:conic-gradient(var(--brand) calc(var(--pct)*1%),#e3ece8 0);position:relative;flex:0 0 auto}
+.score-ring::after{content:"";position:absolute;inset:7px;background:#fff;border-radius:50%}
+.score-ring span{position:relative;z-index:1}
+.kpis{display:flex;gap:12px;flex-wrap:wrap}
+.kpi{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 14px;min-width:92px}
+.kpi b{display:block;font-size:20px;line-height:1.2}
+.kpi span{font-size:12px;color:var(--muted);white-space:nowrap}
+.issue{border:1px solid var(--line);border-radius:14px;padding:16px;background:#fff;margin-top:12px}
+.issue-head{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
+.issue-title{font-weight:700;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.evidence{margin-top:10px;display:grid;gap:8px;font-size:13px;color:#3c544d}
+.evidence code{background:#f1f7f5;border:1px solid #dcebe5;border-radius:6px;padding:1px 6px;font-size:12px}
+.fix{margin:8px 0 0;padding-left:20px;color:#2f473f}
+.fix li{margin:3px 0}
+.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px}
+table{border-collapse:collapse;width:100%;min-width:620px;background:#fff}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);font-size:13px;vertical-align:top}
+th{background:#f4f9f7;color:#40584f;font-weight:700;white-space:nowrap}
+tr:last-child td{border-bottom:0}
+.progress{height:10px;background:#e6efec;border-radius:999px;overflow:hidden}
+.progress>i{display:block;height:100%;background:linear-gradient(90deg,var(--brand),#34d399);border-radius:999px;transition:width .3s}
+.notice{border-radius:12px;padding:12px 14px;font-size:13.5px;border:1px solid #d7e7e2;background:#f5fbf9;color:#32524a}
+.notice.warn{background:#fff7ed;border-color:#fed7aa;color:#7c2d12}
+.notice.bad{background:#fef2f2;border-color:#fecaca;color:#7f1d1d}
+.empty{padding:36px 20px;text-align:center;color:var(--muted)}
+.pricing-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.price{font-size:30px;font-weight:800;letter-spacing:-.02em}
+.price small{font-size:13px;font-weight:600;color:var(--muted)}
+.plan.current{border-color:var(--brand);box-shadow:0 0 0 1px var(--brand),var(--shadow)}
+.plan ul{padding-left:18px;margin:12px 0 18px;color:#355148;font-size:13.5px}
+.plan li{margin:4px 0}
+.modal{position:fixed;inset:0;z-index:60;background:rgba(8,24,20,.45);display:grid;place-items:center;padding:20px}
+.modal.hidden{display:none}
+.modal-card{background:#fff;border-radius:18px;max-width:440px;width:100%;padding:24px;box-shadow:0 30px 80px rgba(0,0,0,.25)}
+.modal-card h2{margin:0 0 6px}
+.toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);z-index:80;background:#0f2b24;color:#fff;padding:11px 18px;border-radius:999px;font-size:14px;box-shadow:var(--shadow);opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw;text-align:center}
+.toast.show{opacity:1}
+.footer{margin-top:40px;padding-top:20px;border-top:1px solid var(--line);color:var(--muted);font-size:13px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.spinner{width:16px;height:16px;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;display:inline-block;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.hidden{display:none!important}
+.nowrap{white-space:nowrap}
+@media (max-width:960px){.hero{grid-template-columns:1fr;gap:18px}.grid4,.pricing-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:640px){.topbar-inner{padding:10px 14px;gap:10px}.brand span.brand-text{display:none}main{padding:20px 14px 60px}.grid2,.grid3,.grid4,.pricing-grid{grid-template-columns:1fr}.card{padding:18px}.hero h1{font-size:30px}}
+@media print{.topbar,.footer,.no-print{display:none!important}main{padding:0;max-width:none}.card{box-shadow:none;border-color:#ddd}}
+</style>
+</head>
+<body>
+<header class="topbar no-print">
+  <div class="topbar-inner">
+    <div class="brand" data-nav="/"><span class="brand-mark">IG</span><span class="brand-text">IndexGuard</span></div>
+    <nav class="nav" id="nav"></nav>
+    <div class="top-actions">
+      <div class="lang-toggle" aria-label="Language">
+        <button type="button" data-lang="en" id="langEn">EN</button>
+        <button type="button" data-lang="zh" id="langZh">中文</button>
+      </div>
+      <span id="authArea"></span>
+    </div>
+  </div>
+</header>
+<main id="app"></main>
+<div id="modal" class="modal hidden" role="dialog" aria-modal="true"><div class="modal-card" id="modalCard"></div></div>
+<div id="toast" class="toast"></div>
+<script>
+(function(){
+'use strict';
+const API_BASE = location.origin;
+const state = {
+  lang: (localStorage.getItem('ig_lang') || (navigator.language || 'en').toLowerCase().startsWith('zh') ? 'zh' : 'en'),
+  token: localStorage.getItem('ig_token') || '',
+  user: null,
+  route: '/',
+  scan: null,
+  scanKey: '',
+  siteScan: null,
+  sitePages: [],
+  sitePollTimer: null,
+  authMode: 'login',
+  view: 'app',
+  pricing: null,
+  billing: null,
+  projects: null,
+  monitors: null,
+  benchmarks: null,
+  stats: null,
+};
+const EN_RULE_NAMES = {
+'R-NET-001':'Non-2xx HTTP status','R-NET-002':'Soft 404 page','R-NET-003':'Too many redirects','R-NET-004':'TTFB above threshold','R-NET-005':'Single static file exceeds size threshold','R-NET-006':'External requests on a zero-asset tool page','R-NET-007':'TLS certificate expires soon','R-RUN-001':'No WebGPU and no WebGL2 fallback','R-RUN-002':'No visible canvas','R-RUN-003':'Blank first frame','R-RUN-004':'First frame exceeds failure threshold','R-RUN-005':'First frame in warning range','R-RUN-006':'Uncaught page errors','R-RUN-007':'Console errors above threshold','R-RUN-008':'Page crash or unresponsive','R-PERF-001':'Desktop FPS below minimum','R-PERF-002':'Low-tier FPS below minimum','R-PERF-003':'Too many long tasks','R-PERF-004':'No loading-phase preheat','R-PERF-005':'Static assets missing s-maxage','R-PERF-006':'gzip/brotli compression not enabled','R-CMP-001':'No visual quality downgrade path','R-CMP-002':'Blank screen when WebGPU is disabled','R-CMP-003':'Low-tier crashes without downgrade','R-CMP-004':'Touch input unresponsive','R-CMP-005':'Orientation change breaks layout','R-CMP-007':'AudioContext is suspended','R-SEO-001':'Missing JSON-LD structured data','R-SEO-002':'Invalid JSON-LD syntax','R-SEO-003':'Hydration DOM shell','R-SEO-004':'Missing title or description','R-SEO-005':'Missing canonical','R-SEO-006':'robots.txt or sitemap unreachable','R-SEO-007':'Dynamic chunk 404','R-STB-001':'Two consecutive failed re-scans','R-STB-002':'Temporary free-hosting domain signature','R-STB-003':'Title collides with domain name','R-SEC-001':'Mixed HTTP content on HTTPS page','R-SEO-008':'Page is noindex','R-SEO-009':'H1 count differs from expected','R-SEO-010':'Title too long for language','R-SEO-011':'Description too long','R-SEO-012':'Too many images missing alt','R-SEO-013':'Thin page content','R-SEO-014':'Canonical points elsewhere','R-SEO-015':'robots.txt blocks entire site','R-SEO-016':'robots.txt blocks sitemap URLs','R-SEO-017':'sitemapindex not expanded','R-SEO-018':'Sitemap contains cross-host URLs','R-SEO-019':'Sitemap lists redirecting URLs','R-SEO-020':'Sitemap sampling found dead links','R-SEO-021':'Sitemap has no lastmod','R-SEO-022':'High orphan page share','R-SEO-023':'Click depth exceeds threshold','R-SEO-024':'Duplicate site titles','R-SEO-025':'High thin-page share'
+};
+const EN_FIX = {
+'T-DEPLOY-FIX':'Check the deployment and make the main URL return 200. Roll back or fix the origin, republish, then re-scan.','T-REDIRECT':'Point internal links, shared links and sitemap entries at the final URL; keep redirect chains to one hop.','T-CDN':'Put HTML and static assets behind a CDN/edge cache and check origin response time.','T-SPLIT':'Split and defer non-critical JS/CSS, remove unused code and keep each static file under the limit.','T-INLINE':'Avoid third-party scripts/styles on zero-asset tool pages; inline or self-host what is needed.','T-TLS':'Check certificate expiry and enable auto-renewal; verify the full chain after renewal.','T-WEBGL-FALLBACK':'Fall back to WebGL2 or 2D when WebGPU is unavailable; provide a static/low-effect fallback.','T-CANVAS':'Make sure the main script runs and creates a visible canvas with non-zero CSS size.','T-FIRST-FRAME':'Render visible first-screen content immediately; defer fonts, heavy resources and non-critical scripts.','T-DYNAMIC-RESOLUTION':'Lower resolution/effects based on device capability and live FPS; default to a conservative tier.','T-PREWARM':'Preheat key resources, fonts and shaders during loading; move heavy init off the critical path.','T-ERROR-TRACE':'Open the console, locate uncaught errors, fix them and consider a global error handler.','T-RECOVER':'Add timeout/crash recovery or retry; inspect long tasks and loops that freeze the page.','T-LOW-TIER':'Offer a low-tier mode that disables expensive effects and enable it by default on weak devices.','T-WORKER':'Split long tasks into smaller chunks or move them into a Web Worker.','T-CACHE-HEADERS':'Configure Cache-Control: s-maxage on static assets and confirm the CDN returns it.','T-COMPRESS':'Enable gzip/brotli at the server or CDN and confirm Content-Encoding is returned.','T-TIER-SYSTEM':'Define high/medium/low quality tiers and effect toggles; default to the conservative tier.','T-TOUCH':'Check touch bindings and hit-area sizes; verify tap, swipe and input on mobile or touch emulation.','T-ORIENTATION':'Listen for orientation changes, re-layout and redraw; verify no clipping after rotation.','T-AUDIO-SESSION':'Call resume() on AudioContext after the first user gesture and verify it is no longer suspended.','T-JSONLD':'Add or fix JSON-LD structured data; validate JSON syntax and re-scan for zero parse errors.','T-SSG':'Pre-render, statically generate or SSR first-screen content so headings and body exist before hydration.','T-META':'Fix title, description, canonical, H1 and noindex; keep metadata unique and within length limits.','T-SITEMAP':'Make robots.txt and sitemap publicly reachable (200); remove dead, cross-host, redirecting or blocked URLs; resubmit.','T-CHECK-CF':'Inspect build output and deployment config for 404 chunks; repair the build and verify zero chunk 404s.','T-STABLE-HOST':'Move to a custom domain or stable host; update canonical, sitemap and internal links, then re-scan.','T-NAMING':'Adjust the page title so it does not exactly collide with the domain name or mislead users.','T-MIXED-CONTENT':'Serve every HTTP resource over HTTPS or a trusted same-origin URL; re-scan for zero mixed content.','T-ALT':'Add meaningful alt text to content images; use empty alt for decorative images and re-scan.','T-CONTENT':'Add useful body content to thin pages or merge them into more complete pages; re-scan word counts.','T-LINKGRAPH':'Add internal links and navigation paths to reduce click depth and connect orphan pages.'
+};
+const STR = {
+en: {
+navScan:'Web scan',navSite:'Site scan',navHistory:'History',navMonitors:'Monitors',navBenchmarks:'Benchmarks',navPricing:'Pricing',navTeam:'Team',
+login:'Sign in',logout:'Sign out',account:'Account',register:'Create account',
+badge:'Zero-download web workbench',heroTitle:'Find out why pages are not indexed — without installing anything.',heroSub:'Run a 56-rule index and technical SEO audit from your browser. Save every scan, scan whole sites up to 50,000 pages, monitor regressions and share reports. No client download required.',point1:'56 deterministic rules with evidence, thresholds and fix steps — not just a score.',point2:'Full-site scans from sitemap or links, resumable and chunked in the cloud.',point3:'Behavior events and scan summaries are stored by default so benchmarks improve; report content, DOM and screenshots are never stored.',
+pageUrl:'Page URL',scanPlaceholder:'https://example.com/page',scanBtn:'Run page audit',scanning:'Auditing…',pageType:'Page type',ptWebsite:'Website',ptLanding:'Landing page',ptGame:'Game',ptTool:'Tool',example:'Try example',privacyShort:'Server-side static audit: HTTP, HTML, SEO, robots/sitemap. Runtime-only signals are marked not measured.',
+reportTitle:'Audit result',score:'Score',grade:'Grade',verdict:'Admission verdict',issues:'Issues',passed:'Passed',notMeasured:'Not measured',coverage:'Rule coverage',share:'Share report',copyReport:'Copy JSON',print:'Print / PDF',newScan:'New scan',fixSteps:'How to fix',evidence:'Evidence',verify:'Verify',severity:'Severity',noIssues:'No rule failures found on the measured signals.',reportSaved:'Your report is saved. Use Share to get a public link.',loginForHistory:'Sign in to keep this scan in cloud history and run site scans.',notMeasuredNote:'Runtime-only checks (WebGPU/WebGL, FPS, first frame, console errors, long tasks) require a real browser and are not fabricated by the server.',shareCreated:'Share link ready:',shareCopyHint:'Copy this link:',measuredMetrics:'Measured values',usedThresholds:'Thresholds used',
+siteTitle:'Full-site scan',siteSub:'Discover pages from sitemap or same-host links and audit them in resumable cloud chunks. Free plan: up to 50 pages. Pro: up to 50,000 pages (10,000 by default).',siteLogin:'Sign in to start a site scan.',siteUrl:'Site URL',mode:'Discovery mode',modeAuto:'Auto (sitemap + links)',modeSitemap:'Sitemap only',modeCrawl:'Same-host links (BFS)',maxPages:'Max pages',maxDepth:'Link depth (0–10)',include:'Include path patterns (comma separated)',exclude:'Exclude path patterns (comma separated)',skipQuery:'Skip URLs with query parameters',includeSubs:'Include subdomains',startSite:'Start site scan',siteRunning:'Scanning site…',discovered:'Discovered',scanned:'Scanned',failed:'Failed',avgScore:'Average score',current:'Current URL',cancel:'Cancel scan',retryFailed:'Retry failed pages',pagesTable:'Highest-issue pages',urlCol:'URL',statusCol:'Status',scoreCol:'Score',issuesCol:'Issues',httpCol:'HTTP',ttfbCol:'TTFB',topIssues:'Top issues',siteSummary:'Site summary',batchIssues:'Site-level rules',siteComplete:'Site scan finished',sitePartial:'Site scan finished with failed pages',siteLimitHint:'Need more than 50 pages? Upgrade to Pro for 10,000-page scans (up to 50,000).',shareSite:'Share site report',stepTime:'Processing chunk in cloud…',noPages:'No pages discovered yet.',
+historyTitle:'Scan history',historySub:'Every cloud page audit and site scan tied to your account.',historyEmpty:'No cloud history yet. Run a page scan while signed in.',webScans:'Page audits',siteScans:'Site scans',open:'Open',date:'Date',type:'Type',noSiteScans:'No site scans yet.',
+monitorsTitle:'Monitoring & alerts',monitorsSub:'Schedule recurring page or site audits. Alerts are delivered to your webhook on failure, grade D, regression, or two consecutive failures.',monitorLogin:'Sign in to create monitors.',monitorName:'Monitor name',monitorUrl:'URL to monitor',monitorKind:'Monitor type',monitorSingle:'Single page',monitorSite:'Site scan',freq:'Frequency',freq6h:'Every 6 hours',freqDaily:'Daily',freqWeekly:'Weekly',webhookUrl:'Alert webhook URL (optional)',webhookHint:'We POST a JSON alert to this URL. Slack/Discord/Zapier incoming webhooks work.',createMonitor:'Create monitor',runNow:'Run now',enabled:'Enabled',paused:'Paused',lastStatus:'Last status',lastScore:'Score',nextRun:'Next run',runs:'Run history',noMonitors:'No monitors yet.',deleteConfirm:'Delete this item?',regressionDrop:'Alert on score drop of at least',
+benchTitle:'Public benchmarks & data',benchSub:'Anonymous daily aggregates from real scans and behavior events. Individual report content is never stored in benchmarks.',benchEmpty:'Not enough anonymized samples yet. Benchmarks appear after daily aggregation.',totals:'Public totals',webScansTotal:'Page audits',siteScansTotal:'Site scans',monitorsTotal:'Monitors',benchTable:'Daily benchmark rows',dimension:'Dimension',bucket:'Bucket',metric:'Metric',value:'Value',samples:'Samples',noBenchData:'No benchmark rows for the selected sample threshold yet.',
+pricingTitle:'Plans & pricing',pricingSub:'Free keeps the single-page core and 50-page site checks usable. Paid plans sell scale, automation, collaboration and deliverables.',perMonth:'/ month',currentPlan:'Current plan',upgrade:'Upgrade',checkoutUnavailable:'Card checkout is not configured on this deployment yet. Redeem an early-access license key or contact support.',redeemTitle:'Redeem license key',redeemPh:'IG1-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX',redeemBtn:'Redeem key',redeemed:'License redeemed. Plan updated.',planFree:'Community',planPro:'Pro',planTeam:'Team',planEnterprise:'Enterprise',teamOnly:'Team collaboration requires the Team plan.',pageLimit:'pages / site scan',monitorLimit:'monitors',checkoutRedirect:'Opening secure checkout…',
+teamTitle:'Team collaboration',teamSub:'Share a project with registered teammates (Team plan and above).',teamLogin:'Sign in to manage team members.',project:'Project',addMember:'Add member',email:'Email',role:'Role',viewer:'Viewer',editor:'Editor',admin:'Admin',remove:'Remove',noMembers:'No teammates on this project yet.',memberAdded:'Member added.',
+authLogin:'Sign in',authRegister:'Create account',authEmail:'Email',authPassword:'Password',authName:'Name (optional)',authLoginBtn:'Sign in',authRegisterBtn:'Create account',switchRegister:'Need an account? Register',switchLogin:'Already have an account? Sign in',authError:'Authentication failed',mustLogin:'Please sign in first.',loggedIn:'Signed in.',loggedOut:'Signed out.',planLabel:'Plan',claimTitle:'Link browser extension to this account',claimSub:'Paste the claim link token copied from the IndexGuard userscript Settings. Existing anonymous scan summaries and future activity will be linked to your account.',claimToken:'Claim token (igi_…)',claimBtn:'Link installation',claimAuto:'Claim token detected in the link, linking automatically…',claimOk:'Installation linked. Linked scans:',claimFail:'Could not link installation',
+shareNotFound:'This shared report does not exist or sharing was turned off.',sharedScan:'Shared page audit',sharedSite:'Shared site scan',tryYourself:'Run your own audit',poweredBy:'Powered by IndexGuard',
+genericError:'Something went wrong. Please try again.',invalidUrl:'Enter a valid public http(s) URL.',networkError:'Network error. Check your connection and try again.',copied:'Copied.',back:'Back',loading:'Loading…',noData:'No data yet.',actionFailed:'Action failed',language:'Language',
+footer:'IndexGuard Web · zero-download workbench · data policy: behavior + scan summaries stored by default; report content, DOM and screenshots never stored.'
+},
+zh: {
+navScan:'网页体检',navSite:'整站扫描',navHistory:'历史',navMonitors:'监控',navBenchmarks:'公开基准',navPricing:'定价',navTeam:'团队',
+login:'登录',logout:'退出',account:'账号',register:'注册',
+badge:'零下载 Web 工作台',heroTitle:'不用装客户端，直接查清页面为什么没被收录。',heroSub:'在浏览器里完成 56 条索引与 SEO 规则体检；保存每次结果，扫描整站最多 50,000 页，持续监控回归并分享报告。',point1:'56 条确定性规则，逐条给证据、阈值与修复步骤，不只给分数。',point2:'整站扫描支持 sitemap 与同站链接发现，云端分片续跑。',point3:'行为事件与扫描摘要默认留存用于基准；报告正文、DOM、截图绝不上传存储。',
+pageUrl:'页面 URL',scanPlaceholder:'https://example.com/page',scanBtn:'开始网页体检',scanning:'体检中…',pageType:'页面类型',ptWebsite:'网站',ptLanding:'落地页',ptGame:'游戏',ptTool:'工具页',example:'示例',privacyShort:'服务端静态体检覆盖 HTTP、HTML、SEO、robots/sitemap；仅真实浏览器才能测的运行指标会明确标为未测。',
+reportTitle:'体检结果',score:'评分',grade:'等级',verdict:'准入结论',issues:'问题',passed:'通过',notMeasured:'未测',coverage:'规则覆盖率',share:'分享报告',copyReport:'复制 JSON',print:'打印 / PDF',newScan:'再扫一页',fixSteps:'怎么修',evidence:'证据',verify:'复测方法',severity:'严重度',noIssues:'已测信号中没有触发失败规则。',reportSaved:'报告已保存。点“分享报告”可生成公开链接。',loginForHistory:'登录后可保存云端历史并运行整站扫描。',notMeasuredNote:'WebGPU/WebGL、FPS、首帧、控制台错误、长任务等运行期指标需要真实浏览器，服务端不会编造结果。',shareCreated:'分享链接已生成：',shareCopyHint:'复制链接：',measuredMetrics:'实测值',usedThresholds:'使用阈值',
+siteTitle:'整站扫描',siteSub:'支持 sitemap 或同站链接发现页面，云端分片续跑。免费版最多 50 页；Pro 最多 50,000 页（默认 10,000 页）。',siteLogin:'登录后才能开始整站扫描。',siteUrl:'站点 URL',mode:'发现方式',modeAuto:'自动（sitemap + 链接）',modeSitemap:'仅 sitemap',modeCrawl:'同站链接 BFS',maxPages:'最多页数',maxDepth:'链接深度（0–10）',include:'包含路径通配（逗号分隔）',exclude:'排除路径通配（逗号分隔）',skipQuery:'跳过带查询参数的 URL',includeSubs:'包含子域名',startSite:'开始整站扫描',siteRunning:'整站扫描中…',discovered:'已发现',scanned:'已扫描',failed:'失败',avgScore:'平均分',current:'当前 URL',cancel:'取消扫描',retryFailed:'仅重试失败页',pagesTable:'问题最多的页面',urlCol:'URL',statusCol:'状态',scoreCol:'评分',issuesCol:'问题数',httpCol:'HTTP',ttfbCol:'TTFB',topIssues:'主要问题',siteSummary:'站点摘要',batchIssues:'站点级规则',siteComplete:'整站扫描完成',sitePartial:'整站扫描完成，但有失败页',siteLimitHint:'需要扫描超过 50 页？升级 Pro 可扫 10,000 页（上限 50,000 页）。',shareSite:'分享整站报告',stepTime:'云端正在处理下一批页面…',noPages:'还没有发现页面。',
+historyTitle:'扫描历史',historySub:'账号下的云端网页体检与整站扫描记录。',historyEmpty:'暂无云端历史。登录后跑一次网页体检即可保存。',webScans:'网页体检',siteScans:'整站扫描',open:'打开',date:'时间',type:'类型',noSiteScans:'还没有整站扫描。',
+monitorsTitle:'监控与告警',monitorsSub:'按计划自动复扫单页或整站；失败、D 级、评分回退或连续两次失败时，向 Webhook 发送告警。',monitorLogin:'登录后才能创建监控。',monitorName:'监控名称',monitorUrl:'监控 URL',monitorKind:'监控类型',monitorSingle:'单页',monitorSite:'整站',freq:'频率',freq6h:'每 6 小时',freqDaily:'每天',freqWeekly:'每周',webhookUrl:'告警 Webhook URL（可选）',webhookHint:'系统向该地址 POST JSON 告警，兼容 Slack/Discord/Zapier 等 Incoming Webhook。',createMonitor:'创建监控',runNow:'立即运行',enabled:'运行中',paused:'已暂停',lastStatus:'最近状态',lastScore:'评分',nextRun:'下次运行',runs:'运行记录',noMonitors:'还没有监控。',deleteConfirm:'确认删除？',regressionDrop:'评分下降达到以下值即告警',
+benchTitle:'公开基准与数据',benchSub:'来自真实扫描与行为事件的匿名日聚合数据；单条报告正文不会进入基准。',benchEmpty:'匿名样本还不够，日聚合完成后这里会出现基准数据。',totals:'公开累计',webScansTotal:'网页体检',siteScansTotal:'整站扫描',monitorsTotal:'监控',benchTable:'每日基准明细',dimension:'维度',bucket:'分桶',metric:'指标',value:'值',samples:'样本数',noBenchData:'当前样本阈值下暂无基准数据。',
+pricingTitle:'套餐与定价',pricingSub:'免费版保留单页核心与 50 页整站体检；付费版面向规模、自动化、协作与交付。',perMonth:'/ 月',currentPlan:'当前套餐',upgrade:'升级',checkoutUnavailable:'当前部署尚未配置在线支付；可兑换早期访问授权码或联系支持。',redeemTitle:'兑换授权码',redeemPh:'IG1-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX',redeemBtn:'兑换授权',redeemed:'授权码已兑换，套餐已更新。',planFree:'社区版',planPro:'Pro',planTeam:'团队版',planEnterprise:'企业版',teamOnly:'团队协作需要团队版及以上套餐。',pageLimit:'页 / 整站扫描',monitorLimit:'个监控',checkoutRedirect:'正在打开安全支付页面…',
+teamTitle:'团队协作',teamSub:'与已注册的团队成员共享项目（团队版及以上）。',teamLogin:'登录后管理团队成员。',project:'项目',addMember:'添加成员',email:'邮箱',role:'角色',viewer:'只读',editor:'编辑',admin:'管理员',remove:'移除',noMembers:'该项目还没有团队成员。',memberAdded:'成员已添加。',
+authLogin:'登录',authRegister:'注册',authEmail:'邮箱',authPassword:'密码',authName:'姓名（可选）',authLoginBtn:'登录',authRegisterBtn:'注册并进入',switchRegister:'没有账号？去注册',switchLogin:'已有账号？去登录',authError:'认证失败',mustLogin:'请先登录。',loggedIn:'已登录。',loggedOut:'已退出。',planLabel:'套餐',claimTitle:'关联浏览器插件到当前账号',claimSub:'粘贴从 IndexGuard 油猴脚本「设置」里复制的认领令牌，已有匿名扫描摘要和后续活动会关联到你的账号。',claimToken:'认领令牌（igi_…）',claimBtn:'关联本机安装',claimAuto:'检测到认领链接令牌，正在自动关联…',claimOk:'关联成功，已关联扫描数：',claimFail:'关联安装失败',
+shareNotFound:'分享报告不存在或已关闭分享。',sharedScan:'分享的网页体检',sharedSite:'分享的整站扫描',tryYourself:'自己跑一次体检',poweredBy:'由 IndexGuard 提供',
+genericError:'操作失败，请重试。',invalidUrl:'请输入可公开访问的 http(s) URL。',networkError:'网络异常，请检查连接后重试。',copied:'已复制。',back:'返回',loading:'加载中…',noData:'暂无数据。',actionFailed:'操作失败',language:'语言',
+footer:'IndexGuard Web · 零下载工作台 · 数据口径：行为事件与扫描摘要默认留存；报告正文、DOM、截图不上传不存储。'
+}};
+const NAV_TABS = [['/app','navScan'],['/site','navSite'],['/history','navHistory'],['/monitors','navMonitors'],['/benchmarks','navBenchmarks'],['/pricing','navPricing'],['/team','navTeam']];
+const PAGE_TYPE_KEYS = {website:'ptWebsite',landing:'ptLanding',game:'ptGame',tool:'ptTool'};
+function t(k, vars){ let s = (STR[state.lang] && STR[state.lang][k]) || STR.en[k] || k; if(vars) for(const key of Object.keys(vars)) s = s.replace('{'+key+'}', String(vars[key])); return s; }
+function esc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function ruleName(it){ return state.lang === 'en' ? (EN_RULE_NAMES[it.ruleId] || it.name || it.ruleId) : (it.name || it.ruleId); }
+function fixSteps(it){ if(state.lang === 'en'){ const x = EN_FIX[it.fixTemplateId]; return x ? [x] : []; } return (it.evidence && it.evidence.fix) || []; }
+function $(sel){ return document.querySelector(sel); }
+function toast(msg){ const el = $('#toast'); el.textContent = msg; el.classList.add('show'); clearTimeout(toast._tm); toast._tm = setTimeout(()=>el.classList.remove('show'), 2800); }
+function authHeader(){ return state.token ? { authorization: 'Bearer ' + state.token } : {}; }
+async function api(path, opts){ opts = opts || {}; const headers = Object.assign({ 'content-type': 'application/json' }, authHeader(), opts.headers || {}); if(opts.body && typeof opts.body !== 'string') opts.body = JSON.stringify(opts.body); let res; try { res = await fetch(API_BASE + path, Object.assign({}, opts, { headers })); } catch(e){ return { ok:false, error:'network_error' }; } let data = null; try { data = await res.json(); } catch(e){} return Object.assign({ httpStatus: res.status }, data || { ok:false, error:'invalid_response' }); }
+function savedScanKeys(){ try { return JSON.parse(localStorage.getItem('ig_web_keys') || '{}') || {}; } catch(e){ return {}; } }
+function saveScanKey(id, key){ const m = savedScanKeys(); m[id] = key; try { localStorage.setItem('ig_web_keys', JSON.stringify(m)); } catch(e){} }
+function getScanKey(id){ return savedScanKeys()[id] || ''; }
+function fmtDate(iso){ if(!iso) return '—'; try { return new Date(iso).toLocaleString(state.lang === 'zh' ? 'zh-CN' : 'en-US', {year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}); } catch(e){ return iso; } }
+const DIM_LABELS = {runtime:{en:'Runtime',zh:'运行体验'},perfNet:{en:'Performance & network',zh:'性能与网络'},indexable:{en:'Indexability',zh:'可索引性'},stability:{en:'Stability',zh:'稳定性'}};
+const VERDICT_LABELS = {admit:{en:'ADMIT',zh:'准入通过'},review:{en:'REVIEW',zh:'需人工复核'},reject:{en:'REJECT',zh:'拒绝'}};
+const STATUS_LABELS = {queued:{en:'Queued',zh:'排队中'},discovering:{en:'Discovering',zh:'发现页面中'},running:{en:'Running',zh:'扫描中'},done:{en:'Done',zh:'已完成'},partial:{en:'Partial',zh:'部分完成'},failed:{en:'Failed',zh:'失败'},cancelled:{en:'Cancelled',zh:'已取消'},ok:{en:'OK',zh:'正常'},error:{en:'Error',zh:'错误'}};
+const FREQ_LABELS = {'6h':{en:'Every 6 hours',zh:'每 6 小时'},daily:{en:'Daily',zh:'每天'},weekly:{en:'Weekly',zh:'每周'}};
+const MODE_LABELS = {auto:{en:'Auto',zh:'自动'},sitemap:{en:'Sitemap',zh:'站点地图'},crawl:{en:'Crawl',zh:'链接爬取'}};
+const ROLE_LABELS = {viewer:{en:'viewer',zh:'只读'},editor:{en:'editor',zh:'编辑'},admin:{en:'admin',zh:'管理员'}};
+function locLabel(map, key){ const v = map[key]; if(!v) return key || '—'; return state.lang === 'zh' ? v.zh : v.en; }
+function statusTag(s){ const cls = s === 'done' || s === 'ok' ? 'ok' : s === 'failed' ? 'bad' : 'warn'; return '<span class="tag '+cls+'">'+esc(locLabel(STATUS_LABELS, s) || '—')+'</span>'; }
+function gradeClass(g){ return g === 'A' ? 'ok' : g === 'D' ? 'bad' : 'warn'; }
+function routePath(){ return location.pathname.replace(/\/+$/,'') || '/'; }
+function activeTab(){ const p = routePath(); if(p.startsWith('/share/')) return ''; if(p === '/' || p === '/app' || p.startsWith('/app/')) return '/app'; const found = NAV_TABS.find(x => p === x[0] || p.startsWith(x[0] + '/')); return found ? found[0] : '/app'; }
+function navigate(path){ if(location.pathname !== path) history.pushState({}, '', path); closeModal(); render(); window.scrollTo(0,0); }
+
+function renderHeader(){
+  const tab = activeTab();
+  $('#nav').innerHTML = NAV_TABS.map(([p,k]) => '<a href="'+p+'" data-nav="'+p+'" class="'+(p===tab?'active':'')+'">'+esc(t(k))+'</a>').join('');
+  $('#langEn').classList.toggle('on', state.lang === 'en'); $('#langZh').classList.toggle('on', state.lang === 'zh');
+  $('#authArea').innerHTML = state.user
+    ? '<button class="btn alt sm" type="button" data-action="account">'+esc(state.user.name || state.user.email) + ' · ' + esc(t('planLabel')) + ' ' + esc((state.user.plan || 'free').toUpperCase()) + '</button> <button class="btn ghost sm" type="button" data-action="logout">'+esc(t('logout'))+'</button>'
+    : '<button class="btn sm" type="button" data-action="open-auth">'+esc(t('login'))+'</button>';
+}
+function scoreRing(score){ const pct = Math.max(0, Math.min(100, Number(score) || 0)); return '<div class="score-ring" style="--pct:'+pct+'"><span>'+esc(score == null ? '—' : score)+'</span></div>'; }
+function issueCard(it, opts){
+  opts = opts || {};
+  const ev = it.evidence || {};
+  const metrics = (ev.metrics || []).map(m => '<span class="tag">'+esc(m.path)+' = '+esc(typeof m.value === 'object' ? JSON.stringify(m.value) : m.value)+'</span>').join(' ');
+  const thresholds = (ev.thresholds || []).map(x => '<span class="tag">'+esc(x.label || x.key)+' = '+esc(x.used)+(x.unit?' '+esc(x.unit):'')+'</span>').join(' ');
+  const fixes = fixSteps(it);
+  return '<div class="issue"><div class="issue-head"><div class="issue-title"><span class="tag '+esc(it.severity || '')+'">'+esc(it.severity || '')+'</span><span>'+esc(it.ruleId)+' · '+esc(ruleName(it))+'</span>'+(it.pilot?'<span class="tag">'+(state.lang==='zh'?'试点规则':'pilot')+'</span>':'')+'</div>'+(opts.feedback?'<div class="row no-print"><button class="btn ghost sm" type="button" data-action="feedback" data-rule="'+esc(it.ruleId)+'" data-verdict="false_positive">'+(state.lang==='zh'?'误报':'False positive')+'</button><button class="btn ghost sm" type="button" data-action="feedback" data-rule="'+esc(it.ruleId)+'" data-verdict="fixed">'+(state.lang==='zh'?'已修复':'Fixed')+'</button></div>':'')+'</div>'
+    + (metrics || thresholds ? '<div class="evidence"><div><b>'+esc(t('measuredMetrics'))+':</b> '+metrics+'</div>'+(thresholds?'<div><b>'+esc(t('usedThresholds'))+':</b> '+thresholds+'</div>':'')+'</div>' : '')
+    + (fixes.length ? '<ol class="fix">'+fixes.map(x => '<li>'+esc(x)+'</li>').join('')+'</ol>' : '')
+    + (it.verify ? '<div class="small muted mt8">'+esc(t('verify'))+': '+esc(it.verify)+'</div>' : '')
+    + '</div>';
+}
+function reportHtml(scan, opts){
+  opts = opts || {};
+  const r = scan.report || scan;
+  if(!r || !r.counts){ return '<div class="notice bad">'+esc(t('genericError'))+'</div>'; }
+  const meta = r.meta || {};
+  const dims = r.byDimension || {};
+  const dimTags = Object.keys(dims).filter(k => dims[k] != null).map(k => '<span class="tag">'+esc(locLabel(DIM_LABELS, k))+' '+esc(dims[k])+'</span>').join(' ');
+  const issues = r.issues || [];
+  const diag = scan.diagnostics || {};
+  const status = scan.status || 'done';
+  return '<div class="card">'
+    + '<div class="row between"><div><h2>'+esc(t('reportTitle'))+'</h2><p class="sub" style="margin-bottom:6px">'+esc(scan.url || meta.url || '')+(scan.finalUrl && scan.finalUrl !== scan.url ? ' → '+esc(scan.finalUrl) : '')+'</p></div>'
+    + '<div class="row no-print">'+(opts.shareable ? '<button class="btn alt sm" type="button" data-action="share-scan">'+esc(t('share'))+'</button>':'')+'<button class="btn alt sm" type="button" data-action="copy-report">'+esc(t('copyReport'))+'</button><button class="btn alt sm" type="button" data-action="print">'+esc(t('print'))+'</button></div></div>'
+    + '<div class="score-hero">'+scoreRing(r.score)
+    + '<div><div class="row"><span class="tag '+gradeClass(r.grade)+'">'+esc(t('grade'))+' '+esc(r.grade || '—')+'</span><span class="tag">'+esc(t('verdict'))+' '+esc((r.admission && r.admission.verdict) ? locLabel(VERDICT_LABELS, String(r.admission.verdict).toLowerCase()) : '—')+'</span>'+dimTags+'</div>'
+    + '<div class="kpis mt12"><div class="kpi"><b>'+esc(r.counts.failed)+'</b><span>'+esc(t('issues'))+'</span></div><div class="kpi"><b>'+esc(r.counts.passed)+'</b><span>'+esc(t('passed'))+'</span></div><div class="kpi"><b>'+esc(r.counts.notMeasured)+'</b><span>'+esc(t('notMeasured'))+'</span></div><div class="kpi"><b>'+esc(r.coveragePct)+'%</b><span>'+esc(t('coverage'))+'</span></div></div></div></div>'
+    + (diag.title ? '<p class="small muted">'+esc(diag.title)+'</p>' : '')
+    + '<div class="notice">'+esc(t('notMeasuredNote'))+'</div>'
+    + (issues.length ? issues.map(it => issueCard(it, {feedback: !!opts.feedback})).join('') : '<div class="empty">'+esc(t('noIssues'))+'</div>')
+    + (opts.shareable && state.user ? '<p class="small muted mt12">'+esc(t('reportSaved'))+'</p>' : '')
+    + '</div>';
+}
+async function runPageScan(e){
+  e.preventDefault();
+  const urlInput = $('#scanUrl'); const url = (urlInput && urlInput.value || '').trim();
+  if(!url){ toast(t('invalidUrl')); return; }
+  const pt = $('#scanPageType') ? $('#scanPageType').value : 'website';
+  const btn = $('#scanBtn'); const out = $('#scanResult');
+  if(btn){ btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>' + esc(t('scanning')); }
+  if(out) out.innerHTML = '<div class="card"><div class="empty">'+esc(t('scanning'))+'</div></div>';
+  const data = await api('/v1/web/scan', { method:'POST', body:{ url, pageType: pt } });
+  if(btn){ btn.disabled = false; btn.textContent = t('scanBtn'); }
+  if(data.accessToken && data.scanId) saveScanKey(data.scanId, data.accessToken);
+  if(!data.ok && !data.scanId){ if(out) out.innerHTML = '<div class="notice bad">'+esc(data.error === 'network_error' ? t('networkError') : (data.error || t('genericError')))+'</div>'; return; }
+  if(!data.ok){ if(out) out.innerHTML = '<div class="notice bad">'+esc(data.error || 'failed')+ (data.message ? ' — ' + esc(data.message) : '') + '</div>'; return; }
+  state.scan = Object.assign({ id: data.scanId, url, accessToken: data.accessToken, isPublic:false }, data);
+  state.scanKey = data.accessToken;
+  if(out) out.innerHTML = reportHtml(Object.assign({ id: data.scanId, url, diagnostics: data.diagnostics, report: data.report }, data.summary || {}), { shareable:true, feedback: !!state.user });
+  if(state.user) loadUser();
+}
+async function shareScan(){
+  if(!state.scan) return;
+  const key = state.scan.accessToken || getScanKey(state.scan.id) || '';
+  const res = await api('/v1/web/scans/' + encodeURIComponent(state.scan.id) + '/share' + (key ? '?key=' + encodeURIComponent(key) : ''), { method:'POST' });
+  if(!res.ok){ toast(res.error === 'forbidden' ? t('mustLogin') : t('actionFailed')); return; }
+  const url = location.origin + res.sharePath;
+  state.scan.isPublic = true; state.scan.shareToken = res.shareToken;
+  try { await navigator.clipboard.writeText(url); toast(t('shareCreated') + ' ' + url); } catch(e){ window.prompt(t('shareCopyHint'), url); }
+}
+async function loadUser(){ if(!state.token){ state.user = null; state.limits = null; renderHeader(); return null; } const me = await api('/v1/auth/me'); if(me && me.ok){ state.user = me.user; const ov = await api('/v1/web/overview'); if(ov && ov.ok){ state.limits = ov.limits; state.user.plan = ov.plan || state.user.plan; state.overview = ov; } } else { state.token=''; localStorage.removeItem('ig_token'); state.user=null; state.limits=null; } renderHeader(); return state.user; }
+function requireLogin(){ if(!state.user){ openAuth('login'); toast(t('mustLogin')); return false; } return true; }
+
+function renderHome(){
+  const q = new URLSearchParams(location.search);
+  const prefill = q.get('url') || 'https://craftisle.com/indexguard-lite';
+  return '<section class="hero"><div class="hero-copy"><div class="badge">'+esc(t('badge'))+'</div><h1>'+esc(t('heroTitle'))+'</h1><p class="lead">'+esc(t('heroSub'))+'</p><ul class="points"><li><span class="dot">1</span><span>'+esc(t('point1'))+'</span></li><li><span class="dot">2</span><span>'+esc(t('point2'))+'</span></li><li><span class="dot">3</span><span>'+esc(t('point3'))+'</span></li></ul></div>'
+  + '<div class="card scan-card"><h2>'+esc(t('navScan'))+'</h2><p class="sub">'+esc(t('privacyShort'))+'</p><form data-form="scan"><div class="field"><label>'+esc(t('pageUrl'))+'</label><input class="input" id="scanUrl" name="url" type="url" required placeholder="'+esc(t('scanPlaceholder'))+'" value="'+esc(prefill)+'"></div><div class="row mt12"><div class="field" style="flex:0 0 150px"><label>'+esc(t('pageType'))+'</label><select id="scanPageType" name="pageType">'+Object.keys(PAGE_TYPE_KEYS).map(k => '<option value="'+k+'">'+esc(t(PAGE_TYPE_KEYS[k]))+'</option>').join('')+'</select></div><div class="field" style="flex:1;justify-content:flex-end"><button class="btn" id="scanBtn" type="submit">'+esc(t('scanBtn'))+'</button></div></div></form><div id="scanResult" class="mt16"></div></div></section>'
+  + '<div class="notice">'+esc(t('footer'))+'</div>';
+}
+function renderScanPage(){
+  const url = new URLSearchParams(location.search).get('url') || '';
+  return '<section class="card"><h2>'+esc(t('navScan'))+'</h2><p class="sub">'+esc(t('privacyShort'))+'</p><form data-form="scan"><div class="field"><label>'+esc(t('pageUrl'))+'</label><input class="input" id="scanUrl" name="url" type="url" required placeholder="'+esc(t('scanPlaceholder'))+'" value="'+esc(url || 'https://craftisle.com/indexguard-lite')+'"></div><div class="row mt12"><div class="field" style="flex:0 0 160px"><label>'+esc(t('pageType'))+'</label><select id="scanPageType" name="pageType">'+Object.keys(PAGE_TYPE_KEYS).map(k => '<option value="'+k+'">'+esc(t(PAGE_TYPE_KEYS[k]))+'</option>').join('')+'</select></div><div class="field" style="flex:1;justify-content:flex-end"><button class="btn" id="scanBtn" type="submit">'+esc(t('scanBtn'))+'</button></div></div></form><div id="scanResult" class="mt20"></div></section>';
+}
+function renderSiteForm(){
+  if(!state.user){ return '<section class="card"><h2>'+esc(t('siteTitle'))+'</h2><p class="sub">'+esc(t('siteSub'))+'</p><div class="notice warn">'+esc(t('siteLogin'))+'</div><div class="mt16"><button class="btn" data-action="open-auth">'+esc(t('login'))+'</button></div></section>'; }
+  const limits = state.limits || {};
+  const defMax = limits.defaultSitePages || 50;
+  const q = new URLSearchParams(location.search);
+  const prefill = q.get('url') || 'https://craftisle.com/';
+  const preMode = q.get('mode') || 'auto';
+  return '<section class="card"><h2>'+esc(t('siteTitle'))+'</h2><p class="sub">'+esc(t('siteSub'))+'</p>'
+  + '<form data-form="site"><div class="grid2"><div class="field"><label>'+esc(t('siteUrl'))+'</label><input class="input" name="url" type="url" required placeholder="https://example.com" value="'+esc(prefill)+'"></div><div class="field"><label>'+esc(t('mode'))+'</label><select name="mode">'+['auto','sitemap','crawl'].map(m=>'<option value="'+m+'"'+(preMode===m?' selected':'')+'>'+esc(t(m==='auto'?'modeAuto':(m==='sitemap'?'modeSitemap':'modeCrawl')))+'</option>').join('')+'</select></div>'
+  + '<div class="field"><label>'+esc(t('maxPages'))+' ('+esc(limits.sitePages || 50)+' max)</label><input class="input" name="maxPages" type="number" min="1" max="'+esc(limits.sitePages || 50)+'" value="'+esc(defMax)+'"></div><div class="field"><label>'+esc(t('maxDepth'))+'</label><input class="input" name="maxDepth" type="number" min="0" max="10" value="3"></div>'
+  + '<div class="field"><label>'+esc(t('include'))+'</label><input class="input" name="include" placeholder="/blog/*, /docs/*"></div><div class="field"><label>'+esc(t('exclude'))+'</label><input class="input" name="exclude" placeholder="/tag/*, /admin/*"></div></div>'
+  + '<div class="row mt12"><label class="row small"><input type="checkbox" name="skipQuery" checked> '+esc(t('skipQuery'))+'</label><label class="row small"><input type="checkbox" name="includeSubdomains"> '+esc(t('includeSubs'))+'</label></div>'
+  + '<div class="row mt16"><button class="btn" type="submit">'+esc(t('startSite'))+'</button><span class="small muted">'+(state.user.plan === 'free' ? esc(t('siteLimitHint')) : '')+'</span></div></form><div id="siteResult" class="mt20"></div></section>';
+}
+function siteScanHtml(scan, pages){
+  const pct = scan.pagesTotal ? Math.round((scan.pagesDone / scan.pagesTotal) * 100) : (scan.status === 'done' ? 100 : 0);
+  const active = ['queued','discovering','running'].includes(scan.status);
+  const batch = (scan.summary && scan.summary.batchIssues) || [];
+  const topRules = (scan.summary && scan.summary.topRules) || [];
+  const rows = (pages || []).map(p => '<tr><td style="max-width:420px;word-break:break-all"><a href="'+esc(p.url)+'" target="_blank" rel="noopener">'+esc(p.url)+'</a></td><td>'+statusTag(p.status)+'</td><td>'+(p.score == null ? '—' : esc(p.score))+'</td><td>'+esc(p.issues_count || 0)+'</td><td>'+esc(p.http_status || '—')+'</td><td>'+esc(p.ttfb_ms == null ? '—' : p.ttfb_ms + ' ms')+'</td></tr>').join('');
+  return '<div class="card tight">'
+    + '<div class="row between"><div><h3>'+esc(scan.name || scan.host || scan.url)+'</h3><span class="small muted">'+esc(scan.url)+'</span></div><div class="row">'+statusTag(scan.status)+'<span class="tag">'+esc(locLabel(MODE_LABELS, scan.mode))+'</span>'+(scan.avgScore != null ? '<span class="tag '+gradeClass(scan.grade)+'">'+esc(scan.avgScore)+' / '+esc(scan.grade)+'</span>':'')+'</div></div>'
+    + '<div class="progress mt16"><i style="width:'+pct+'%"></i></div>'
+    + '<div class="row between mt8"><span class="small muted">'+esc(active ? t('siteRunning') : (scan.status === 'partial' ? t('sitePartial') : t('siteComplete')))+'</span><span class="small muted">'+pct+'%</span></div>'
+    + '<div class="kpis mt16"><div class="kpi"><b>'+esc(scan.pagesTotal || scan.discoveredCount || 0)+'</b><span>'+esc(t('discovered'))+'</span></div><div class="kpi"><b>'+esc(scan.pagesDone || 0)+'</b><span>'+esc(t('scanned'))+'</span></div><div class="kpi"><b>'+esc(scan.pagesFailed || 0)+'</b><span>'+esc(t('failed'))+'</span></div><div class="kpi"><b>'+esc(scan.issuesTotal || 0)+'</b><span>'+esc(t('issues'))+'</span></div><div class="kpi"><b>'+esc(scan.avgScore == null ? '—' : scan.avgScore)+'</b><span>'+esc(t('avgScore'))+'</span></div></div>'
+    + (scan.currentUrl && active ? '<p class="small muted mt8">'+esc(t('current'))+': '+esc(scan.currentUrl)+'</p>' : '')
+    + (scan.error ? '<div class="notice bad mt12">'+esc(scan.error)+'</div>' : '')
+    + '<div class="row mt16 no-print">'+(active ? '<button class="btn alt sm" data-action="site-cancel">'+esc(t('cancel'))+'</button>' : '')+((scan.pagesFailed || 0) > 0 && !active ? '<button class="btn alt sm" data-action="site-retry">'+esc(t('retryFailed'))+'</button>' : '')+'<button class="btn alt sm" data-action="site-share">'+esc(t('shareSite'))+'</button></div>'
+    + (batch.length ? '<h3 class="mt20">'+esc(t('batchIssues'))+'</h3>'+batch.map(it => issueCard(it)).join('') : '')
+    + (topRules.length ? '<div class="mt16"><b class="small">'+esc(t('topIssues'))+'</b><div class="row mt8">'+topRules.slice(0,12).map(x => '<span class="tag '+esc(x.severity || '')+'">'+esc(x.ruleId)+' × '+esc(x.count)+'</span>').join('')+'</div></div>' : '')
+    + (rows ? '<h3 class="mt20">'+esc(t('siteSummary'))+'</h3><div class="table-wrap"><table><thead><tr><th>'+esc(t('urlCol'))+'</th><th>'+esc(t('statusCol'))+'</th><th>'+esc(t('scoreCol'))+'</th><th>'+esc(t('issuesCol'))+'</th><th>'+esc(t('httpCol'))+'</th><th>'+esc(t('ttfbCol'))+'</th></tr></thead><tbody>'+rows+'</tbody></table></div>' : '')
+    + '</div>';
+}
+async function runSiteScan(e){
+  e.preventDefault();
+  const f = e.target; const fd = new FormData(f);
+  const body = { url: fd.get('url'), mode: fd.get('mode'), maxPages: Number(fd.get('maxPages')), maxDepth: Number(fd.get('maxDepth')), include: String(fd.get('include')||'').split(',').map(s=>s.trim()).filter(Boolean), exclude: String(fd.get('exclude')||'').split(',').map(s=>s.trim()).filter(Boolean), skipQuery: fd.get('skipQuery') === 'on', includeSubdomains: fd.get('includeSubdomains') === 'on' };
+  const out = $('#siteResult'); if(out) out.innerHTML = '<div class="card tight"><div class="empty">'+esc(t('siteRunning'))+'</div></div>';
+  const res = await api('/v1/web/site-scans', { method:'POST', body });
+  if(!res.ok){ if(out) out.innerHTML = '<div class="notice warn">'+esc(res.message || res.error || t('actionFailed'))+'</div>'; return; }
+  state.siteScan = res.siteScan; startSitePolling(res.siteScan.id);
+}
+function stopSitePolling(){ if(state.sitePollTimer){ clearInterval(state.sitePollTimer); state.sitePollTimer = null; } }
+function startSitePolling(id){
+  stopSitePolling();
+  const tick = async () => {
+    if(!state.siteScan || state.siteScan.id !== id){ stopSitePolling(); return; }
+    const res = await api('/v1/web/site-scans/' + encodeURIComponent(id) + '/step', { method:'POST' });
+    if(!res.ok || !res.siteScan){ return; }
+    state.siteScan = res.siteScan;
+    const out = $('#siteResult'); if(out) out.innerHTML = siteScanHtml(res.siteScan, state.sitePages);
+    if(!['queued','discovering','running'].includes(res.siteScan.status)){
+      stopSitePolling();
+      const full = await api('/v1/web/site-scans/' + encodeURIComponent(id));
+      if(full.ok){ state.siteScan = full.siteScan; state.sitePages = full.topPages || []; const o = $('#siteResult'); if(o) o.innerHTML = siteScanHtml(full.siteScan, full.topPages || []); }
+    }
+  };
+  state.sitePollTimer = setInterval(tick, 1600);
+  tick();
+}
+async function siteAction(action){
+  if(!state.siteScan) return;
+  const id = state.siteScan.id;
+  if(action === 'cancel'){ await api('/v1/web/site-scans/'+encodeURIComponent(id)+'/cancel', {method:'POST'}); stopSitePolling(); }
+  if(action === 'retry'){ const res = await api('/v1/web/site-scans/'+encodeURIComponent(id)+'/retry-failed', {method:'POST'}); if(res.ok){ state.siteScan = res.siteScan; startSitePolling(id); } return; }
+  if(action === 'share'){ const res = await api('/v1/web/site-scans/'+encodeURIComponent(id)+'/share', {method:'POST'}); if(!res.ok){ toast(t('actionFailed')); return; } const url = location.origin + res.sharePath; try { await navigator.clipboard.writeText(url); toast(t('shareCreated') + ' ' + url); } catch(e){ window.prompt(t('shareCopyHint'), url); } return; }
+  const full = await api('/v1/web/site-scans/'+encodeURIComponent(id)); if(full.ok){ state.siteScan = full.siteScan; state.sitePages = full.topPages || []; const o = $('#siteResult'); if(o) o.innerHTML = siteScanHtml(full.siteScan, full.topPages || []); }
+}
+
+async function renderHistory(){
+  if(!state.user){ return '<div class="card"><h2>'+esc(t('historyTitle'))+'</h2><p class="sub">'+esc(t('historySub'))+'</p><div class="notice warn">'+esc(t('mustLogin'))+'</div><div class="mt16"><button class="btn" data-action="open-auth">'+esc(t('login'))+'</button></div></div>'; }
+  const [a,b] = await Promise.all([api('/v1/web/scans?limit=50'), api('/v1/web/site-scans?limit=50')]);
+  const web = (a && a.scans) || []; const site = (b && b.siteScans) || [];
+  const webRows = web.map(s => '<tr><td>'+esc(fmtDate(s.createdAt))+'</td><td style="max-width:360px;word-break:break-all">'+esc(s.url)+'</td><td>'+statusTag(s.status)+'</td><td>'+esc(s.score == null ? '—' : s.score)+' '+esc(s.grade || '')+'</td><td>'+esc(s.issues_count)+'</td><td class="no-print"><button class="btn ghost sm" data-action="open-scan" data-id="'+esc(s.id)+'">'+esc(t('open'))+'</button></td></tr>').join('');
+  const siteRows = site.map(s => '<tr><td>'+esc(fmtDate(s.createdAt))+'</td><td style="max-width:360px;word-break:break-all">'+esc(s.url)+'</td><td>'+statusTag(s.status)+'</td><td>'+esc(s.pagesDone)+' / '+esc(s.pagesTotal)+'</td><td>'+esc(s.avgScore == null ? '—' : s.avgScore)+' '+esc(s.grade || '')+'</td><td>'+esc(s.issuesTotal)+'</td><td class="no-print"><button class="btn ghost sm" data-action="open-site" data-id="'+esc(s.id)+'">'+esc(t('open'))+'</button></td></tr>').join('');
+  return '<section class="card"><h2>'+esc(t('historyTitle'))+'</h2><p class="sub">'+esc(t('historySub'))+'</p>'
+    + '<h3>'+esc(t('webScans'))+'</h3>' + (web.length ? '<div class="table-wrap"><table><thead><tr><th>'+esc(t('date'))+'</th><th>URL</th><th>'+esc(t('statusCol'))+'</th><th>'+esc(t('scoreCol'))+'</th><th>'+esc(t('issuesCol'))+'</th><th></th></tr></thead><tbody>'+webRows+'</tbody></table></div>' : '<div class="empty">'+esc(t('historyEmpty'))+'</div>')
+    + '<h3 class="mt24">'+esc(t('siteScans'))+'</h3>' + (site.length ? '<div class="table-wrap"><table><thead><tr><th>'+esc(t('date'))+'</th><th>URL</th><th>'+esc(t('statusCol'))+'</th><th>'+esc(t('scanned'))+'</th><th>'+esc(t('scoreCol'))+'</th><th>'+esc(t('issuesCol'))+'</th><th></th></tr></thead><tbody>'+siteRows+'</tbody></table></div>' : '<div class="empty">'+esc(t('noSiteScans'))+'</div>')
+    + '<div id="historyDetail" class="mt20"></div></section>';
+}
+async function openScan(id){
+  const key = getScanKey(id); const res = await api('/v1/web/scans/' + encodeURIComponent(id) + (key ? '?key=' + encodeURIComponent(key) : ''));
+  if(!res.ok){ toast(t('actionFailed')); return; }
+  state.scan = res.scan; state.scanKey = key || ''; state.view = 'scan-detail';
+  const app = $('#app'); app.innerHTML = '<div class="row between no-print"><button class="btn alt sm" data-nav="/history">← '+esc(t('back'))+'</button></div><div class="mt16">'+reportHtml(res.scan, {shareable:true, feedback:!!state.user})+'</div>';
+}
+async function openSite(id){
+  const res = await api('/v1/web/site-scans/' + encodeURIComponent(id));
+  if(!res.ok){ toast(t('actionFailed')); return; }
+  state.siteScan = res.siteScan; state.sitePages = res.topPages || []; state.view = 'site-detail';
+  const app = $('#app'); app.innerHTML = '<div class="row between no-print"><button class="btn alt sm" data-nav="/history">← '+esc(t('back'))+'</button></div><div class="mt16" id="siteResult">'+siteScanHtml(res.siteScan, res.topPages || [])+'</div>';
+  if(['queued','discovering','running'].includes(res.siteScan.status)) startSitePolling(id);
+}
+
+async function renderMonitors(){
+  if(!state.user){ return '<div class="card"><h2>'+esc(t('monitorsTitle'))+'</h2><p class="sub">'+esc(t('monitorsSub'))+'</p><div class="notice warn">'+esc(t('monitorLogin'))+'</div><div class="mt16"><button class="btn" data-action="open-auth">'+esc(t('login'))+'</button></div></div>'; }
+  const mq = new URLSearchParams(location.search);
+  const monUrl = mq.get('url') || '';
+  const res = await api('/v1/web/monitors'); const monitors = (res && res.monitors) || []; const runs = (res && res.runs) || [];
+  const list = monitors.length ? monitors.map(m => '<div class="issue"><div class="issue-head"><div><b>'+esc(m.name || m.host)+'</b> <span class="tag">'+esc(m.kind === 'site' ? t('monitorSite') : t('monitorSingle'))+'</span> <span class="tag">'+esc(locLabel(FREQ_LABELS, m.frequency))+'</span> '+(m.enabled?'<span class="tag ok">'+esc(t('enabled'))+'</span>':'<span class="tag">'+esc(t('paused'))+'</span>')+'<div class="small muted mt8">'+esc(m.url)+'</div></div><div class="row"><button class="btn sm alt" data-action="monitor-run" data-id="'+esc(m.id)+'">'+esc(t('runNow'))+'</button><button class="btn sm alt" data-action="monitor-toggle" data-id="'+esc(m.id)+'" data-enabled="'+(m.enabled?'0':'1')+'">'+(m.enabled?esc(t('paused')):esc(t('enabled')))+'</button><button class="btn sm danger" data-action="monitor-delete" data-id="'+esc(m.id)+'">'+esc(t('remove'))+'</button></div></div>'
+    + '<div class="kpis mt12"><div class="kpi"><b>'+esc(m.lastStatus || '—')+'</b><span>'+esc(t('lastStatus'))+'</span></div><div class="kpi"><b>'+esc(m.lastScore == null ? '—' : m.lastScore)+'</b><span>'+esc(t('lastScore'))+'</span></div><div class="kpi"><b>'+esc(m.consecutiveFailures || 0)+'</b><span>'+esc(t('failed'))+'</span></div><div class="kpi"><b>'+esc(fmtDate(m.nextRunAt))+'</b><span>'+esc(t('nextRun'))+'</span></div></div>'
+    + (m.webhookUrl ? '<div class="small muted mt8">Webhook: '+esc(m.webhookUrl)+'</div>' : '') + '</div>').join('') : '<div class="empty">'+esc(t('noMonitors'))+'</div>';
+  const runRows = runs.slice(0,30).map(r => '<tr><td>'+esc(fmtDate(r.created_at))+'</td><td>'+statusTag(r.status)+'</td><td>'+esc(r.score == null ? '—' : r.score)+'</td><td>'+esc(r.grade || '—')+'</td><td>'+esc(r.issues_count || 0)+'</td><td>'+esc(r.alert_sent ? (state.lang==='zh'?'是':'yes') : (state.lang==='zh'?'否':'no'))+'</td></tr>').join('');
+  return '<section class="card"><h2>'+esc(t('monitorsTitle'))+'</h2><p class="sub">'+esc(t('monitorsSub'))+'</p>'
+    + '<form data-form="monitor"><div class="grid2"><div class="field"><label>'+esc(t('monitorName'))+'</label><input class="input" name="name" placeholder="My homepage"></div><div class="field"><label>'+esc(t('monitorUrl'))+'</label><input class="input" name="url" type="url" required placeholder="https://example.com" value="'+esc(monUrl)+'"></div>'
+    + '<div class="field"><label>'+esc(t('monitorKind'))+'</label><select name="kind"><option value="single">'+esc(t('monitorSingle'))+'</option><option value="site">'+esc(t('monitorSite'))+'</option></select></div><div class="field"><label>'+esc(t('freq'))+'</label><select name="frequency"><option value="6h">'+esc(t('freq6h'))+'</option><option value="daily" selected>'+esc(t('freqDaily'))+'</option><option value="weekly">'+esc(t('freqWeekly'))+'</option></select></div>'
+    + '<div class="field"><label>'+esc(t('webhookUrl'))+'</label><input class="input" name="webhookUrl" type="url" placeholder="https://hooks.example.com/..."></div><div class="field"><label>'+esc(t('maxPages'))+' (site)</label><input class="input" name="maxPages" type="number" min="1" value="50"></div></div>'
+    + '<div class="row mt12"><label class="row small"><input type="checkbox" name="runNow" checked> '+esc(t('runNow'))+'</label></div><p class="small muted mt8">'+esc(t('webhookHint'))+'</p><div class="mt12"><button class="btn" type="submit">'+esc(t('createMonitor'))+'</button></div></form>'
+    + '<h3 class="mt24">'+esc(t('runs'))+'</h3>' + list
+    + (runRows ? '<h3 class="mt24">'+esc(t('runs'))+'</h3><div class="table-wrap"><table><thead><tr><th>'+esc(t('date'))+'</th><th>'+esc(t('statusCol'))+'</th><th>'+esc(t('scoreCol'))+'</th><th>'+esc(t('grade'))+'</th><th>'+esc(t('issuesCol'))+'</th><th>'+(state.lang==='zh'?'是否告警':'Alert')+'</th></tr></thead><tbody>'+runRows+'</tbody></table></div>' : '')
+    + '</section>';
+}
+
+async function renderBenchmarks(){
+  const [stats, bench] = await Promise.all([api('/v1/web/stats'), api('/v1/benchmarks?days=30&minSample=1')]);
+  const totals = (stats && stats.totals) || {}; const rows = (bench && bench.benchmarks) || [];
+  const tr = rows.slice(0,120).map(r => '<tr><td>'+esc(r.day)+'</td><td>'+esc(DIM_LABELS[r.dimension] ? locLabel(DIM_LABELS, r.dimension) : r.dimension)+'</td><td>'+esc(r.bucket)+'</td><td>'+esc(r.metric)+'</td><td>'+esc(Math.round(Number(r.value)*100)/100)+'</td><td>'+esc(r.n)+'</td></tr>').join('');
+  return '<section class="card"><h2>'+esc(t('benchTitle'))+'</h2><p class="sub">'+esc(t('benchSub'))+'</p><h3>'+esc(t('totals'))+'</h3><div class="kpis mt8"><div class="kpi"><b>'+esc(totals.webScans || 0)+'</b><span>'+esc(t('webScansTotal'))+'</span></div><div class="kpi"><b>'+esc(totals.siteScans || 0)+'</b><span>'+esc(t('siteScansTotal'))+'</span></div><div class="kpi"><b>'+esc(totals.monitors || 0)+'</b><span>'+esc(t('monitorsTotal'))+'</span></div></div>'
+    + '<h3 class="mt24">'+esc(t('benchTable'))+'</h3>' + (tr ? '<div class="table-wrap"><table><thead><tr><th>'+esc(t('date'))+'</th><th>'+esc(t('dimension'))+'</th><th>'+esc(t('bucket'))+'</th><th>'+esc(t('metric'))+'</th><th>'+esc(t('value'))+'</th><th>'+esc(t('samples'))+'</th></tr></thead><tbody>'+tr+'</tbody></table></div>' : '<div class="empty">'+esc(t('noBenchData'))+'</div>')
+    + '</section>';
+}
+
+async function renderPricing(){
+  let plans = state.pricing; if(!plans){ plans = await api('/v1/billing/plans'); state.pricing = plans; }
+  if(!plans || !plans.ok) return '<div class="card"><div class="notice bad">'+esc(t('genericError'))+'</div></div>';
+  let me = state.billing; if(!me && state.user){ me = await api('/v1/billing/me'); if(me && me.ok) state.billing = me; }
+  const current = state.user ? (state.user.plan || 'free') : '';
+  const planNames = {free:t('planFree'),pro:t('planPro'),team:t('planTeam'),enterprise:t('planEnterprise')};
+  const cards = plans.plans.map(p => {
+    const w = p.web || {}; const price = p.id === 'enterprise' ? (state.lang==='zh'?'定制':'Custom') : (p.priceMonthlyCents === 0 ? '$0' : '$' + (p.priceMonthlyCents/100));
+    const feats = state.lang === 'zh'
+      ? [w.sitePages + ' ' + t('pageLimit'), w.monitors + ' ' + t('monitorLimit'), (p.id==='free'?'单页核心 + 50 页整站':'Pro 级自动化') , (w.team?'团队协作':'个人使用')]
+      : [w.sitePages + ' ' + t('pageLimit'), w.monitors + ' ' + t('monitorLimit'), (p.id==='free'?'Single-page core + 50-page site':'Pro automation'), (w.team?'Team collaboration':'Individual')];
+    return '<div class="card plan '+(p.id===current?'current':'')+'"><div class="row between"><h3>'+esc(planNames[p.id] || p.name)+'</h3>'+(p.id===current?'<span class="tag ok">'+esc(t('currentPlan'))+'</span>':'')+'</div><div class="price">'+esc(price)+(p.id!=='enterprise'?' <small>'+esc(t('perMonth'))+'</small>':'')+'</div><ul>'+feats.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>'
+      + (p.id !== 'free' && p.id !== 'enterprise' && p.id !== current ? '<button class="btn sm" style="width:100%" data-action="upgrade" data-plan="'+esc(p.id)+'">'+esc(t('upgrade'))+'</button>' : '')
+      + '</div>';
+  }).join('');
+  return '<section class="card"><h2>'+esc(t('pricingTitle'))+'</h2><p class="sub">'+esc(t('pricingSub'))+'</p><div class="pricing-grid">'+cards+'</div>'
+    + '<div class="notice mt24">'+(plans.checkoutAvailable ? (state.lang==='zh'?'在线自助支付已启用。':'Self-serve card checkout is enabled.') : esc(t('checkoutUnavailable')))+'</div>'
+    + '<div class="mt24"><h3>'+esc(t('redeemTitle'))+'</h3><div class="row mt8"><input class="input" id="redeemKey" placeholder="'+esc(t('redeemPh'))+'" style="flex:1;min-width:260px"><button class="btn" data-action="redeem">'+esc(t('redeemBtn'))+'</button></div></div></section>';
+}
+
+async function renderTeam(){
+  if(!state.user) return '<div class="card"><h2>'+esc(t('teamTitle'))+'</h2><p class="sub">'+esc(t('teamSub'))+'</p><div class="notice warn">'+esc(t('teamLogin'))+'</div><div class="mt16"><button class="btn" data-action="open-auth">'+esc(t('login'))+'</button></div></div>';
+  let projects = state.projects; if(!projects){ projects = await api('/v1/projects'); state.projects = projects; }
+  const list = (projects && projects.projects) || [];
+  state.teamProjectId = state.teamProjectId || (list[0] && list[0].id) || '';
+  const team = state.teamProjectId ? await api('/v1/web/team?projectId=' + encodeURIComponent(state.teamProjectId)) : null;
+  const members = (team && team.members) || [];
+  const cols = state.lang === 'zh' ? ['只读','编辑','管理员'] : ['viewer','editor','admin'];
+  return '<section class="card"><h2>'+esc(t('teamTitle'))+'</h2><p class="sub">'+esc(t('teamSub'))+'</p>'
+    + '<div class="row"><div class="field" style="flex:1;min-width:240px"><label>'+esc(t('project'))+'</label><select id="teamProject">'+list.map(p => '<option value="'+esc(p.id)+'" '+(p.id===state.teamProjectId?'selected':'')+'>'+esc(p.name)+'</option>').join('')+'</select></div></div>'
+    + (team && team.teamEnabled === false ? '<div class="notice warn mt16">'+esc(t('teamOnly'))+'</div>' : '')
+    + '<div class="mt20"><h3>'+esc(t('addMember'))+'</h3><div class="row mt8"><input class="input" id="teamEmail" placeholder="'+esc(t('email'))+'" style="flex:1;min-width:220px"><select id="teamRole" style="width:140px">'+cols.map((x,i)=>'<option value="'+['viewer','editor','admin'][i]+'">'+esc(x)+'</option>').join('')+'</select><button class="btn" data-action="team-add">'+esc(t('addMember'))+'</button></div></div>'
+    + '<div class="mt20">'+(members.length ? members.map(m => '<div class="issue"><div class="row between"><div><b>'+esc(m.name || m.email)+'</b> <span class="small muted">'+esc(m.email)+'</span></div><div class="row"><span class="tag">'+esc(locLabel(ROLE_LABELS, m.role))+'</span><button class="btn sm danger" data-action="team-remove" data-id="'+esc(m.id)+'">'+esc(t('remove'))+'</button></div></div></div>').join('') : '<div class="empty">'+esc(t('noMembers'))+'</div>')+'</div></section>';
+}
+
+function renderAccount(){
+  if(!state.user) return '<div class="card"><h2>'+esc(t('account'))+'</h2><div class="notice warn">'+esc(t('mustLogin'))+'</div><div class="mt16"><button class="btn" data-action="open-auth">'+esc(t('login'))+'</button></div></div>';
+  const u = state.user;
+  return '<section class="card"><h2>'+esc(t('account'))+'</h2><div class="kpis mt16"><div class="kpi"><b>'+esc(u.name || '—')+'</b><span>'+esc(t('authName'))+'</span></div><div class="kpi"><b>'+esc(u.email)+'</b><span>'+esc(t('authEmail'))+'</span></div><div class="kpi"><b>'+esc((u.plan||'free').toUpperCase())+'</b><span>'+esc(t('planLabel'))+'</span></div></div>'
+    + '<div class="mt24"><h3>'+esc(t('claimTitle'))+'</h3><p class="small muted">'+esc(t('claimSub'))+'</p><div class="row mt8"><input class="input" id="claimToken" placeholder="'+esc(t('claimToken'))+'" style="flex:1;min-width:260px" value="'+esc(state.claimToken || '')+'"><button class="btn" data-action="claim-install">'+esc(t('claimBtn'))+'</button></div>'
+    + (state.claimMsg ? '<div class="notice '+(state.claimOk?'':'warn')+' mt12">'+esc(state.claimMsg)+'</div>' : '') + '</div>'
+    + '<div class="row mt20"><button class="btn alt" data-nav="/pricing">'+esc(t('navPricing'))+'</button><button class="btn danger" data-action="logout">'+esc(t('logout'))+'</button></div></section>';
+}
+
+function maybeAutoScan(){
+  const p = routePath();
+  if(p !== '/' && p !== '/app') return;
+  const q = new URLSearchParams(location.search);
+  const url = q.get('url');
+  if(!url || q.get('autoscan') !== '1') return;
+  const key = url + '|' + (q.get('from') || '');
+  if(state.autoScanKey === key) return;
+  state.autoScanKey = key;
+  setTimeout(() => { const form = document.querySelector('[data-form="scan"]'); if(form) form.dispatchEvent(new Event('submit', { bubbles:true, cancelable:true })); }, 90);
+}
+async function claimInstallation(token){
+  const tkn = String(token || '').trim();
+  if(!tkn) return;
+  state.claimMsg = t('claimAuto');
+  const res = await api('/v1/me/claim-installation', { method:'POST', body:{ installToken: tkn } });
+  if(res && res.ok){ state.claimMsg = t('claimOk') + ' ' + (res.linkedScans || 0); state.claimOk = true; }
+  else { state.claimMsg = t('claimFail') + (res && res.error ? ': ' + res.error : ''); state.claimOk = false; }
+  try { history.replaceState(null, '', '/account'); } catch(e){}
+}
+
+async function renderShareScan(token){
+  const res = await api('/v1/web/public/scan/' + encodeURIComponent(token));
+  if(!res.ok) return '<div class="card"><div class="empty">'+esc(t('shareNotFound'))+'</div></div>';
+  return '<div class="row between"><h2>'+esc(t('sharedScan'))+'</h2><button class="btn sm" data-nav="/app">'+esc(t('tryYourself'))+'</button></div><div class="mt16">'+reportHtml(res.scan, {shareable:false, feedback:false})+'</div>';
+}
+async function renderShareSite(token){
+  const res = await api('/v1/web/public/site/' + encodeURIComponent(token));
+  if(!res.ok) return '<div class="card"><div class="empty">'+esc(t('shareNotFound'))+'</div></div>';
+  return '<div class="row between"><h2>'+esc(t('sharedSite'))+'</h2><button class="btn sm" data-nav="/app">'+esc(t('tryYourself'))+'</button></div><div class="mt16">'+siteScanHtml(res.siteScan, res.topPages || [])+'</div>';
+}
+
+async function render(){
+  stopSitePolling(); state.view = 'app';
+  const p = routePath();
+  if(p.startsWith('/share/scan/')){ $('#app').innerHTML = '<div class="card"><div class="empty">'+esc(t('loading'))+'</div></div>'; $('#app').innerHTML = await renderShareScan(p.split('/')[3]); renderHeader(); return; }
+  if(p.startsWith('/share/site/')){ $('#app').innerHTML = '<div class="card"><div class="empty">'+esc(t('loading'))+'</div></div>'; $('#app').innerHTML = await renderShareSite(p.split('/')[3]); renderHeader(); return; }
+  renderHeader();
+  if(p === '/' || p === '/app'){ $('#app').innerHTML = renderHome(); maybeAutoScan(); return; }
+  if(p === '/scan'){ $('#app').innerHTML = renderScanPage(); return; }
+  if(p === '/site'){ $('#app').innerHTML = renderSiteForm(); return; }
+  if(p === '/history'){ $('#app').innerHTML = '<div class="card"><div class="empty">'+esc(t('loading'))+'</div></div>'; $('#app').innerHTML = await renderHistory(); return; }
+  if(p === '/monitors'){ $('#app').innerHTML = '<div class="card"><div class="empty">'+esc(t('loading'))+'</div></div>'; $('#app').innerHTML = await renderMonitors(); return; }
+  if(p === '/benchmarks'){ $('#app').innerHTML = '<div class="card"><div class="empty">'+esc(t('loading'))+'</div></div>'; $('#app').innerHTML = await renderBenchmarks(); return; }
+  if(p === '/pricing'){ $('#app').innerHTML = '<div class="card"><div class="empty">'+esc(t('loading'))+'</div></div>'; $('#app').innerHTML = await renderPricing(); return; }
+  if(p === '/team'){ $('#app').innerHTML = '<div class="card"><div class="empty">'+esc(t('loading'))+'</div></div>'; $('#app').innerHTML = await renderTeam(); return; }
+  if(p === '/account'){
+    const m = /[#&]claim_token=([^&]+)/.exec(location.hash || '');
+    if(m && state.user && !state.claimTried){ state.claimTried = true; try { state.claimToken = decodeURIComponent(m[1]); } catch(e){ state.claimToken = m[1]; } $('#app').innerHTML = renderAccount(); claimInstallation(state.claimToken).then(() => { if(routePath() === '/account'){ $('#app').innerHTML = renderAccount(); } }); return; }
+    $('#app').innerHTML = renderAccount(); return;
+  }
+  $('#app').innerHTML = renderHome();
+}
+
+function openAuth(mode){
+  state.authMode = mode || 'login';
+  const reg = state.authMode === 'register';
+  $('#modalCard').innerHTML = '<h2>'+esc(reg ? t('authRegister') : t('authLogin'))+'</h2><p class="sub">'+(reg ? (state.lang==='zh'?'注册后可使用整站扫描、历史、监控与分享。':'Create an account for site scans, history, monitors and sharing.') : (state.lang==='zh'?'登录以同步云端历史和监控。':'Sign in to sync cloud history and monitors.'))+'</p>'
+    + '<form data-form="auth"><div class="field"><label>'+esc(t('authEmail'))+'</label><input class="input" name="email" type="email" required autocomplete="email"></div>'
+    + (reg ? '<div class="field mt12"><label>'+esc(t('authName'))+'</label><input class="input" name="name" autocomplete="name"></div>' : '')
+    + '<div class="field mt12"><label>'+esc(t('authPassword'))+'</label><input class="input" name="password" type="password" required minlength="8" autocomplete="'+(reg?'new-password':'current-password')+'"></div>'
+    + '<div class="row mt16"><button class="btn" type="submit">'+esc(reg ? t('authRegisterBtn') : t('authLoginBtn'))+'</button><button class="btn ghost" type="button" data-action="open-auth" data-mode="'+(reg?'login':'register')+'">'+esc(reg ? t('switchLogin') : t('switchRegister'))+'</button></div></form>';
+  $('#modal').classList.remove('hidden');
+}
+function closeModal(){ $('#modal').classList.add('hidden'); }
+async function handleAuth(e){
+  e.preventDefault(); const fd = new FormData(e.target); const reg = state.authMode === 'register';
+  const body = { email: fd.get('email'), password: fd.get('password') }; if(reg) body.name = fd.get('name');
+  const res = await api('/v1/auth/' + (reg ? 'register' : 'login'), { method:'POST', body });
+  if(!res.ok){ toast((res.error || t('authError')) + (res.message ? ': ' + res.message : '')); return; }
+  state.token = res.token; state.user = res.user; localStorage.setItem('ig_token', res.token); state.billing = null; state.projects = null;
+  closeModal(); renderHeader(); toast(t('loggedIn')); render();
+}
+async function logout(){ if(state.token){ await api('/v1/auth/logout', {method:'POST'}); } state.token=''; state.user=null; localStorage.removeItem('ig_token'); state.billing=null; renderHeader(); toast(t('loggedOut')); navigate('/'); }
+async function upgrade(plan){
+  if(!requireLogin()) return;
+  if(state.lang === 'zh') toast(t('checkoutRedirect'));
+  const res = await api('/v1/billing/checkout', { method:'POST', body:{ plan } });
+  if(res.ok && res.url){ location.href = res.url; return; }
+  if(res.error === 'billing_not_configured'){ toast(t('checkoutUnavailable')); return; }
+  toast((res.message || res.error || t('actionFailed')));
+}
+async function redeem(){
+  if(!requireLogin()) return;
+  const key = ($('#redeemKey') && $('#redeemKey').value || '').trim(); if(!key){ toast(t('redeemPh')); return; }
+  const res = await api('/v1/billing/redeem', { method:'POST', body:{ licenseKey:key } });
+  if(!res.ok){ toast(res.message || res.error || t('actionFailed')); return; }
+  toast(t('redeemed')); await loadUser(); state.pricing = null; state.billing = null; render();
+}
+
+document.addEventListener('click', async (e) => {
+  const langBtn = e.target.closest('[data-lang]'); if(langBtn){ state.lang = langBtn.getAttribute('data-lang'); localStorage.setItem('ig_lang', state.lang); render(); return; }
+  const nav = e.target.closest('[data-nav]'); if(nav){ e.preventDefault(); navigate(nav.getAttribute('data-nav')); return; }
+  const act = e.target.closest('[data-action]'); if(!act) return;
+  const a = act.getAttribute('data-action');
+  if(a === 'open-auth'){ openAuth(act.getAttribute('data-mode') || 'login'); return; }
+  if(a === 'account'){ navigate('/account'); return; }
+  if(a === 'claim-install'){ const inp = $('#claimToken'); state.claimToken = inp ? inp.value.trim() : ''; await claimInstallation(state.claimToken); if(routePath() === '/account') $('#app').innerHTML = renderAccount(); return; }
+  if(a === 'logout'){ logout(); return; }
+  if(a === 'print'){ window.print(); return; }
+  if(a === 'copy-report'){ if(state.scan){ const r = state.scan.report || state.scan; try { await navigator.clipboard.writeText(JSON.stringify(r, null, 2)); toast(t('copied')); } catch(err){ window.prompt('JSON', JSON.stringify(r)); } } return; }
+  if(a === 'share-scan'){ shareScan(); return; }
+  if(a === 'feedback'){ if(!requireLogin()) return; const res = await api('/v1/feedback', { method:'POST', body:{ ruleId: act.getAttribute('data-rule'), verdict: act.getAttribute('data-verdict'), scanId: state.scan ? 'scan_' + state.scan.id : null, host: state.scan ? (state.scan.host || '') : '' } }); toast(res.ok ? (state.lang==='zh'?'反馈已记录':'Feedback recorded') : t('actionFailed')); return; }
+  if(a === 'site-cancel'){ siteAction('cancel'); return; }
+  if(a === 'site-retry'){ siteAction('retry'); return; }
+  if(a === 'site-share'){ siteAction('share'); return; }
+  if(a === 'open-scan'){ openScan(act.getAttribute('data-id')); return; }
+  if(a === 'open-site'){ openSite(act.getAttribute('data-id')); return; }
+  if(a === 'monitor-run'){ const id = act.getAttribute('data-id'); act.disabled = true; const res = await api('/v1/web/monitors/'+encodeURIComponent(id)+'/run', {method:'POST'}); toast(res.ok ? (state.lang==='zh'?'已运行':'Run completed') : t('actionFailed')); render(); return; }
+  if(a === 'monitor-toggle'){ const id = act.getAttribute('data-id'); await api('/v1/web/monitors/'+encodeURIComponent(id), {method:'PATCH', body:{ enabled: act.getAttribute('data-enabled') === '1' }}); render(); return; }
+  if(a === 'monitor-delete'){ if(!confirm(t('deleteConfirm'))) return; await api('/v1/web/monitors/'+encodeURIComponent(act.getAttribute('data-id')), {method:'DELETE'}); render(); return; }
+  if(a === 'upgrade'){ upgrade(act.getAttribute('data-plan')); return; }
+  if(a === 'redeem'){ redeem(); return; }
+  if(a === 'team-add'){ const pid = ($('#teamProject') && $('#teamProject').value) || ''; const email = ($('#teamEmail') && $('#teamEmail').value || '').trim(); const role = ($('#teamRole') && $('#teamRole').value) || 'viewer'; const res = await api('/v1/web/team', {method:'POST', body:{projectId:pid,email,role}}); toast(res.ok ? t('memberAdded') : (res.message || res.error || t('actionFailed'))); render(); return; }
+  if(a === 'team-remove'){ const res = await api('/v1/web/team?id='+encodeURIComponent(act.getAttribute('data-id')), {method:'DELETE'}); if(!res.ok) toast(res.error || t('actionFailed')); render(); return; }
+});
+document.addEventListener('submit', async (e) => {
+  const form = e.target.closest('form[data-form]'); if(!form) return;
+  const name = form.getAttribute('data-form');
+  if(name === 'scan') return runPageScan(e);
+  if(name === 'site') return runSiteScan(e);
+  if(name === 'auth') return handleAuth(e);
+  if(name === 'monitor'){
+    e.preventDefault(); if(!requireLogin()) return;
+    const fd = new FormData(form);
+    const body = { name: fd.get('name'), url: fd.get('url'), kind: fd.get('kind'), frequency: fd.get('frequency'), webhookUrl: fd.get('webhookUrl'), runNow: fd.get('runNow') === 'on', config: { maxPages: Number(fd.get('maxPages') || 50) } };
+    const res = await api('/v1/web/monitors', { method:'POST', body });
+    if(!res.ok){ toast(res.message || res.error || t('actionFailed')); return; }
+    toast(state.lang==='zh'?'监控已创建':'Monitor created'); render();
+  }
+});
+document.addEventListener('change', (e) => { if(e.target && e.target.id === 'teamProject'){ state.teamProjectId = e.target.value; render(); } });
+window.addEventListener('popstate', render);
+(async function boot(){
+  await loadUser();
+  render();
+})();
+})();
+</script>
+</body>
+</html>
