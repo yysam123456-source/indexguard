@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>IndexGuard — 7 层 56 条页面质量与索引规则 + G-DIR 目录准入 / 7-layer 56-rule page quality & index audit</title>
-<meta name="description" content="IndexGuard：不止收录检查——7 层 56 条页面质量与索引规则（访问部署/运行稳定性/性能体验/兼容降级/索引内容/站点内链/安全）+ 10 项 G-DIR 目录准入，43 项可调阈值，逐条证据/修复建议/复测方法，A–D 评分，HTML / Markdown / JSON / PDF 报告；零下载 Web 工作台负责整站最高 50,000 页扫描、云端监控、分享与团队。行为事件与扫描摘要默认上传（无开关），报告正文、页面 HTML/DOM/截图与 URL 参数不上传。 | IndexGuard: more than an indexing check — a 7-layer, 56-rule page quality audit (access/deployment, runtime, performance/UX, compatibility, indexing/content, site quality/links, security) + 10 G-DIR directory admission checks, 43 editable thresholds, evidence/fix/verify, A–D score, HTML/Markdown/JSON/PDF reports, plus a zero-download Web workbench for site scans up to 50,000 pages, cloud monitors, sharing and teams. Behavior events and scan summaries upload by default with no toggle; report content, page HTML/DOM/screenshots and URL params are never uploaded.">
+<title>IndexGuard — 页面不收录 / 白屏 / 审核被拒？2 分钟查清原因并告诉你怎么修</title>
+<meta name="description" content="IndexGuard：给独立开发者、SEO 和目录投稿人的页面体检工具。任意网页一键定位 7 层 56 个会让搜索不收录、用户流失、审核被拒的问题，逐条给实测值、当前阈值、修复步骤和复测方法；附 G-DIR 10 项目录准入预检、43 项可调阈值、HTML / Markdown / JSON / PDF 报告。免费油猴版单页全开，另有零下载 Web 工作台负责最高 50,000 页整站扫描、云端监控、团队与公开基准。行为事件与扫描摘要默认上传（无开关），报告正文、页面 HTML / DOM / 截图与 URL 参数不上传。 | IndexGuard: a page health audit for indie developers, SEO folks and directory submitters. Find out in two minutes why a page is not indexed, blank, slow or rejected, with measured evidence, thresholds, fix steps and re-test methods for each of 7 layers and 56 checks, plus 10 G-DIR directory admission checks, 43 editable thresholds, HTML / Markdown / JSON / PDF reports, and a zero-download Web workbench for site scans up to 50,000 pages, cloud monitors, teams and benchmarks. Behavior events and scan summaries upload by default with no toggle; report content, page HTML/DOM/screenshots and URL params are never uploaded.">
 <style>
 :root{--bg:#f8fafc;--card:#fff;--ink:#0f172a;--muted:#475569;--line:#e2e8f0;--accent:#047857;--accent2:#0f766e}
 *{box-sizing:border-box}body{font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",Segoe UI,sans-serif;max-width:980px;margin:0 auto;padding:36px 20px 56px;line-height:1.7;color:var(--ink);background:var(--bg)}
@@ -34,42 +34,44 @@ ul{margin:8px 0 0;padding-left:20px}li{margin:4px 0}.divider{height:1px;backgrou
 
 <section class="hero" id="zh" lang="zh-CN">
   <div class="lang-label">中文</div>
-  <h1>IndexGuard Lite · 页面索引体检</h1>
-  <p class="lead">任意网页一键完成全面质检：<strong>7 层 56 条规则</strong>（51 条单页 + 5 条站点级）、<strong>G-DIR 10 项目录准入</strong>、<strong>43 项可调阈值</strong>、A–D 评分与带实测证据的完整报告，覆盖运行错误、性能、兼容降级、索引内容、内链与安全，不只是检查收录。<a href="#rules-zh">查看 56 条完整规则清单 →</a>油猴本地扫描；需要整站万页扫描、云端监控与团队协作时，直接用 <a href="https://indexguard-telemetry.yysam123456.workers.dev/">Web 工作台</a>（无需安装客户端）。行为事件与扫描摘要默认上传（无开关），报告正文、页面 HTML / DOM / 截图与 URL 参数不上传。</p>
+  <h1>页面不收录、打开就白屏、投稿总被拒？<br>两分钟查出真正原因，并告诉你怎么修。</h1>
+  <p class="lead">IndexGuard 是给独立开发者、SEO / 增长和目录投稿人的页面体检工具。装一次油猴脚本，任意网页点一下：把会让搜索引擎不收录、用户流失、审核不过的 <strong>7 层 56 个具体问题</strong>逐条揪出来——每条都写明实测值、当前阈值、修复步骤和复测方法；照着改，改完再看一眼，确认真的修好。另附 <strong>G-DIR 10 项目录准入预检</strong>，投稿前先知道是 ADMIT、REVIEW 还是 REJECT。</p>
   <div class="btns">
-    <a class="btn" href="https://greasyfork.org/zh-CN/scripts/613776">从 GreasyFork 安装</a>
-    <a class="btn" href="https://indexguard-telemetry.yysam123456.workers.dev/">打开 Web 工作台（零下载）</a>
+    <a class="btn" href="https://greasyfork.org/zh-CN/scripts/613776">免费安装油猴脚本</a>
+    <a class="btn" href="https://indexguard-telemetry.yysam123456.workers.dev/">打开 Web 工作台（免安装）</a>
     <a class="btn alt" href="https://github.com/yysam123456-source/indexguard">查看源码</a>
     <a class="btn alt" href="https://openuserjs.org/scripts/IndexGuard/IndexGuard_Lite_·_页面索引体检">OpenUserJS 备用</a>
   </div>
   <div class="grid">
-    <div class="card"><h3>不止一个结论，给证据</h3><p>每条问题都展示实测值、判定条件、当前阈值、修复建议和复测方法；通过项与未测项也完整保留。</p></div>
-    <div class="card"><h3>43 项阈值可调</h3><p>没有公开标准的数值全部给默认值，可逐项手填、搜索、恢复默认、导入导出；修改后按当前页指标就地重算，不用重扫。</p></div>
-    <div class="card"><h3>免费油猴 + 零下载 Web 工作台</h3><p>油猴免费轻量版：单页 56 规则、批量 URL ≤10、同源静态站点 ≤50 页、历史 30×10、浏览器内定时 ≤3、备份与打印 PDF。需要万页级整站扫描、云端常驻监控、失败/回退告警、团队协作与行业基准时，直接用 <a href="https://indexguard-telemetry.yysam123456.workers.dev/">Web 工作台</a>，不需要安装桌面客户端。</p></div>
-    <div class="card"><h3>默认上传行为摘要，不上传报告</h3><p>默认上传匿名行为事件与扫描摘要（去 query 的站点地址、评分、命中规则摘要等），无关闭开关，用于产品分析与行业基准；不上传报告正文、页面 HTML / DOM / 截图、登录凭证或 URL 参数。上传失败会在本机队列指数退避重试。</p></div>
+    <div class="card"><h3>新页面两周不收录？</h3><p>一次查清 noindex、canonical 指错、robots.txt 全站封锁或挡住 sitemap、H1 / 描述 / 薄页、JSON-LD、sitemap 死链等真正卡住收录的原因。</p></div>
+    <div class="card"><h3>工具页 / 小游戏用户说白屏？</h3><p>直接定位 JS 未捕获错误、控制台报错、首帧空白或过慢、帧率不足、长任务、WebGPU 不可用且无 WebGL2 回退、触屏与横竖屏异常。</p></div>
+    <div class="card"><h3>投目录 / 导航站总被拒？</h3><p>G-DIR 按审核口径检查直达页、iframe 嵌入、全站 HTTPS、登录墙 / 付费墙 / 年龄门、触屏与英文文案，先给结论再投稿，避免白忙一场。</p></div>
+    <div class="card"><h3>改完怎么确认生效？</h3><p>每条问题带修复步骤和复测方法；历史快照对比前后变化，Web 工作台可定时云端复扫，失败、D 级或评分回退通过 Webhook 告警。</p></div>
   </div>
-  <p class="muted">安装 Tampermonkey / Violentmonkey / ScriptCat 后点击安装，打开任意网页点右下角 IndexGuard 浮标即可扫描。</p>
+  <p class="muted">免费油猴版单页规则全开，另有批量 10 URL、同源站点 50 页、历史 30×10、浏览器内定时与 PDF / HTML / Markdown / JSON 报告；大站去 <a href="https://indexguard-telemetry.yysam123456.workers.dev/">零下载 Web 工作台</a>，整站最高 50,000 页、云端监控、团队协作与公开基准。安装 Tampermonkey / Violentmonkey / ScriptCat 后点安装，打开任意网页点右下角 IndexGuard 浮标即可扫描，无需账号。</p>
+  <p class="muted small">适合独立开发者、小站站长、SEO 顾问和目录审核员；不承诺“包收录”，也不是外链或关键词排名工具——它把能确定检查、能直接修的问题一条条列清楚。<a href="#rules-zh">查看 56 条完整规则清单 →</a> 服务端无法执行 JS 的指标会明确标“未测”，由油猴版在真实页面实测。数据口径：匿名行为事件与扫描摘要默认上传（无关闭开关），报告正文、页面 HTML / DOM / 截图与 URL 参数不上传。</p>
 </section>
 
 <div class="divider"></div>
 
 <section id="en" lang="en">
   <div class="lang-label">English</div>
-  <h1>IndexGuard Lite — 56-rule on-page SEO audit userscript</h1>
-  <p class="lead">Run a full <strong>7-layer, 56-rule</strong> page audit with one click: 51 single-page + 5 site-level checks across runtime errors, performance, compatibility/fallback, indexing/content, link graph and security, plus <strong>10 G-DIR admission checks</strong> and <strong>43 editable thresholds</strong> — not just an indexing check. <a href="#rules-en">See the full 56-rule list →</a> <strong>43 editable thresholds</strong>, evidence and fix steps for every finding, an A–D score, a three-state directory admission verdict (ADMIT / REVIEW / REJECT), and a report you can take away. The userscript scans locally; for 10k-page site scans, cloud monitors and teams use the <a href="https://indexguard-telemetry.yysam123456.workers.dev/">Web workbench</a> (no download). Behavior events and scan summaries upload by default with no toggle; report content, page HTML / DOM / screenshots and URL params are never uploaded.</p>
+  <h1>Page not indexed? Blank screen on some devices? Directory keeps rejecting it?<br>Find out why in two minutes — and exactly how to fix it.</h1>
+  <p class="lead">IndexGuard is a page health audit for indie developers, SEO/growth folks and directory submitters. Install the userscript once and click it on any page: it pinpoints the <strong>7 layers, 56 specific problems</strong> that keep pages out of search, drive users away or fail a review — and every finding shows the measured value, the threshold used, concrete fix steps and a re-test method. Fix it, scan again, confirm it is really fixed. It also runs <strong>10 G-DIR directory admission checks</strong> so you know ADMIT, REVIEW or REJECT before submitting.</p>
   <div class="btns">
-    <a class="btn" href="https://greasyfork.org/en/scripts/613776">Install from GreasyFork</a>
-    <a class="btn" href="https://indexguard-telemetry.yysam123456.workers.dev/">Open Web workbench (zero download)</a>
+    <a class="btn" href="https://greasyfork.org/en/scripts/613776">Install free userscript</a>
+    <a class="btn" href="https://indexguard-telemetry.yysam123456.workers.dev/">Open Web workbench (no install)</a>
     <a class="btn alt" href="https://github.com/yysam123456-source/indexguard">View source</a>
     <a class="btn alt" href="https://openuserjs.org/scripts/IndexGuard/IndexGuard_Lite_·_页面索引体检">OpenUserJS mirror</a>
   </div>
   <div class="grid">
-    <div class="card"><h3>Evidence, not just a score</h3><p>Every issue shows the measured value, the rule condition, the threshold used, concrete fix steps and a verification method. Passed and unmeasured rules stay visible too.</p></div>
-    <div class="card"><h3>43 editable thresholds</h3><p>No black box: adjust any threshold, search, reset one or all, and import/export your config. The report recalculates from the current page metrics without rescanning; settings stay in your browser.</p></div>
-    <div class="card"><h3>Free userscript + zero-download Web workbench</h3><p>The free userscript covers the 56-rule audit, batch up to 10 URLs, 50-page same-origin site scan, 30×10 history, up to 3 in-browser schedules, backup and print-to-PDF. For 10k–50k-page site scans, cloud monitors that run without the browser, alerts, teams and industry benchmarks use the <a href="https://indexguard-telemetry.yysam123456.workers.dev/">Web workbench</a> — no desktop install needed.</p></div>
-    <div class="card"><h3>Behavior summaries on by default, reports stay private</h3><p>Anonymous behavior events and scan summaries (site URL without query, score, triggered-rule summary, etc.) are uploaded by default with no opt-out toggle for product analytics and benchmarks. Report content, page HTML / DOM / screenshots, login credentials and URL query params are never uploaded; failed uploads retry from a local queue with exponential backoff.</p></div>
+    <div class="card"><h3>New page still not indexed after two weeks?</h3><p>See whether noindex, a wrong canonical, robots.txt blocking the site or sitemap URLs, thin content, weak H1/description, missing JSON-LD or dead sitemap links are holding it back.</p></div>
+    <div class="card"><h3>Users report a blank tool or game page?</h3><p>Pinpoint uncaught JS errors, console errors, a blank or slow first frame, low FPS, long tasks, missing WebGL2 fallback when WebGPU is unavailable, and touch or orientation failures.</p></div>
+    <div class="card"><h3>Directory keeps rejecting your site?</h3><p>G-DIR checks direct-page signals, iframe embedding, full HTTPS, login/paywall/age gates, touch readiness and English copy — know ADMIT / REVIEW / REJECT before you spend time submitting.</p></div>
+    <div class="card"><h3>How do you know the fix worked?</h3><p>Every issue includes fix steps and a re-test method; snapshot history shows before/after changes, and the Web workbench can re-scan on a cloud schedule with webhook alerts on failure, grade D or score regression.</p></div>
   </div>
-  <p class="muted">Install Tampermonkey, Violentmonkey or ScriptCat, install IndexGuard Lite, open any page, click the IndexGuard bubble and run the scan.</p>
+  <p class="muted">The free userscript unlocks all single-page rules plus batch up to 10 URLs, same-origin site scan up to 50 pages, 30×10 history, in-browser schedules and PDF / HTML / Markdown / JSON reports. For larger sites use the <a href="https://indexguard-telemetry.yysam123456.workers.dev/">zero-download Web workbench</a>: up to 50,000 pages per site scan, cloud monitors, teams and public benchmarks. Install Tampermonkey, Violentmonkey or ScriptCat, open any page, click the IndexGuard bubble — no account needed.</p>
+  <p class="muted small">Built for indie developers, small site owners, SEO consultants and directory reviewers. It does not promise guaranteed indexing and is not a backlink or keyword-rank tool — it lists the problems that can be checked deterministically and fixed directly. <a href="#rules-en">See the full 56-rule list →</a> Metrics that require JS execution are marked “not measured” on the server and measured in the real page by the userscript. Data: anonymous behavior events and scan summaries upload by default with no toggle; report content, page HTML / DOM / screenshots and URL params are never uploaded.</p>
 </section>
 
 

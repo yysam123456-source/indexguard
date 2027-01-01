@@ -2,7 +2,7 @@
 // @name         IndexGuard Lite · 页面索引体检
 // @namespace    https://indexguard.app/
 // @version      1.8.12
-// @description  在任意网页完成索引体检：单页 56 条规则、43 项可调阈值、证据与修复建议、A–D 评分、G-DIR 准入预检；免费轻量工作台支持批量 URL（≤10）、同源静态站点扫描（≤50 页，含 5 条站点级规则）、多快照历史、浏览器内定时复检与 HTML / Markdown / JSON / 打印 PDF 报告。默认上传匿名行为与扫描摘要（无开关），报告内容/页面明细不上传。
+// @description  页面不收录、打开白屏、投稿总被拒？两分钟查清原因并告诉你怎么修：7 层 56 条页面质量规则 + 10 项 G-DIR 目录准入，逐条给实测值、阈值、修复步骤与复测方法；免费单页全开，另含批量/站点/历史/定时/报告。 | Page not indexed, blank or rejected? Find out why in 2 minutes and how to fix it: 7 layers, 56 checks + 10 G-DIR admission checks with evidence, thresholds, fixes and re-tests.
 // @author       IndexGuard
 // @match        *://*/*
 // @grant        GM_getValue
@@ -12,8 +12,8 @@
 // @run-at       document-idle
 // @noframes
 // @license      MIT
-// @homepageURL  https://tcnhnahz8w8j.doubao.link/app/app_17mxbyp5w2s
-// @supportURL   https://tcnhnahz8w8j.doubao.link/app/app_17mxbyp5w2s
+// @homepageURL  https://yysam123456-source.github.io/indexguard/
+// @supportURL   https://github.com/yysam123456-source/indexguard/issues
 // ==/UserScript==
 // IndexGuard Lite free workbench: 56 universal rules, 43 editable thresholds; batch <= 10 URLs, same-origin site scan <= 50 pages, history 30 URLs x 10 snapshots, 3 in-browser schedules (>= 60 min).
 (function () {
