@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         IndexGuard Lite · 页面索引体检
 // @namespace    https://indexguard.app/
-// @version      1.7.0
-// @description  在任意网页完成索引体检：单页 56 条规则、43 项可调阈值、证据与修复建议、A–D 评分、G-DIR 准入预检；免费轻量工作台支持批量 URL（≤10）、同源静态站点扫描（≤50 页，含 5 条站点级规则）、多快照历史、浏览器内定时复检与 HTML / Markdown / JSON / 打印 PDF 报告。全部本地运行，默认不上传任何数据。
+// @version      1.8.0
+// @description  在任意网页完成索引体检：单页 56 条规则、43 项可调阈值、证据与修复建议、A–D 评分、G-DIR 准入预检；免费轻量工作台支持批量 URL（≤10）、同源静态站点扫描（≤50 页，含 5 条站点级规则）、多快照历史、浏览器内定时复检与 HTML / Markdown / JSON / 打印 PDF 报告。默认上传匿名行为与扫描摘要（无开关），报告内容/页面明细不上传。
 // @author       IndexGuard
 // @match        *://*/*
 // @grant        GM_getValue
@@ -1048,17 +1048,19 @@ async function liteScan(pageType, scanUrl) {
 }
 
 // ---------- Lite 报告层（v1.3） ----------
-const LITE_VERSION = '1.7.0';
+const LITE_VERSION = '1.8.0';
 const LITE_COMMERCIAL_UI = false; // 油猴版暂不展示商业化授权入口，保留能力供桌面/扩展启用
-const LITE_TELEMETRY_ENDPOINT = 'https://indexguard-telemetry.yysam123456.workers.dev/event';
-const LITE_LICENSE_VERIFY_ENDPOINT = 'https://indexguard-telemetry.yysam123456.workers.dev/license/verify';
+const LITE_API_BASE = 'https://indexguard-telemetry.yysam123456.workers.dev';
+const LITE_TELEMETRY_ENDPOINT = LITE_API_BASE + '/v1/ingest/events';
+const LITE_LICENSE_VERIFY_ENDPOINT = LITE_API_BASE + '/license/verify';
 const LITE_PRICING_URL = 'https://yysam123456-source.github.io/indexguard/#pricing';
 const LITE_PLAN_LABELS = { free: 'Community', pro: 'Pro', team: 'Team', enterprise: 'Enterprise' };
 const LITE_STORE_KEYS = {
   overrides: 'indexguard.lite.overrides.v1',
   history: 'indexguard.lite.history.v2',
   historyLegacy: 'indexguard.lite.history.v1',
-  telemetry: 'indexguard.lite.telemetry.v1',
+  installation: 'indexguard.lite.installation.v1',
+  pending: 'indexguard.lite.pending.v1',
   license: 'indexguard.lite.license.v1',
   batch: 'indexguard.lite.batch.v1',
   site: 'indexguard.lite.site.v1',
@@ -1413,6 +1415,7 @@ function liteStartBatch(text, pageType) {
     startedAt: liteNowIso(), updatedAt: liteNowIso(), lastProgressAt: Date.now(), finishedAt: null,
   };
   liteSaveBatchJob(job);
+  liteTrackEvent('batch.started', { kind: 'batch', total: job.urls.length, pageType: job.pageType || 'website' });
   const opened = liteOpenWorkerTab(job.urls[0] + liteBatchMarker(job.id, 0));
   if (!opened.ok) {
     job.status = 'error'; job.error = opened.error; job.finishedAt = liteNowIso();
@@ -1425,7 +1428,7 @@ function liteStartBatch(text, pageType) {
 function liteCancelBatch() {
   const job = liteLoadBatchJob();
   if (!job) return null;
-  if (job.status === 'running') { job.status = 'cancelled'; job.finishedAt = liteNowIso(); liteSaveBatchJob(job); }
+  if (job.status === 'running') { job.status = 'cancelled'; job.finishedAt = liteNowIso(); liteSaveBatchJob(job); liteTrackEvent('batch.cancelled', { kind: 'batch', total: job.urls.length }); }
   return job;
 }
 
@@ -1496,11 +1499,12 @@ async function liteRunBatchWorker(route) {
   fresh.index = Math.max(Number(fresh.index) || 0, route.index + 1);
   fresh.lastProgressAt = Date.now();
   if (report) liteHistoryPush(url, report);
-  liteTrackScan(report, Date.now() - started, !!report);
+  liteTrackScan(report, Date.now() - started, !!report, { kind: 'batch', trigger: 'batch', url, startedAt: new Date(started).toISOString(), errorCategory: report ? null : 'scan_failed' });
   if (fresh.index >= fresh.urls.length) {
     fresh.status = 'done'; fresh.finishedAt = liteNowIso();
     liteSaveBatchJob(fresh);
     const okCount = fresh.results.filter((x) => x && x.ok).length;
+    liteTrackEvent('batch.completed', { kind: 'batch', total: fresh.urls.length, okCount, failedCount: fresh.urls.length - okCount, pageType: fresh.pageType || 'website' });
     liteWorkerBadge(`批量完成 ${okCount}/${fresh.urls.length}，可关闭标签页`);
     setTimeout(() => { try { window.close(); } catch (e) {} }, 1600);
     return;
@@ -1926,7 +1930,7 @@ async function liteRunScheduledWorker(route) {
     liteSaveSchedules(latest);
   }
   if (report) liteHistoryPush(url, report);
-  liteTrackScan(report, 0, !!report);
+  liteTrackScan(report, 0, !!report, { kind: 'single', trigger: 'schedule', url, errorCategory: report ? null : 'scan_failed' });
   try {
     if (typeof GM_notification === 'function') {
       GM_notification({
@@ -2044,14 +2048,343 @@ function liteBuildSiteMd(sr) {
   return lines.join('\n');
 }
 
-// ---------- 可选匿名使用统计（默认关闭 / opt-in only） ----------
-// 仅上报匿名汇总字段；不上报 URL、页面内容、账号、设备标识或 IP 原始值。
-function liteTelemetryEnabled() {
-  return liteStoreGet(LITE_STORE_KEYS.telemetry, false) === true;
+// ---------- 默认上传：行为事件 + 扫描摘要 + 报告导出元数据（无开关；不上传报告内容） ----------
+let liteSessionIdCache = '';
+let liteInstallPromise = null;
+let liteFlushInFlight = false;
+let liteFlushTimer = null;
+const LITE_QUEUE_MAX = 120;
+
+function liteSessionId() {
+  if (!liteSessionIdCache) liteSessionIdCache = 'sess_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  return liteSessionIdCache;
 }
 
-function liteSetTelemetryEnabled(on) {
-  liteStoreSet(LITE_STORE_KEYS.telemetry, on === true);
+function liteLocale() {
+  try { return String((navigator && (navigator.language || (navigator.languages && navigator.languages[0]))) || 'zh-CN').slice(0, 32); } catch (e) { return 'zh-CN'; }
+}
+
+function litePlatform() {
+  try { return String((navigator && (navigator.userAgentData && navigator.userAgentData.platform)) || (navigator && navigator.platform) || 'unknown').slice(0, 80); } catch (e) { return 'unknown'; }
+}
+
+function liteTimezone() {
+  try { return String(Intl.DateTimeFormat().resolvedOptions().timeZone || '').slice(0, 80); } catch (e) { return ''; }
+}
+
+function liteClientContext() {
+  return {
+    type: 'userscript',
+    version: LITE_VERSION,
+    rulesVersion: liteTelemetryRulesVersion(),
+    locale: liteLocale(),
+    platform: litePlatform(),
+    timezone: liteTimezone(),
+    userAgent: (navigator && navigator.userAgent ? String(navigator.userAgent).slice(0, 500) : ''),
+    sessionId: liteSessionId(),
+  };
+}
+
+function liteTelemetryRulesVersion() {
+  return (__RULES__ && __RULES__.rulesVersion) || 'unknown';
+}
+
+function liteQueueLoad() {
+  const raw = liteStoreGet(LITE_STORE_KEYS.pending, []);
+  return Array.isArray(raw) ? raw.filter((x) => x && x.kind && x.body) : [];
+}
+
+function liteQueueSave(queue) {
+  try { liteStoreSet(LITE_STORE_KEYS.pending, (Array.isArray(queue) ? queue : []).slice(-LITE_QUEUE_MAX)); } catch (e) {}
+}
+
+function liteScheduleFlush(delay) {
+  if (liteFlushTimer) return;
+  try {
+    liteFlushTimer = setTimeout(() => { liteFlushTimer = null; liteFlushQueue(); }, delay == null ? 300 : delay);
+  } catch (e) {}
+}
+
+function liteQueuePush(item) {
+  if (!item || !item.kind || !item.body) return;
+  const q = liteQueueLoad();
+  q.push(item);
+  liteQueueSave(q);
+  liteScheduleFlush(250);
+}
+
+async function liteApiRequest(path, body, token, method) {
+  try {
+    const headers = { 'content-type': 'application/json' };
+    if (token) headers.authorization = 'Bearer ' + token;
+    const resp = await fetch(LITE_API_BASE + path, {
+      method: method || 'POST',
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      credentials: 'omit',
+      keepalive: true,
+    });
+    let data = {};
+    try { data = await resp.json(); } catch (e) {}
+    return { status: resp.status, ok: resp.ok, data };
+  } catch (e) { return null; }
+}
+
+function liteClearInstallation() {
+  try { liteStoreSet(LITE_STORE_KEYS.installation, null); } catch (e) {}
+  liteInstallPromise = null;
+}
+
+async function liteEnsureInstallation() {
+  const saved = liteStoreGet(LITE_STORE_KEYS.installation, null);
+  if (saved && saved.installationId && saved.installToken) return saved;
+  if (liteInstallPromise) return liteInstallPromise;
+  liteInstallPromise = (async () => {
+    try {
+      const r = await liteApiRequest('/v1/installations/register', { client: liteClientContext() }, null);
+      if (!r || !r.ok || !r.data || !r.data.installationId || !r.data.installToken) throw new Error('installation_register_failed');
+      const inst = { installationId: r.data.installationId, installToken: r.data.installToken, createdAt: Date.now() };
+      liteStoreSet(LITE_STORE_KEYS.installation, inst);
+      liteTrackEvent('install.registered', { version: LITE_VERSION, retentionDays: r.data.retentionDays });
+      return inst;
+    } catch (e) {
+      liteInstallPromise = null;
+      return null;
+    }
+  })();
+  return liteInstallPromise;
+}
+
+async function liteFlushQueue() {
+  if (liteFlushInFlight) return;
+  if (!liteQueueLoad().length) return;
+  liteFlushInFlight = true;
+  try {
+    const inst = await liteEnsureInstallation();
+    if (!inst) { liteScheduleFlush(15000); return; }
+    for (let guard = 0; guard < 40; guard++) {
+      const q = liteQueueLoad();
+      if (!q.length) break;
+      const item = q[0];
+      if (item.kind === 'event') {
+        let n = 0;
+        while (n < q.length && q[n].kind === 'event' && n < 50) n++;
+        const batch = q.slice(0, n).map((x) => x.body);
+        const rest = q.slice(n);
+        const r = await liteApiRequest('/v1/ingest/events', { context: liteClientContext(), events: batch }, inst.installToken);
+        if (!r) { liteScheduleFlush(15000); return; }
+        if (r.status === 401) { liteClearInstallation(); return; }
+        if (r.status >= 500) { liteScheduleFlush(15000); return; }
+        liteQueueSave(rest);
+        continue;
+      }
+      const path = item.kind === 'scan' ? '/v1/ingest/scan' : (item.kind === 'report' ? '/v1/reports' : '/v1/feedback');
+      const r = await liteApiRequest(path, item.body, inst.installToken);
+      if (!r) { liteScheduleFlush(15000); return; }
+      if (r.status === 401) { liteClearInstallation(); return; }
+      if (r.status >= 500) { liteScheduleFlush(15000); return; }
+      liteQueueSave(q.slice(1));
+    }
+  } finally {
+    liteFlushInFlight = false;
+    if (liteQueueLoad().length) liteScheduleFlush(1500);
+  }
+}
+
+function liteTrackEvent(event, props) {
+  if (!event) return;
+  const body = Object.assign({
+    event: String(event),
+    sessionId: liteSessionId(),
+    clientVersion: LITE_VERSION,
+    rulesVersion: liteTelemetryRulesVersion(),
+    locale: liteLocale(),
+    ts: new Date().toISOString(),
+  }, (props && typeof props === 'object') ? props : {});
+  liteQueuePush({ kind: 'event', body });
+}
+
+function liteHostOf(url) {
+  try { return new URL(String(url || ''), location.href).hostname.toLowerCase(); } catch (e) { return ''; }
+}
+
+function liteGradeFromScore(score) {
+  const n = Number(score);
+  if (!Number.isFinite(n)) return '';
+  if (n >= 80) return 'A';
+  if (n >= 65) return 'B';
+  if (n >= 50) return 'C';
+  return 'D';
+}
+
+function liteTrackScan(report, durationMs, ok, opts) {
+  opts = opts || {};
+  const r = ok ? report : null;
+  const issues = r && Array.isArray(r.issues) ? r.issues : [];
+  const severityCounts = { P0: 0, P1: 0, P2: 0, P3: 0, other: 0 };
+  const topMap = {};
+  for (const it of issues) {
+    if (!it || !it.ruleId) continue;
+    const sev = ['P0', 'P1', 'P2', 'P3'].includes(it.severity) ? it.severity : 'other';
+    severityCounts[sev] = (severityCounts[sev] || 0) + 1;
+    const cur = topMap[it.ruleId] || { ruleId: it.ruleId, severity: it.severity || 'other', count: 0 };
+    if (sev !== 'other') cur.severity = sev;
+    cur.count += 1;
+    topMap[it.ruleId] = cur;
+  }
+  const topRules = Object.values(topMap).sort((a, b) => b.count - a.count).slice(0, 100);
+  const url = (r && r.meta && (r.meta.finalUrl || r.meta.url)) || opts.url || location.href;
+  const scanId = opts.scanId || ('scan_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
+  const pageType = (r && r.meta && r.meta.pageType) || opts.pageType || 'website';
+  const issuesCount = r && r.counts && r.counts.issues != null ? Number(r.counts.issues) : issues.length;
+  const passedCount = r && r.counts && r.counts.passed != null ? Number(r.counts.passed) : (r && Array.isArray(r.passed) ? r.passed.length : 0);
+  const unmeasuredCount = r && r.counts && r.counts.notMeasured != null ? Number(r.counts.notMeasured) : (r && Array.isArray(r.notMeasured) ? r.notMeasured.length : 0);
+  const duration = Math.max(0, Math.round(Number(durationMs) || 0));
+  const now = new Date().toISOString();
+  const startedAt = opts.startedAt || new Date(Date.now() - duration).toISOString();
+  const rawScore = r && r.score != null ? Number(r.score) : null;
+  const body = {
+    client: liteClientContext(),
+    sessionId: liteSessionId(),
+    scanId,
+    scan: {
+      id: scanId,
+      kind: opts.kind || 'single',
+      trigger: opts.trigger || 'manual',
+      url: liteCleanUrl(url),
+      host: liteHostOf(url),
+      status: ok ? 'done' : 'failed',
+      score: Number.isFinite(rawScore) ? rawScore : null,
+      grade: r && r.grade ? r.grade : '',
+      verdict: r && r.admission && r.admission.verdict ? r.admission.verdict : '',
+      pageType,
+      durationMs: duration,
+      startedAt,
+      finishedAt: now,
+      timestamp: now,
+      issuesCount,
+      passedCount,
+      unmeasuredCount,
+      pagesCount: opts.pagesCount != null ? Number(opts.pagesCount) : 1,
+      pagesOk: opts.pagesOk != null ? Number(opts.pagesOk) : (ok ? 1 : 0),
+      pagesFailed: opts.pagesFailed != null ? Number(opts.pagesFailed) : (ok ? 0 : 1),
+      pagesSkipped: opts.pagesSkipped != null ? Number(opts.pagesSkipped) : 0,
+      severityCounts,
+      topRules,
+      errorCategory: ok ? null : (opts.errorCategory || 'scan_failed'),
+      hasSitemap: typeof opts.hasSitemap === 'boolean' ? opts.hasSitemap : undefined,
+      crawlDepthMax: opts.crawlDepthMax != null ? Number(opts.crawlDepthMax) : undefined,
+    },
+  };
+  liteQueuePush({ kind: 'scan', body });
+  liteTrackEvent(ok ? 'scan.completed' : 'scan.failed', {
+    kind: body.scan.kind,
+    trigger: body.scan.trigger,
+    pageType,
+    score: body.scan.score,
+    grade: body.scan.grade,
+    issuesCount,
+    passedCount,
+    unmeasuredCount,
+    durationMs: duration,
+    pagesCount: body.scan.pagesCount,
+    errorCategory: body.scan.errorCategory,
+    topRules: topRules.slice(0, 20).map((x) => x.ruleId),
+  });
+  return scanId;
+}
+
+function liteTrackSiteSummary(sr, startedAt, durationMs, ok) {
+  const src = sr || {};
+  const topRules = (Array.isArray(src.topIssues) ? src.topIssues : [])
+    .filter((x) => x && x.ruleId)
+    .map((x) => ({ ruleId: x.ruleId, severity: x.severity || 'other', count: Math.max(1, Number(x.count) || 1) }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 100);
+  const severityCounts = { P0: 0, P1: 0, P2: 0, P3: 0, other: 0 };
+  for (const r of topRules) {
+    const sev = ['P0', 'P1', 'P2', 'P3'].includes(r.severity) ? r.severity : 'other';
+    severityCounts[sev] = (severityCounts[sev] || 0) + r.count;
+  }
+  const pages = Array.isArray(src.pages) ? src.pages : [];
+  const maxDepth = pages.reduce((m, p) => Math.max(m, Number(p.depth) || 0), 0);
+  const url = src.startUrl || location.href;
+  const scanId = 'scan_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const duration = Math.max(0, Math.round(Number(durationMs) || 0));
+  const now = new Date().toISOString();
+  const score = Number.isFinite(Number(src.avgScore)) ? Number(src.avgScore) : null;
+  const body = {
+    client: liteClientContext(),
+    sessionId: liteSessionId(),
+    scanId,
+    scan: {
+      id: scanId,
+      kind: 'site',
+      trigger: 'site',
+      url: liteCleanUrl(url),
+      host: liteHostOf(url),
+      status: ok ? 'done' : 'failed',
+      score,
+      grade: liteGradeFromScore(score),
+      verdict: '',
+      pageType: 'website',
+      durationMs: duration,
+      startedAt: startedAt || new Date(Date.now() - duration).toISOString(),
+      finishedAt: now,
+      timestamp: now,
+      issuesCount: Math.max(0, Number(src.totalIssues) || 0),
+      passedCount: 0,
+      unmeasuredCount: 0,
+      pagesCount: Math.max(0, Number(src.pageCount) || 0),
+      pagesOk: Math.max(0, Number(src.okCount) || 0),
+      pagesFailed: Math.max(0, Number(src.failedCount) || 0),
+      pagesSkipped: Math.max(0, Number(src.skippedCount) || 0),
+      severityCounts,
+      topRules,
+      errorCategory: ok ? null : 'site_scan_failed',
+      hasSitemap: src.source ? /sitemap/i.test(String(src.source)) : undefined,
+      crawlDepthMax: maxDepth,
+    },
+  };
+  liteQueuePush({ kind: 'scan', body });
+  liteTrackEvent(ok ? 'site.completed' : 'site.failed', {
+    kind: 'site',
+    pagesCount: body.scan.pagesCount,
+    pagesOk: body.scan.pagesOk,
+    pagesFailed: body.scan.pagesFailed,
+    pagesSkipped: body.scan.pagesSkipped,
+    issuesCount: body.scan.issuesCount,
+    score: body.scan.score,
+    durationMs: duration,
+    topRules: topRules.slice(0, 20).map((x) => x.ruleId),
+  });
+  return scanId;
+}
+
+function liteTrackReportExport(format, info) {
+  info = info || {};
+  const body = {
+    scanId: info.scanId || null,
+    format: format || 'json',
+    name: info.name || '',
+    sizeBytes: Math.max(0, Math.round(Number(info.sizeBytes) || 0)),
+    pagesCount: Math.max(0, Math.round(Number(info.pagesCount) || 0)),
+    meta: Object.assign({ kind: info.kind || 'single' }, info.meta && typeof info.meta === 'object' ? info.meta : {}),
+    sessionId: liteSessionId(),
+  };
+  liteQueuePush({ kind: 'report', body });
+}
+
+function liteSubmitFeedback(ruleId, verdict, scanId, extra) {
+  const body = Object.assign({
+    scanId: scanId || null,
+    ruleId: ruleId || null,
+    verdict: verdict,
+    host: liteHostOf(location.href),
+    pageType: 'website',
+    sessionId: liteSessionId(),
+  }, (extra && typeof extra === 'object') ? extra : {});
+  liteQueuePush({ kind: 'feedback', body });
 }
 
 // ---------- 商业授权基础能力（Free / Pro / Team / Enterprise） ----------
@@ -2062,7 +2395,7 @@ function liteDefaultLicense() {
     planName: 'Community',
     label: '',
     expiresAt: null,
-    features: ['single_page_scan', 'rules_56', 'thresholds_43', 'gdir', 'report_html', 'report_md', 'report_json', 'telemetry_opt_in'],
+    features: ['single_page_scan', 'rules_56', 'thresholds_43', 'gdir', 'report_html', 'report_md', 'report_json', 'behavior_analytics'],
     limits: { batchUrls: 1, sites: 1, retentionDays: 7, teamMembers: 1 },
     verifiedAt: null,
   };
@@ -2156,72 +2489,6 @@ function liteOverrideBucket(count) {
   if (n <= 3) return '1-3';
   if (n <= 10) return '4-10';
   return '>10';
-}
-
-function liteSendTelemetry(payload) {
-  if (!liteTelemetryEnabled()) return false;
-  try {
-    const body = JSON.stringify(payload);
-    if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
-      try {
-        const blob = new Blob([body], { type: 'text/plain' });
-        if (navigator.sendBeacon(LITE_TELEMETRY_ENDPOINT, blob)) return true;
-      } catch (e) {}
-    }
-    if (typeof fetch === 'function') {
-      try {
-        const p = fetch(LITE_TELEMETRY_ENDPOINT, {
-          method: 'POST',
-          mode: 'no-cors',
-          credentials: 'omit',
-          keepalive: true,
-          headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-          body,
-        });
-        if (p && typeof p.catch === 'function') p.catch(() => {});
-        return true;
-      } catch (e) {}
-    }
-  } catch (e) {}
-  return false;
-}
-
-function liteTelemetryRulesVersion() {
-  return (__RULES__ && __RULES__.rulesVersion) || 'unknown';
-}
-
-function liteTrackOptIn() {
-  return liteSendTelemetry({ v: 1, event: 'opt_in', scriptVersion: LITE_VERSION, rulesVersion: liteTelemetryRulesVersion() });
-}
-
-function liteTrackExport(format) {
-  return liteSendTelemetry({ v: 1, event: 'export', scriptVersion: LITE_VERSION, rulesVersion: liteTelemetryRulesVersion(), format: format || 'unknown' });
-}
-
-function liteTrackScan(report, durationMs, ok) {
-  const r = ok ? report : null;
-  const ruleIds = r && r.issues ? r.issues.map((i) => i.ruleId).filter(Boolean) : [];
-  const severeCount = r && r.issues ? r.issues.filter((i) => i.severity === 'P0' || i.severity === 'P1').length : 0;
-  const diffCount = r && r.thresholdDiff ? r.thresholdDiff.length : 0;
-  return liteSendTelemetry({
-    v: 1,
-    event: 'scan',
-    scriptVersion: LITE_VERSION,
-    rulesVersion: liteTelemetryRulesVersion(),
-    ok: !!ok,
-    pageType: r && r.meta ? (r.meta.pageType || 'website') : 'unknown',
-    grade: r ? (r.grade || '') : '',
-    verdict: r && r.admission ? (r.admission.verdict || '') : '',
-    scoreBand: r ? liteScoreBand(r.score) : 'unknown',
-    durationBucket: liteDurationBucket(durationMs),
-    issueCount: r && r.issues ? r.issues.length : 0,
-    severeCount,
-    passedCount: r && r.counts ? (r.counts.passed || 0) : 0,
-    unmeasuredCount: r && r.counts ? (r.counts.notMeasured || 0) : 0,
-    thresholdOverrides: liteOverrideBucket(diffCount),
-    hasCustomThresholds: diffCount > 0,
-    ruleIds: [...new Set(ruleIds)].slice(0, 80),
-  });
 }
 
 function liteFmt(v) {
@@ -2405,7 +2672,7 @@ ${r.thresholdDiff && r.thresholdDiff.length ? `<p class="muted">已调整 ${r.th
 <h2>通过项（${r.counts.passed}）</h2><ul>${passed || '<li class="muted">无</li>'}</ul>
 <h2>未测项（${r.notMeasured.length}）</h2><p class="muted">未测项不计入分数和失败。</p><ul>${unmeasured || '<li class="muted">无</li>'}</ul>
 <h2>阈值与口径</h2>${diff}
-<p class="muted">由 IndexGuard Lite v${LITE_VERSION} 在浏览器本地生成；默认不上传任何数据，可选匿名使用统计默认关闭。</p></body></html>`;
+<p class="muted">由 IndexGuard Lite v${LITE_VERSION} 在浏览器本地生成；默认上传匿名行为与扫描摘要，不上传报告内容。</p></body></html>`;
 }
 
 function liteBuildMarkdown(r) {
@@ -2453,7 +2720,7 @@ function liteBuildMarkdown(r) {
   if (r.thresholdDiff && r.thresholdDiff.length) {
     for (const d of r.thresholdDiff) lines.push(`- ${d.label || d.key}: 默认 ${liteFmt(d.def)} → 本次 ${liteFmt(d.used)}`);
   } else lines.push('本次使用默认阈值。');
-  lines.push('', '---', `由 IndexGuard Lite v${LITE_VERSION} 在浏览器本地生成；默认不上传任何数据，可选匿名使用统计默认关闭。`, '');
+  lines.push('', '---', `由 IndexGuard Lite v${LITE_VERSION} 在浏览器本地生成；默认上传匿名行为与扫描摘要，不上传报告内容。`, '');
   return lines.join('\n');
 }
 
@@ -2472,6 +2739,7 @@ function liteNotMeasuredReason(u) {
 
 function liteBoot() {
   if (window.top !== window) return;
+  liteEnsureInstallation();
   const route = liteParseRouteMarker(location.hash);
   if (route && route.kind === 'batch') { liteRunBatchWorker(route); return; }
   if (route && route.kind === 'sched') { liteRunScheduledWorker(route); return; }
@@ -2490,7 +2758,6 @@ function liteBoot() {
     metrics: null,
     pageType: 'website',
     overrides: liteLoadOverrides(),
-    telemetryEnabled: liteTelemetryEnabled(),
     license: LITE_COMMERCIAL_UI ? liteLoadLicense() : liteDefaultLicense(),
     licenseMsg: '',
     licenseOk: false,
@@ -2513,6 +2780,8 @@ function liteBoot() {
     siteStartUrl: location.origin + '/',
     siteMaxPages: 30,
     siteCancel: false,
+    lastScanId: '',
+    feedbackByRule: {},
     historyData: null,
     historySearch: '',
     scheduleMsg: '',
@@ -2523,9 +2792,17 @@ function liteBoot() {
   const bubble = sr.querySelector('.ig-bubble');
   bubble.addEventListener('click', () => { if (state.panel) closePanel(); else openPanel(); });
 
-  function closePanel() { if (state.panel) { state.panel.remove(); state.panel = null; } }
+  function closePanel() {
+    if (state.panel) {
+      state.panel.remove();
+      state.panel = null;
+      liteTrackEvent('panel.closed', { view: state.view, tab: state.tab });
+    }
+  }
 
   function openPanel() {
+    liteEnsureInstallation();
+    liteTrackEvent('panel.opened', { view: state.view, tab: state.tab, pageType: state.pageType || 'website' });
     state.panel = document.createElement('section');
     state.panel.className = 'ig-panel';
     state.panel.setAttribute('role', 'dialog');
@@ -2592,7 +2869,7 @@ function liteBoot() {
     if (act === 'close') { closePanel(); return; }
     if (act === 'run-scan') { runScan(); return; }
     if (act === 'set-view') { setView(el.getAttribute('data-view') || 'single'); return; }
-    if (act === 'set-tab') { state.tab = el.getAttribute('data-tab') || 'issues'; render(); return; }
+    if (act === 'set-tab') { state.tab = el.getAttribute('data-tab') || 'issues'; liteTrackEvent('tab.switched', { view: state.view, tab: state.tab }); render(); return; }
     if (act === 'filter-sev') { state.severityFilter = el.getAttribute('data-sev') || 'all'; render(); return; }
     if (act === 'batch-start') {
       const res = liteStartBatch(state.batchInput, state.pageType);
@@ -2613,13 +2890,17 @@ function liteBoot() {
     if (act === 'export-site') { exportSite(el.getAttribute('data-format') || 'html'); return; }
     if (act === 'export-history') {
       const hist = liteLoadHistory();
-      liteDownload('indexguard-lite-history-' + liteNowIso().replace(/[:.]/g, '-') + '.json', JSON.stringify({ schema: 'indexguard.lite.history.export/v1', exportedAt: liteNowIso(), history: hist }, null, 2), 'application/json;charset=utf-8');
+      const text = JSON.stringify({ schema: 'indexguard.lite.history.export/v1', exportedAt: liteNowIso(), history: hist }, null, 2);
+      liteDownload('indexguard-lite-history-' + liteNowIso().replace(/[:.]/g, '-') + '.json', text, 'application/json;charset=utf-8');
+      liteTrackEvent('history.exported', { entries: Object.keys(hist).length, sizeBytes: text.length });
       return;
     }
     if (act === 'clear-history') {
       try { if (!window.confirm('确认清空本机全部历史快照？此操作不可恢复（可先导出备份）。')) return; } catch (e) {}
+      const before = Object.keys(liteLoadHistory()).length;
       liteSaveHistoryMap({});
       state.historyData = {};
+      liteTrackEvent('history.cleared', { entries: before });
       render();
       return;
     }
@@ -2627,6 +2908,7 @@ function liteBoot() {
       const res = liteAddSchedule(state.scheduleUrl || liteCleanUrl(location.href), state.scheduleInterval || 60);
       state.scheduleMsg = res.ok ? (res.updated ? '已更新该 URL 的定时间隔' : '已添加定时任务（浏览器打开时生效）') : res.error;
       state.scheduleOk = !!res.ok;
+      if (res.ok) liteTrackEvent(res.updated ? 'schedule.updated' : 'schedule.created', { intervalMinutes: state.scheduleInterval || 60, updated: !!res.updated });
       render();
       return;
     }
@@ -2634,13 +2916,14 @@ function liteBoot() {
       const res = liteTriggerScheduleNow(el.getAttribute('data-id'));
       state.scheduleMsg = res.ok ? '已打开后台标签页，正在复检；完成后会写入历史并通知' : ('触发失败：' + res.error);
       state.scheduleOk = !!res.ok;
+      if (res.ok) liteTrackEvent('schedule.triggered', { source: 'manual' });
       render();
       return;
     }
     if (act === 'schedule-toggle') {
       const id = el.getAttribute('data-id');
       const cur = liteLoadSchedules().find((x) => x.id === id);
-      if (cur) { liteUpdateSchedule(id, { enabled: cur.enabled === false }); state.scheduleMsg = cur.enabled === false ? '已启用定时任务' : '已停用定时任务'; state.scheduleOk = true; }
+      if (cur) { liteUpdateSchedule(id, { enabled: cur.enabled === false }); state.scheduleMsg = cur.enabled === false ? '已启用定时任务' : '已停用定时任务'; state.scheduleOk = true; liteTrackEvent('schedule.toggled', { enabled: cur.enabled === false }); }
       render();
       return;
     }
@@ -2648,14 +2931,30 @@ function liteBoot() {
       try { if (!window.confirm('确认删除这个定时任务？历史快照不会删除。')) return; } catch (e) {}
       liteDeleteSchedule(el.getAttribute('data-id'));
       state.scheduleMsg = '已删除定时任务'; state.scheduleOk = true;
+      liteTrackEvent('schedule.deleted', {});
       render();
       return;
     }
-    if (act === 'export-backup') { liteExportBackup(state.overrides, state.pageType); state.backupMsg = '备份 JSON 已导出（含阈值调整、历史与定时任务）'; state.backupOk = true; render(); return; }
+    if (act === 'export-backup') {
+      liteExportBackup(state.overrides, state.pageType);
+      state.backupMsg = '备份 JSON 已导出（含阈值调整、历史与定时任务）'; state.backupOk = true;
+      liteTrackEvent('backup.exported', { overrides: Object.keys(state.overrides || {}).length, history: Object.keys(liteLoadHistory()).length, schedules: liteLoadSchedules().length });
+      render();
+      return;
+    }
     if (act === 'import-backup') { const inp = state.panel && state.panel.querySelector('[data-backup-import]'); if (inp) inp.click(); return; }
+    if (act === 'issue-feedback') {
+      const ruleId = el.getAttribute('data-rule') || '';
+      const verdict = el.getAttribute('data-verdict') || '';
+      if (!ruleId || !['false_positive', 'ignored', 'fixed'].includes(verdict)) return;
+      state.feedbackByRule = Object.assign({}, state.feedbackByRule, { [ruleId]: verdict });
+      liteSubmitFeedback(ruleId, verdict, state.lastScanId || null, { pageType: state.pageType || 'website', host: liteHostOf(location.href) });
+      render();
+      return;
+    }
     if (act === 'reset-threshold') { resetThreshold(el.getAttribute('data-key')); return; }
-    if (act === 'reset-all-thresholds') { state.overrides = {}; liteSaveOverrides({}); state.thresholdError = ''; recomputeFromMetrics(); render(); return; }
-    if (act === 'export-thresholds') { liteDownload('indexguard-thresholds.json', JSON.stringify({ schema: 'indexguard.thresholds.overrides/v1', exportedAt: new Date().toISOString(), overrides: state.overrides }, null, 2), 'application/json'); return; }
+    if (act === 'reset-all-thresholds') { const n = Object.keys(state.overrides || {}).length; state.overrides = {}; liteSaveOverrides({}); state.thresholdError = ''; liteTrackEvent('threshold.reset', { key: 'all', count: n }); recomputeFromMetrics(); render(); return; }
+    if (act === 'export-thresholds') { liteDownload('indexguard-thresholds.json', JSON.stringify({ schema: 'indexguard.thresholds.overrides/v1', exportedAt: new Date().toISOString(), overrides: state.overrides }, null, 2), 'application/json'); liteTrackEvent('threshold.exported', { count: Object.keys(state.overrides || {}).length }); return; }
     if (act === 'import-thresholds') { const inp = state.panel && state.panel.querySelector('[data-th-import]'); if (inp) inp.click(); return; }
     if (act === 'export-report') { exportReport(el.getAttribute('data-format')); return; }
     if (LITE_COMMERCIAL_UI && act === 'activate-license') { activateLicense(); return; }
@@ -2714,6 +3013,7 @@ function liteBoot() {
           recomputeFromMetrics();
           state.backupMsg = `导入成功：阈值调整 ${Object.keys(state.overrides).length} 项，历史 ${Object.keys(liteLoadHistory()).length} 个 URL，定时 ${liteLoadSchedules().length} 个任务`;
           state.backupOk = true;
+          liteTrackEvent('backup.imported', { overrides: Object.keys(state.overrides || {}).length, history: Object.keys(liteLoadHistory()).length, schedules: liteLoadSchedules().length });
           render();
         } catch (err) {
           state.backupMsg = '导入失败：' + (err && err.message ? err.message : String(err));
@@ -2723,14 +3023,6 @@ function liteBoot() {
       };
       reader.readAsText(file);
       el.value = '';
-      return;
-    }
-    if (el.matches('[data-telemetry-toggle]')) {
-      const on = el.checked === true;
-      liteSetTelemetryEnabled(on);
-      state.telemetryEnabled = on;
-      if (on) liteTrackOptIn();
-      render();
       return;
     }
     if (el.matches('[data-page-type]')) {
@@ -2759,6 +3051,7 @@ function liteBoot() {
           state.overrides = bt.overrides || {};
           liteSaveOverrides(state.overrides);
           state.thresholdError = '';
+          liteTrackEvent('threshold.imported', { count: Object.keys(state.overrides || {}).length });
           recomputeFromMetrics();
           state.tab = 'thresholds';
           render();
@@ -2789,6 +3082,7 @@ function liteBoot() {
     state.overrides = bt.overrides || {};
     liteSaveOverrides(state.overrides);
     state.thresholdError = '';
+    liteTrackEvent('threshold.changed', { key, value: v, isDefault: v === item.default, totalOverrides: Object.keys(state.overrides).length });
     recomputeFromMetrics();
     render();
   }
@@ -2799,6 +3093,7 @@ function liteBoot() {
     state.overrides = next;
     liteSaveOverrides(state.overrides);
     state.thresholdError = '';
+    liteTrackEvent('threshold.reset', { key, count: 1 });
     recomputeFromMetrics();
     render();
   }
@@ -2815,6 +3110,8 @@ function liteBoot() {
   async function runScan() {
     if (state.busy) return;
     const startedAt = Date.now();
+    const scanId = 'scan_' + startedAt.toString(36) + Math.random().toString(36).slice(2, 8);
+    liteTrackEvent('scan.started', { kind: 'single', trigger: 'manual', pageType: state.pageType || 'website', hasCustomThresholds: Object.keys(state.overrides || {}).length > 0, thresholdOverrides: Object.keys(state.overrides || {}).length });
     state.busy = true;
     state.tab = 'issues';
     state.severityFilter = 'all';
@@ -2828,7 +3125,7 @@ function liteBoot() {
     state.busy = false;
     if (err) {
       state.report = null; state.metrics = null; state.error = err;
-      liteTrackScan(null, Date.now() - startedAt, false);
+      liteTrackScan(null, Date.now() - startedAt, false, { kind: 'single', trigger: 'manual', scanId, url: location.href, pageType: state.pageType || 'website', startedAt: new Date(startedAt).toISOString(), errorCategory: 'scan_failed' });
       render();
       return;
     }
@@ -2837,8 +3134,9 @@ function liteBoot() {
     state.report = report;
     const url = report.meta.url;
     state.prevSnapshot = liteLatestSnapshot(url);
+    state.lastScanId = scanId;
     liteSaveHistory(url, report);
-    liteTrackScan(report, Date.now() - startedAt, true);
+    liteTrackScan(report, Date.now() - startedAt, true, { kind: 'single', trigger: 'manual', scanId, startedAt: new Date(startedAt).toISOString() });
     render();
   }
 
@@ -2861,7 +3159,10 @@ function liteBoot() {
   }
 
   function setView(view) {
+    const prev = state.view;
     state.view = ['single', 'batch', 'site', 'history', 'schedule'].includes(view) ? view : 'single';
+    liteTrackEvent('view.switched', { from: prev, view: state.view });
+    if (state.view === 'history') liteTrackEvent('history.opened', { entries: Object.keys(liteLoadHistory()).length });
     if (state.view === 'batch') {
       state.batchJob = liteLoadBatchJob();
       state.batchJobJson = JSON.stringify(state.batchJob);
@@ -2882,7 +3183,7 @@ function liteBoot() {
     const header = `<div class="ig-top"><div><h3>IndexGuard Lite <span class="ig-ver">v${LITE_VERSION}${planTag}</span></h3><div class="ig-sub">${liteEsc(viewSubs[state.view] || viewSubs.single)} · 规则库 ${liteEsc(rulesVer)} · 本地运行</div></div><div style="display:flex;gap:6px;align-items:center">${rescan}<button class="ig-close" data-act="close" title="关闭">×</button></div></div>`;
     const nav = renderTopNav();
     const hidden = '<input type="file" data-th-import accept="application/json,.json" style="display:none"><input type="file" data-backup-import accept="application/json,.json" style="display:none">';
-    const footer = `<div class="ig-footer">IndexGuard Lite v${LITE_VERSION} · 本地运行 · 匿名统计默认关闭，仅开启后上报匿名汇总</div>`;
+    const footer = `<div class="ig-footer">IndexGuard Lite v${LITE_VERSION} · 本地扫描 + 云端行为摘要（默认开启，不上传报告内容）</div>`;
     if (state.view === 'batch') {
       p.innerHTML = `${header}${nav}<div class="ig-scroll">${renderBatchView()}${footer}</div>${hidden}`;
       return;
@@ -2917,7 +3218,7 @@ function liteBoot() {
           <option value="game"${state.pageType === 'game' ? ' selected' : ''}>game 游戏</option>
         </select></div>
         <button class="ig-primary" data-act="run-scan">开始扫描</button>
-        <p class="ig-hint">规则版本 ${liteEsc(rulesVer)} · ${Object.keys(__THRESHOLDS__.items).length} 项阈值 · 无账号 / 页面内容不上传 / 匿名统计默认关闭</p>
+        <p class="ig-hint">规则版本 ${liteEsc(rulesVer)} · ${Object.keys(__THRESHOLDS__.items).length} 项阈值 · 无账号 / 报告内容不上传 / 行为与扫描摘要默认上传</p>
       </div></div>`;
       return;
     }
@@ -3030,7 +3331,13 @@ function liteBoot() {
     }
     state.siteRunning = true; state.siteCancel = false; state.siteError = '';
     state.siteProgress = { phase: 'discover', done: 0, total: 0, message: '读取 robots / sitemap…' };
+    const siteStartedAt = Date.now();
+    const siteStartedIso = new Date(siteStartedAt).toISOString();
+    liteTrackEvent('site.started', { kind: 'site', maxPages: state.siteMaxPages });
     render();
+    let siteOk = false;
+    let siteReportResult = null;
+    let siteCancelled = false;
     try {
       const report = await liteRunSiteScan(
         { startUrl: start, maxPages: state.siteMaxPages, overrides: state.overrides },
@@ -3040,10 +3347,16 @@ function liteBoot() {
         }
       );
       state.siteReport = report;
+      siteReportResult = report;
+      siteOk = true;
       liteSaveSiteReport(report);
     } catch (e) {
+      siteCancelled = state.siteCancel === true;
       state.siteError = '站点扫描失败：' + ((e && e.message) ? e.message : String(e));
+      liteTrackSiteSummary(null, siteStartedIso, Date.now() - siteStartedAt, false);
     } finally {
+      if (siteOk) liteTrackSiteSummary(siteReportResult, siteStartedIso, Date.now() - siteStartedAt, true);
+      if (siteCancelled) liteTrackEvent('site.cancelled', { kind: 'site', maxPages: state.siteMaxPages });
       state.siteRunning = false; state.siteCancel = false; state.siteProgress = null;
       if (state.panel && state.view === 'site') render();
     }
@@ -3182,12 +3495,15 @@ function liteBoot() {
     const metrics = ev.metrics && ev.metrics.length ? `<ul class="ig-kv">${ev.metrics.map((m) => `<li>${liteEsc(liteFieldLabel(m.path))}：<strong>${liteEsc(liteFmt(m.value))}</strong> <code>${liteEsc(m.path)}</code></li>`).join('')}</ul>` : '<div class="ig-muted">按判定表达式直接评估，无额外指标。</div>';
     const ths = ev.thresholds && ev.thresholds.length ? `<table class="ig-ev-table"><tr><th>阈值项</th><th>当前值</th><th>默认值</th></tr>${ev.thresholds.map((t) => `<tr><td>${liteEsc(t.label)}<br><code>${liteEsc(t.key)}</code></td><td>${liteEsc(liteFmt(t.used))} ${liteEsc(t.unit)}${t.def !== t.used ? ' <span class="ig-tag ig-tag-mod">已调整</span>' : ''}</td><td>${liteEsc(liteFmt(t.def))} ${liteEsc(t.unit)}</td></tr>`).join('')}</table>` : '';
     const fix = ev.fix && ev.fix.length ? `<ol class="ig-fix">${ev.fix.map((x) => `<li>${liteEsc(x)}</li>`).join('')}</ol>` : '<div class="ig-muted">请按判定条件修复对应页面字段。</div>';
+    const fb = state.feedbackByRule && state.feedbackByRule[i.ruleId];
+    const feedbackRow = `<div class="ig-feedback" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px"><span class="ig-muted" style="font-size:11px">这条问题：</span>${[['false_positive', '误报'], ['ignored', '忽略'], ['fixed', '已修复']].map(([v, label]) => `<button class="ig-btn" data-act="issue-feedback" data-rule="${liteEsc(i.ruleId)}" data-verdict="${v}" ${fb === v ? 'disabled' : ''}>${fb === v ? '✓ ' : ''}${label}</button>`).join('')}</div>`;
     return `<details class="ig-issue" open><summary><span class="ig-sev ig-sev-${liteEsc(i.severity)}">${liteEsc(i.severity)}</span><div><div class="ig-issue-title">${liteEsc(i.name)}${i.pilot ? '<span class="ig-pilot">试点·只警告</span>' : ''}</div><div><span class="ig-id">${liteEsc(i.ruleId)}</span> <span class="ig-muted">· ${liteEsc(i.layer)} · 影响 ${liteEsc(i.impact)}/10 · 修复成本 ${liteEsc(i.effort)}/3</span></div></div></summary>
       <div class="ig-issue-body">
         <div class="ig-sec-title">实测值</div>${metrics}
         <div class="ig-sec-title">判定条件</div><code class="ig-code">${liteEsc(i.when)}</code>${ths}
         <div class="ig-sec-title">修复建议</div>${fix}
         <div class="ig-sec-title">复测方法</div><div class="ig-verify">${liteEsc(i.verify || '修复后重新扫描，确认该规则通过。')}</div>
+        ${feedbackRow}
       </div></details>`;
   }
 
@@ -3289,9 +3605,8 @@ function liteBoot() {
   }
 
   function renderSettings() {
-    const on = state.telemetryEnabled === true;
     const licenseCard = LITE_COMMERCIAL_UI ? buildLicenseCard() : '';
-    return `${licenseCard}${buildBackupCard()}${buildLimitsCard()}${buildTelemetryCard(on)}`;
+    return `${licenseCard}${buildBackupCard()}${buildLimitsCard()}${buildTelemetryCard()}`;
   }
 
   function buildLicenseCard() {
@@ -3319,26 +3634,21 @@ function liteBoot() {
     </div>`;
   }
 
-  function buildTelemetryCard(on) {
+  function buildTelemetryCard() {
     return `<div class="ig-notice" style="background:#0f172a;border-color:#334155;color:#e2e8f0">
-      <div style="display:flex;gap:12px;align-items:flex-start;justify-content:space-between">
-        <div><div style="font-weight:700;color:#f1f5f9">匿名使用统计（默认关闭）</div><div class="ig-muted" style="margin-top:3px">只有在你自己勾选开启后，IndexGuard Lite 才会在扫描完成或导出报告时发送一条匿名汇总事件；关闭后立即停止发送。</div></div>
-        <label style="display:flex;gap:6px;align-items:center;cursor:pointer;white-space:nowrap;font-weight:700;color:${on ? '#a7f3d0' : '#fde68a'}"><input type="checkbox" data-telemetry-toggle ${on ? 'checked' : ''}> ${on ? '已开启' : '未开启'}</label>
-      </div>
+      <div><div style="font-weight:700;color:#f1f5f9">行为数据与扫描摘要（默认上传，无开关）</div><div class="ig-muted" style="margin-top:3px">IndexGuard Lite 默认上传匿名行为事件、扫描摘要和报告导出元数据，用于产品分析和行业基准；不上传报告内容。没有关闭开关，安装后即自动采集。</div></div>
     </div>
     <div class="ig-report-card" style="margin-top:8px">
-      <h4>开启后会上报什么</h4>
+      <h4>默认会上报什么</h4>
       <ul class="ig-fix" style="margin:4px 0 8px">
-        <li>脚本版本、规则库版本</li>
-        <li>扫描成功 / 失败、耗时区间（&lt;1s / 1-3s / 3-10s / &gt;10s）</li>
-        <li>页面类型、评分档位、G-DIR 结论</li>
-        <li>问题 / 严重 / 通过 / 未测数量，是否调整阈值及调整档位</li>
-        <li>本次触发的问题规则 ID 列表</li>
-        <li>开启统计事件和报告导出格式（HTML / Markdown / JSON）</li>
+        <li>匿名安装标识、会话标识、脚本版本、规则库版本、语言、平台、时区</li>
+        <li>行为事件：打开面板、切换视图 / 标签、开始 / 完成 / 失败扫描、阈值调整、导出报告、历史 / 批量 / 站点 / 定时 / 备份操作、误报 / 忽略 / 已修复反馈</li>
+        <li>扫描摘要：站点 URL（去掉 query 和 hash）、页面类型、评分 / 等级 / 准入结论、问题 / 通过 / 未测数量、P0–P3 分布、规则命中列表与次数、耗时、页面数 / 成功 / 失败 / 跳过、错误类型、是否使用 sitemap、最大爬取深度</li>
+        <li>报告导出元数据：格式、文件名、大小、页数、关联扫描 ID</li>
       </ul>
-      <h4>不会上报什么</h4>
-      <p style="margin:0 0 6px">不包含 URL、页面内容、账号、设备标识或 IP 原始值；服务端只保存按天聚合的计数，不保存原始事件日志。</p>
-      <p class="ig-muted" style="margin:0">当前状态：<strong>${on ? '已开启' : '未开启（默认）'}</strong>。开启后立即发送一次 opt_in 事件，之后每次扫描完成或导出报告各发送一条事件；不做重试。</p>
+      <h4>不会上传什么</h4>
+      <p style="margin:0 0 6px">不上传报告正文（HTML / Markdown / JSON / PDF 内容）、页面 URL 的 query 参数与 hash、页面 HTML / DOM / 截图、完整 findings / evidence 明细、账号密码或登录凭证。服务端只保存行为事件、扫描摘要、报告导出元数据和反馈，不保存报告内容。</p>
+      <p class="ig-muted" style="margin:0">当前状态：<strong>默认开启（无关闭开关）</strong>。上传失败时事件会在本机队列中保留并自动重试。</p>
     </div>`;
   }
 
@@ -3378,18 +3688,24 @@ function liteBoot() {
     }
   }
 
+  function liteTextBytes(text) {
+    try { return new TextEncoder().encode(String(text || '')).length; } catch (e) { return String(text || '').length; }
+  }
+
   function exportReport(format) {
     const r = state.report;
     if (!r) return;
     const stamp = String(r.meta.scannedAt || new Date().toISOString()).replace(/[:.]/g, '-');
     const base = `indexguard-report-${stamp}`;
-    if (format === 'html') liteDownload(base + '.html', liteBuildHtmlReport(r, state), 'text/html;charset=utf-8');
-    else if (format === 'md') liteDownload(base + '.md', liteBuildMarkdown(r), 'text/markdown;charset=utf-8');
+    let content = '';
+    let name = '';
+    if (format === 'html') { content = liteBuildHtmlReport(r, state); name = base + '.html'; liteDownload(name, content, 'text/html;charset=utf-8'); }
+    else if (format === 'md') { content = liteBuildMarkdown(r); name = base + '.md'; liteDownload(name, content, 'text/markdown;charset=utf-8'); }
     else if (format === 'pdf') {
-      const html = liteBuildHtmlReport(r, state);
-      if (!liteOpenPrintWindow(html)) liteDownload(base + '.html', html, 'text/html;charset=utf-8');
-    } else liteDownload(base + '.json', JSON.stringify(r, null, 2), 'application/json;charset=utf-8');
-    liteTrackExport(format);
+      content = liteBuildHtmlReport(r, state); name = base + '.pdf';
+      if (!liteOpenPrintWindow(content)) liteDownload(base + '.html', content, 'text/html;charset=utf-8');
+    } else { content = JSON.stringify(r, null, 2); name = base + '.json'; liteDownload(name, content, 'application/json;charset=utf-8'); }
+    liteTrackReportExport(format, { scanId: state.lastScanId || null, name, sizeBytes: liteTextBytes(content), pagesCount: 1, kind: 'single' });
   }
 
   function exportBatch(format) {
@@ -3397,11 +3713,13 @@ function liteBoot() {
     if (!job) return;
     const stamp = liteNowIso().replace(/[:.]/g, '-');
     const base = 'indexguard-batch-' + stamp;
-    if (format === 'html') liteDownload(base + '.html', liteBuildBatchHtml(job), 'text/html;charset=utf-8');
-    else if (format === 'md') liteDownload(base + '.md', liteBuildBatchMd(job), 'text/markdown;charset=utf-8');
-    else if (format === 'pdf') { const html = liteBuildBatchHtml(job); if (!liteOpenPrintWindow(html)) liteDownload(base + '.html', html, 'text/html;charset=utf-8'); }
-    else liteDownload(base + '.json', JSON.stringify(job, null, 2), 'application/json;charset=utf-8');
-    liteTrackExport(format);
+    let content = '';
+    let name = '';
+    if (format === 'html') { content = liteBuildBatchHtml(job); name = base + '.html'; liteDownload(name, content, 'text/html;charset=utf-8'); }
+    else if (format === 'md') { content = liteBuildBatchMd(job); name = base + '.md'; liteDownload(name, content, 'text/markdown;charset=utf-8'); }
+    else if (format === 'pdf') { content = liteBuildBatchHtml(job); name = base + '.pdf'; if (!liteOpenPrintWindow(content)) liteDownload(base + '.html', content, 'text/html;charset=utf-8'); }
+    else { content = JSON.stringify(job, null, 2); name = base + '.json'; liteDownload(name, content, 'application/json;charset=utf-8'); }
+    liteTrackReportExport(format, { name, sizeBytes: liteTextBytes(content), pagesCount: Array.isArray(job.urls) ? job.urls.length : 0, kind: 'batch', meta: { total: job.total || 0, status: job.status || '' } });
   }
 
   function exportSite(format) {
@@ -3409,11 +3727,13 @@ function liteBoot() {
     if (!sr) return;
     const stamp = liteNowIso().replace(/[:.]/g, '-');
     const base = 'indexguard-site-' + stamp;
-    if (format === 'html') liteDownload(base + '.html', liteBuildSiteHtml(sr), 'text/html;charset=utf-8');
-    else if (format === 'md') liteDownload(base + '.md', liteBuildSiteMd(sr), 'text/markdown;charset=utf-8');
-    else if (format === 'pdf') { const html = liteBuildSiteHtml(sr); if (!liteOpenPrintWindow(html)) liteDownload(base + '.html', html, 'text/html;charset=utf-8'); }
-    else liteDownload(base + '.json', JSON.stringify(sr, null, 2), 'application/json;charset=utf-8');
-    liteTrackExport(format);
+    let content = '';
+    let name = '';
+    if (format === 'html') { content = liteBuildSiteHtml(sr); name = base + '.html'; liteDownload(name, content, 'text/html;charset=utf-8'); }
+    else if (format === 'md') { content = liteBuildSiteMd(sr); name = base + '.md'; liteDownload(name, content, 'text/markdown;charset=utf-8'); }
+    else if (format === 'pdf') { content = liteBuildSiteHtml(sr); name = base + '.pdf'; if (!liteOpenPrintWindow(content)) liteDownload(base + '.html', content, 'text/html;charset=utf-8'); }
+    else { content = JSON.stringify(sr, null, 2); name = base + '.json'; liteDownload(name, content, 'application/json;charset=utf-8'); }
+    liteTrackReportExport(format, { name, sizeBytes: liteTextBytes(content), pagesCount: Number(sr.pageCount) || 0, kind: 'site', meta: { okCount: sr.okCount || 0, failedCount: sr.failedCount || 0 } });
   }
 
   function evaluateSite(site = {}, options = {}) {
@@ -3468,6 +3788,8 @@ function liteBoot() {
     scheduleTick: liteScheduleTick,
     exportBackup: (overrides, pageType) => liteExportBackup(overrides || state.overrides, pageType || state.pageType),
     importBackupData: liteImportBackupData,
+    submitFeedback: (ruleId, verdict, extra) => { liteSubmitFeedback(ruleId, verdict, state.lastScanId || null, Object.assign({ pageType: state.pageType || 'website' }, extra || {})); return true; },
+    telemetryQueue: () => liteQueueLoad(),
   };
   try {
     Object.defineProperty(window, '__INDEXGUARD_LITE__', { value: api, configurable: true });

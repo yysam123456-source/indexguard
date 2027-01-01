@@ -9,16 +9,18 @@
  *   scan history, jobs, worker registration/claim/complete, admin overview.
  *
  * Data policy:
- *   - Scan data, URLs, findings, pages, reports and usage events are stored by default
- *     when a client uploads them; clients expose an opt-out switch.
+ *   - Behavior events, scan SUMMARIES and report export metadata are uploaded/stored by default.
+ *     There is no consent/opt-out toggle in clients.
+ *   - Report CONTENT and full scan detail (pages/findings/evidence/DOM/screenshots) are NEVER
+ *     uploaded or stored; only structured behavior/measurement metadata is retained.
  *   - Credentials (passwords, session tokens, installation tokens, worker tokens) are
  *     stored only as hashes where applicable. Page cookies / login sessions are never stored here.
  */
 
 const SERVICE = 'indexguard-api';
-const SCHEMA_VERSION = 'indexguard.api.v1';
+const SCHEMA_VERSION = 'indexguard.api.v2';
 
-const ALLOWED_EVENTS = new Set(['scan', 'opt_in', 'export']);
+const ALLOWED_EVENTS = new Set(['scan', 'export']);
 const PAGE_TYPES = new Set(['website', 'landing', 'game', 'tool', 'unknown']);
 const GRADES = new Set(['A', 'B', 'C', 'D', '']);
 const VERDICTS = new Set(['ADMIT', 'REVIEW', 'REJECT', '']);
@@ -40,25 +42,25 @@ const LICENSE_PLANS = {
   free: {
     id: 'free',
     name: 'Community',
-    features: ['single_page_scan', 'rules_56', 'thresholds_43', 'gdir', 'report_html', 'report_md', 'report_json', 'telemetry_opt_in', 'cloud_history'],
+    features: ['single_page_scan', 'rules_56', 'thresholds_43', 'gdir', 'report_html', 'report_md', 'report_json', 'behavior_analytics', 'cloud_history'],
     limits: { batchUrls: 1, sites: 1, retentionDays: 3650, teamMembers: 1 },
   },
   pro: {
     id: 'pro',
     name: 'Pro',
-    features: ['single_page_scan', 'rules_56', 'thresholds_43', 'gdir', 'report_html', 'report_md', 'report_json', 'telemetry_opt_in', 'cloud_history', 'batch_scan', 'site_crawl', 'scheduled_scan', 'pdf_report', 'unlimited_history', 'priority_support'],
+    features: ['single_page_scan', 'rules_56', 'thresholds_43', 'gdir', 'report_html', 'report_md', 'report_json', 'behavior_analytics', 'cloud_history', 'batch_scan', 'site_crawl', 'scheduled_scan', 'pdf_report', 'unlimited_history', 'priority_support'],
     limits: { batchUrls: 100, sites: 5, retentionDays: 36500, teamMembers: 1 },
   },
   team: {
     id: 'team',
     name: 'Team',
-    features: ['single_page_scan', 'rules_56', 'thresholds_43', 'gdir', 'report_html', 'report_md', 'report_json', 'telemetry_opt_in', 'cloud_history', 'batch_scan', 'site_crawl', 'scheduled_scan', 'pdf_report', 'unlimited_history', 'priority_support', 'projects', 'team_members', 'shared_reports', 'alerts', 'api_access'],
+    features: ['single_page_scan', 'rules_56', 'thresholds_43', 'gdir', 'report_html', 'report_md', 'report_json', 'behavior_analytics', 'cloud_history', 'batch_scan', 'site_crawl', 'scheduled_scan', 'pdf_report', 'unlimited_history', 'priority_support', 'projects', 'team_members', 'shared_reports', 'alerts', 'api_access'],
     limits: { batchUrls: 1000, sites: 50, retentionDays: 36500, teamMembers: 10 },
   },
   enterprise: {
     id: 'enterprise',
     name: 'Enterprise',
-    features: ['single_page_scan', 'rules_56', 'thresholds_43', 'gdir', 'report_html', 'report_md', 'report_json', 'telemetry_opt_in', 'cloud_history', 'batch_scan', 'site_crawl', 'scheduled_scan', 'pdf_report', 'unlimited_history', 'priority_support', 'projects', 'team_members', 'shared_reports', 'alerts', 'api_access', 'private_deploy', 'sso', 'audit_log', 'custom_rules', 'sla'],
+    features: ['single_page_scan', 'rules_56', 'thresholds_43', 'gdir', 'report_html', 'report_md', 'report_json', 'behavior_analytics', 'cloud_history', 'batch_scan', 'site_crawl', 'scheduled_scan', 'pdf_report', 'unlimited_history', 'priority_support', 'projects', 'team_members', 'shared_reports', 'alerts', 'api_access', 'private_deploy', 'sso', 'audit_log', 'custom_rules', 'sla'],
     limits: { batchUrls: 10000, sites: 1000, retentionDays: 36500, teamMembers: 1000 },
   },
 };
@@ -602,20 +604,39 @@ async function handleMeta(env) {
     service: SERVICE,
     schema: SCHEMA_VERSION,
     dataUploadDefault: true,
+    consentToggle: false,
+    dataPolicy: {
+      behaviorEvents: 'default_on',
+      scanSummaries: 'default_on',
+      reportExports: 'metadata_only',
+      reportContent: 'not_uploaded',
+      scanDetail: 'not_uploaded',
+    },
+    behaviorEvents: [
+      'install.registered', 'session.started', 'panel.opened', 'panel.closed', 'view.switched', 'tab.switched',
+      'scan.started', 'scan.completed', 'scan.failed', 'scan.cancelled',
+      'threshold.changed', 'threshold.reset', 'threshold.imported', 'threshold.exported',
+      'report.exported', 'history.opened', 'history.exported', 'history.cleared',
+      'batch.started', 'batch.completed', 'batch.cancelled', 'site.started', 'site.completed', 'site.cancelled',
+      'schedule.created', 'schedule.updated', 'schedule.toggled', 'schedule.deleted', 'schedule.triggered',
+      'backup.exported', 'backup.imported', 'feedback.submitted', 'upgrade.clicked', 'paywall.hit',
+    ],
     retention: { defaultDays: DEFAULT_RETENTION_DAYS, byPlan: Object.fromEntries(plans.map((p) => [p.id, p.limits.retentionDays])) },
     uploads: {
       installations: '/v1/installations/register',
-      scan: '/v1/ingest/scan',
+      scan: '/v1/ingest/scan (summary only; full pages/findings rejected)',
       events: '/v1/ingest/events',
-      reports: '/v1/reports',
+      reports: '/v1/reports (metadata only; content rejected)',
+      feedback: '/v1/feedback',
       heartbeat: '/v1/installations/heartbeat',
     },
     auth: { user: 'Bearer igs_...', installation: 'Bearer igi_...', worker: 'Bearer igw_...' },
     endpoints: {
       auth: { register: '/v1/auth/register', login: '/v1/auth/login', me: '/v1/auth/me', logout: '/v1/auth/logout' },
       scans: '/v1/scans', projects: '/v1/projects', sites: '/v1/sites', jobs: '/v1/jobs',
+      feedback: '/v1/feedback', benchmarks: '/v1/benchmarks',
       workers: { register: '/v1/workers/register', claim: '/v1/workers/claim', heartbeat: '/v1/workers/heartbeat', complete: '/v1/workers/complete' },
-      admin: { overview: '/admin/overview', users: '/admin/users', scans: '/admin/scans', stats: '/stats' },
+      admin: { overview: '/admin/overview', users: '/admin/users', scans: '/admin/scans', stats: '/stats', benchmarksRebuild: '/admin/benchmarks/rebuild' },
     },
     plans,
   });
@@ -630,26 +651,25 @@ async function handleInstallRegister(request, env) {
   const token = `igi_${randomHex(32)}`;
   const tokenHash = await sha256Hex(token);
   const clientType = CLIENT_TYPES.has(client.type) ? client.type : 'unknown';
-  const uploadEnabled = (data.uploadEnabled === false || client.uploadEnabled === false) ? 0 : 1;
   const retentionDays = DEFAULT_RETENTION_DAYS;
   await env.DB.prepare(
-    `INSERT INTO installations(id, token_hash, user_id, client_type, client_version, rules_version, locale, platform, timezone, user_agent, upload_enabled, settings_json, created_at, last_seen_at)
-     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+    `INSERT INTO installations(id, token_hash, user_id, client_type, client_version, rules_version, locale, platform, timezone, user_agent, settings_json, created_at, last_seen_at)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`
   ).bind(
     id, tokenHash, null, clientType, cleanVersion(client.version), cleanVersion(client.rulesVersion),
     cleanText(client.locale || client.language, 32), cleanText(client.platform || client.os, 80),
     cleanText(client.timezone, 80), cleanText(client.userAgent || request.headers.get('user-agent'), 500),
-    uploadEnabled, '{}', now, now
+    '{}', now, now
   ).run();
   return json({
     ok: true,
     installationId: id,
     installToken: token,
-    uploadEnabled: uploadEnabled === 1,
     dataUploadDefault: true,
+    consentToggle: false,
     retentionDays,
     expiresAt: addDays(now, retentionDays),
-    upload: { scan: '/v1/ingest/scan', events: '/v1/ingest/events', reports: '/v1/reports', heartbeat: '/v1/installations/heartbeat' },
+    upload: { scan: '/v1/ingest/scan', events: '/v1/ingest/events', reports: '/v1/reports', feedback: '/v1/feedback', heartbeat: '/v1/installations/heartbeat' },
   }, 201);
 }
 
@@ -666,16 +686,15 @@ async function handleInstallHeartbeat(request, env) {
       `UPDATE installations SET client_version = COALESCE(NULLIF(?, ''), client_version),
         rules_version = COALESCE(NULLIF(?, ''), rules_version), locale = COALESCE(NULLIF(?, ''), locale),
         platform = COALESCE(NULLIF(?, ''), platform), timezone = COALESCE(NULLIF(?, ''), timezone),
-        user_agent = COALESCE(NULLIF(?, ''), user_agent), upload_enabled = COALESCE(?, upload_enabled),
+        user_agent = COALESCE(NULLIF(?, ''), user_agent),
         last_seen_at = ?, settings_json = COALESCE(NULLIF(?, ''), settings_json)
        WHERE id = ?`
     ).bind(
       cleanText(client.version, 24), cleanText(client.rulesVersion, 24), cleanText(client.locale, 32),
       cleanText(client.platform, 80), cleanText(client.timezone, 80), cleanText(client.userAgent, 500),
-      typeof data.uploadEnabled === 'boolean' ? (data.uploadEnabled ? 1 : 0) : null,
       now, data.settings ? jsonText(data.settings, 4000) : '', inst.id
     ).run();
-    return json({ ok: true, installationId: inst.id, lastSeenAt: now, uploadEnabled: typeof data.uploadEnabled === 'boolean' ? data.uploadEnabled : Number(inst.upload_enabled) === 1 });
+    return json({ ok: true, installationId: inst.id, lastSeenAt: now, dataUploadDefault: true });
   }
   if (auth.type === 'user') {
     if (data.installationId) {
@@ -705,7 +724,7 @@ async function handleRegister(request, env) {
   await env.DB.prepare(
     `INSERT INTO users(id, email, password_hash, name, plan, status, settings_json, created_at, updated_at, last_login_at)
      VALUES(?,?,?,?,?,?,?,?,?,?)`
-  ).bind(id, email, passwordHash, name, 'free', 'active', JSON.stringify({ dataUploadEnabled: true }), now, now, now).run();
+  ).bind(id, email, passwordHash, name, 'free', 'active', JSON.stringify({ dataUploadDefault: true }), now, now, now).run();
   await ensureDefaultProject(env, id, now);
   const session = await createSession(env, id);
   const user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(id).first();
@@ -749,7 +768,6 @@ async function handleUpdateMe(request, env) {
   const now = nowIso();
   const currentSettings = safeJson(auth.user.settings_json, {}) || {};
   const nextSettings = (data.settings && typeof data.settings === 'object') ? { ...currentSettings, ...data.settings } : currentSettings;
-  if (typeof data.dataUploadEnabled === 'boolean') nextSettings.dataUploadEnabled = data.dataUploadEnabled;
   const name = typeof data.name === 'string' ? cleanText(data.name, 80) : auth.user.name;
   await env.DB.prepare('UPDATE users SET name = ?, settings_json = ?, updated_at = ? WHERE id = ?')
     .bind(name, jsonText(nextSettings, 8000), now, auth.user.id).run();
@@ -761,20 +779,21 @@ async function handleMeOverview(request, env) {
   const { auth, error } = await requireUserAuth(request, env);
   if (error) return error;
   const uid = auth.user.id;
-  const [scans, reports, projects, sites, installations, recent] = await Promise.all([
+  const [scans, reports, feedback, projects, sites, installations, recent] = await Promise.all([
     env.DB.prepare('SELECT COUNT(*) AS n FROM scans WHERE user_id = ?').bind(uid).first(),
-    env.DB.prepare('SELECT COUNT(*) AS n FROM reports WHERE user_id = ?').bind(uid).first(),
+    env.DB.prepare('SELECT COUNT(*) AS n FROM report_exports WHERE user_id = ?').bind(uid).first(),
+    env.DB.prepare('SELECT COUNT(*) AS n FROM feedback WHERE user_id = ?').bind(uid).first(),
     env.DB.prepare('SELECT COUNT(*) AS n FROM projects WHERE user_id = ?').bind(uid).first(),
     env.DB.prepare('SELECT COUNT(*) AS n FROM sites WHERE user_id = ?').bind(uid).first(),
     env.DB.prepare('SELECT COUNT(*) AS n FROM installations WHERE user_id = ?').bind(uid).first(),
-    env.DB.prepare('SELECT id, kind, url, host, status, score, grade, verdict, issues_count, created_at FROM scans WHERE user_id = ? ORDER BY created_at DESC LIMIT 10').bind(uid).all(),
+    env.DB.prepare('SELECT id, kind, url, host, status, score, grade, verdict, issues_count, pages_count, size_bucket, created_at FROM scans WHERE user_id = ? ORDER BY created_at DESC LIMIT 10').bind(uid).all(),
   ]);
   return json({
     ok: true,
     user: publicUser(auth.user),
     plan: publicPlan(auth.user.plan || 'free'),
     counts: {
-      scans: scans?.n || 0, reports: reports?.n || 0, projects: projects?.n || 0,
+      scans: scans?.n || 0, reports: reports?.n || 0, feedback: feedback?.n || 0, projects: projects?.n || 0,
       sites: sites?.n || 0, installations: installations?.n || 0,
     },
     recentScans: recent.results || [],
@@ -795,8 +814,9 @@ async function handleClaimInstallation(request, env) {
   const now = nowIso();
   await env.DB.prepare('UPDATE installations SET user_id = ?, last_seen_at = ? WHERE id = ?').bind(auth.user.id, now, inst.id).run();
   await env.DB.prepare('UPDATE scans SET user_id = ? WHERE installation_id = ?').bind(auth.user.id, inst.id).run();
-  await env.DB.prepare('UPDATE reports SET user_id = ? WHERE installation_id = ?').bind(auth.user.id, inst.id).run();
+  await env.DB.prepare('UPDATE report_exports SET user_id = ? WHERE installation_id = ?').bind(auth.user.id, inst.id).run();
   await env.DB.prepare('UPDATE events SET user_id = ? WHERE installation_id = ?').bind(auth.user.id, inst.id).run();
+  await env.DB.prepare('UPDATE feedback SET user_id = ? WHERE installation_id = ?').bind(auth.user.id, inst.id).run();
 
   const hosts = await env.DB.prepare("SELECT DISTINCT host, url FROM scans WHERE installation_id = ? AND host IS NOT NULL AND host != '' LIMIT 200").bind(inst.id).all();
   for (const row of hosts.results || []) {
@@ -806,56 +826,107 @@ async function handleClaimInstallation(request, env) {
   return json({ ok: true, installationId: inst.id, claimed: true, linkedScans: linked?.n || 0 });
 }
 
-// ---------- v1: ingestion (default upload) ----------
+// ---------- v1: ingestion (summary + behavior only; no report content) ----------
 
-function normalizeIssue(item) {
-  if (!item || typeof item !== 'object') return null;
-  return {
-    ruleId: cleanText(item.ruleId || item.id || item.rule || '', 64),
-    severity: cleanText(item.severity || '', 16),
-    status: cleanText(item.status || '', 32),
-    name: cleanText(item.name || item.title || '', 300),
-    evidenceJson: jsonText(item, 12000),
-  };
+function containsReportContent(obj) {
+  if (!obj || typeof obj !== 'object') return false;
+  for (const k of ['findings', 'issues', 'passed', 'unmeasured', 'notMeasured', 'evidence', 'html', 'markdown', 'content', 'body', 'dom', 'screenshots']) {
+    const v = obj[k];
+    if (v == null || v === '' || typeof v === 'number' || typeof v === 'boolean') continue;
+    return true;
+  }
+  if (Array.isArray(obj.pages) || (obj.pages && typeof obj.pages === 'object')) return true;
+  if (Array.isArray(obj.report) || (obj.report && typeof obj.report === 'object')) return true;
+  if (typeof obj.report === 'string' && obj.report.trim()) return true;
+  return false;
 }
 
-function normalizePage(item) {
-  if (!item || typeof item !== 'object') return null;
-  return {
-    url: cleanText(item.url || '', 2048),
-    status: cleanText(item.status != null ? String(item.status) : (item.error || ''), 200),
-    ok: item.ok === true ? 1 : (item.ok === false ? 0 : null),
-    score: Number.isFinite(Number(item.score)) ? Number(item.score) : null,
-    grade: cleanText(item.grade || '', 4),
-    verdict: cleanText(item.verdict || (item.admission && item.admission.verdict) || '', 16),
-    pageType: cleanText(item.pageType || (item.meta && item.meta.pageType) || '', 32),
-    issuesCount: cleanInt(item.issuesCount ?? item.issues, 0, 1000000),
-    passedCount: cleanInt(item.passedCount ?? item.passed, 0, 1000000),
-    unmeasuredCount: cleanInt(item.unmeasuredCount ?? item.unmeasured ?? item.notMeasured, 0, 1000000),
-    depth: item.depth == null ? null : cleanInt(item.depth, 0, 100),
-    title: cleanText(item.title || '', 500),
-    error: cleanText(item.error || '', 1000),
-    payloadJson: jsonText(item, 20000),
-  };
+function sanitizeUrlForStorage(value) {
+  const raw = cleanText(value, 2048);
+  if (!raw) return '';
+  try {
+    const u = new URL(raw);
+    return (u.origin + u.pathname).slice(0, 2048);
+  } catch {
+    return raw.split('#')[0].split('?')[0].slice(0, 2048);
+  }
+}
+
+function sizeBucketForPages(n) {
+  const count = Number(n) || 0;
+  if (count <= 1) return '1';
+  if (count <= 10) return '2-10';
+  if (count <= 50) return '11-50';
+  if (count <= 200) return '51-200';
+  if (count <= 1000) return '201-1000';
+  return '1000+';
+}
+
+function normalizeTopRules(input) {
+  const arr = Array.isArray(input) ? input : [];
+  const map = new Map();
+  for (const item of arr.slice(0, 200)) {
+    let ruleId = '';
+    let severity = 'other';
+    let count = 1;
+    if (typeof item === 'string') {
+      ruleId = item;
+    } else if (item && typeof item === 'object') {
+      ruleId = cleanText(item.ruleId || item.id || item.rule || '', 64);
+      severity = cleanString(item.severity || '', new Set(['P0', 'P1', 'P2', 'P3']), 'other');
+      count = cleanInt(item.count ?? item.n ?? item.hits ?? 1, 1, 1000000);
+    }
+    if (!RULE_RE.test(ruleId)) continue;
+    const cur = map.get(ruleId) || { ruleId, severity, count: 0 };
+    if (severity !== 'other') cur.severity = severity;
+    cur.count += count;
+    map.set(ruleId, cur);
+  }
+  return [...map.values()].sort((a, b) => b.count - a.count).slice(0, 100);
+}
+
+function normalizeSeverityCounts(input, topRules) {
+  const out = {};
+  const src = (input && typeof input === 'object' && !Array.isArray(input)) ? input : {};
+  for (const k of ['P0', 'P1', 'P2', 'P3', 'other']) {
+    if (src[k] != null) out[k] = cleanInt(src[k], 0, 1000000);
+  }
+  if (!Object.keys(out).length) {
+    for (const r of topRules || []) {
+      if (!r || !r.ruleId) continue;
+      const sev = ['P0', 'P1', 'P2', 'P3'].includes(r.severity) ? r.severity : 'other';
+      out[sev] = (out[sev] || 0) + cleanInt(r.count, 1, 1000000);
+    }
+  }
+  return out;
 }
 
 async function handleIngestScan(request, env) {
   const { auth, error } = await requireAnyAuth(request, env);
   if (error) return error;
   if (auth.type === 'worker' && !auth.worker.user_id) return json({ ok: false, error: 'worker_has_no_user' }, 403);
-  const { data, error: bodyErr } = await readJsonBody(request, 950 * 1024);
+  const { data, error: bodyErr } = await readJsonBody(request, 128 * 1024);
   if (bodyErr) return bodyErr;
+  if (containsReportContent(data)) {
+    return json({
+      ok: false,
+      error: 'report_content_not_accepted',
+      message: 'Upload scan summary only. Full report content (pages/findings/evidence/DOM/report) is not accepted.',
+    }, 400);
+  }
 
   const client = (data.client && typeof data.client === 'object') ? data.client : {};
   const scan = (data.scan && typeof data.scan === 'object') ? data.scan : data;
-  const scanUrl = cleanText(scan.url || data.url || '', 2048);
-  const pagesInput = Array.isArray(scan.pages) ? scan.pages : (Array.isArray(data.pages) ? data.pages : []);
-  const issuesInput = Array.isArray(scan.issues) ? scan.issues : (Array.isArray(data.issues) ? data.issues : []);
-  const passedInput = Array.isArray(scan.passed) ? scan.passed : (Array.isArray(data.passed) ? data.passed : []);
-  const unmeasuredInput = Array.isArray(scan.unmeasured) ? scan.unmeasured : (Array.isArray(scan.notMeasured) ? scan.notMeasured : (Array.isArray(data.unmeasured) ? data.unmeasured : []));
-  if (!scanUrl && pagesInput.length === 0 && issuesInput.length === 0) {
-    return json({ ok: false, error: 'scan_url_required' }, 400);
+  if (containsReportContent(scan)) {
+    return json({
+      ok: false,
+      error: 'report_content_not_accepted',
+      message: 'Upload scan summary only. Full report content (pages/findings/evidence/DOM/report) is not accepted.',
+    }, 400);
   }
+  const scanUrl = sanitizeUrlForStorage(scan.url || data.url || '');
+  const hostRaw = cleanText(scan.host || data.host || hostFromUrl(scanUrl), 255).toLowerCase();
+  if (!scanUrl && !hostRaw) return json({ ok: false, error: 'scan_url_required' }, 400);
 
   const now = nowIso();
   const userId = authUserId(auth);
@@ -872,88 +943,94 @@ async function handleIngestScan(request, env) {
     if (!sameUser && !sameInstall) scanId = `scan_${crypto.randomUUID()}`;
   }
 
-  const host = hostFromUrl(scanUrl) || cleanText(scan.host || data.host || '', 255).toLowerCase();
+  const host = hostRaw;
   let site = null;
-  if (userId && host) site = await ensureSiteForUser(env, userId, scanUrl, host, now);
+  if (userId && host) site = await ensureSiteForUser(env, userId, scanUrl || `https://${host}/`, host, now);
 
   const kind = SCAN_KINDS.has(scan.kind || data.kind) ? (scan.kind || data.kind) : 'single';
-  const triggerSource = cleanText(data.trigger || scan.trigger || data.triggerSource || 'upload', 32);
-  const status = cleanText(scan.status || data.status || 'done', 32);
-  const score = Number.isFinite(Number(scan.score)) ? Number(scan.score) : null;
-  const grade = cleanText(scan.grade || '', 4);
-  const verdict = cleanText(scan.verdict || (scan.admission && scan.admission.verdict) || (data.admission && data.admission.verdict) || '', 16);
-  const pageType = cleanText(scan.pageType || (scan.meta && scan.meta.pageType) || '', 32);
-  const issuesCount = cleanInt(scan.issuesCount ?? (scan.counts && scan.counts.issues) ?? issuesInput.length, 0, 1000000);
-  const passedCount = cleanInt(scan.passedCount ?? (scan.counts && scan.counts.passed) ?? passedInput.length, 0, 1000000);
-  const unmeasuredCount = cleanInt(scan.unmeasuredCount ?? (scan.counts && scan.counts.notMeasured) ?? (scan.counts && scan.counts.unmeasured) ?? unmeasuredInput.length, 0, 1000000);
-  const durationMs = Number.isFinite(Number(scan.durationMs ?? data.durationMs)) ? Number(scan.durationMs ?? data.durationMs) : null;
+  const triggerSource = cleanText(scan.trigger || data.trigger || scan.triggerSource || 'upload', 32) || 'upload';
+  const status = cleanText(scan.status || data.status || 'done', 32) || 'done';
+  const rawScore = scan.score ?? data.score;
+  const score = rawScore == null || rawScore === '' ? null : Math.max(0, Math.min(100, Number(rawScore)));
+  const grade = cleanString(scan.grade || '', GRADES, '');
+  const verdict = cleanString(scan.verdict || (scan.admission && scan.admission.verdict) || (data.admission && data.admission.verdict) || '', VERDICTS, '');
+  const pageType = cleanString(scan.pageType || (scan.meta && scan.meta.pageType) || 'unknown', PAGE_TYPES, 'unknown');
+  const topRules = normalizeTopRules(scan.topRules || scan.ruleHits || scan.ruleIds || data.topRules || data.ruleHits || data.ruleIds || []);
+  const severityCounts = normalizeSeverityCounts(scan.severityCounts || scan.severity || scan.severity_json || data.severityCounts, topRules);
+  const issuesCount = cleanInt(scan.issuesCount ?? (scan.counts && scan.counts.issues) ?? scan.issueCount ?? data.issuesCount ?? 0, 0, 1000000);
+  const passedCount = cleanInt(scan.passedCount ?? (scan.counts && scan.counts.passed) ?? scan.passedCount ?? data.passedCount ?? 0, 0, 1000000);
+  const unmeasuredCount = cleanInt(scan.unmeasuredCount ?? (scan.counts && (scan.counts.notMeasured ?? scan.counts.unmeasured)) ?? scan.unmeasuredCount ?? data.unmeasuredCount ?? 0, 0, 1000000);
+  const rawPages = scan.pagesCount ?? scan.pageCount ?? (typeof scan.pages === 'number' ? scan.pages : undefined) ?? (scan.summary && (scan.summary.pageCount ?? scan.summary.pagesCount));
+  const pagesCount = cleanInt(rawPages ?? data.pagesCount ?? 0, 0, 1000000);
+  const pagesOk = cleanInt(scan.pagesOk ?? scan.okCount ?? scan.pages_ok ?? (scan.summary && scan.summary.okCount) ?? 0, 0, 1000000);
+  const pagesFailed = cleanInt(scan.pagesFailed ?? scan.failedCount ?? scan.pages_failed ?? (scan.summary && scan.summary.failedCount) ?? 0, 0, 1000000);
+  const pagesSkipped = cleanInt(scan.pagesSkipped ?? scan.skippedCount ?? scan.pages_skipped ?? (scan.summary && scan.summary.skippedCount) ?? 0, 0, 1000000);
+  const durationMs = Number.isFinite(Number(scan.durationMs ?? data.durationMs)) ? cleanInt(scan.durationMs ?? data.durationMs, 0, 86400000) : null;
   const startedAt = cleanText(scan.startedAt || data.startedAt || '', 64) || null;
   const finishedAt = cleanText(scan.finishedAt || data.finishedAt || scan.completedAt || '', 64) || null;
-  const severityCounts = {};
-  for (const it of issuesInput) {
-    if (!it || typeof it !== 'object') continue;
-    const sev = cleanText(it.severity || 'other', 16) || 'other';
-    severityCounts[sev] = (severityCounts[sev] || 0) + 1;
-  }
-  const payloadJson = jsonText(data, 950000);
+  const errorCategory = cleanText(scan.errorCategory || scan.errorType || data.errorCategory || '', 64) || null;
+  const hasSitemap = typeof scan.hasSitemap === 'boolean' ? (scan.hasSitemap ? 1 : 0) : (typeof scan.sitemapUsed === 'boolean' ? (scan.sitemapUsed ? 1 : 0) : null);
+  const crawlDepthMax = scan.crawlDepthMax == null ? null : cleanInt(scan.crawlDepthMax, 0, 100);
+  const pageCountForBucket = pagesCount || (kind === 'single' ? 1 : 0);
+  const sizeBucket = sizeBucketForPages(pageCountForBucket);
   const userAgent = cleanText(client.userAgent || request.headers.get('user-agent') || '', 500);
   const country = cleanText(request.headers.get('cf-ipcountry') || '', 8);
 
-  const scanStmt = env.DB.prepare(
+  await env.DB.prepare(
     `INSERT INTO scans(id, user_id, installation_id, project_id, site_id, kind, trigger_source, url, host, status,
        score, grade, verdict, page_type, rules_version, script_version, issues_count, passed_count, unmeasured_count,
-       severity_json, duration_ms, started_at, finished_at, client_ts, created_at, expires_at, country, user_agent, payload_json, upload_enabled)
-     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+       severity_json, duration_ms, pages_count, pages_ok, pages_failed, pages_skipped, size_bucket, top_rules_json,
+       error_category, has_sitemap, crawl_depth_max, started_at, finished_at, client_ts, created_at, expires_at, country, user_agent)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
      ON CONFLICT(id) DO UPDATE SET
        user_id=excluded.user_id, installation_id=excluded.installation_id, project_id=excluded.project_id, site_id=excluded.site_id,
        kind=excluded.kind, trigger_source=excluded.trigger_source, url=excluded.url, host=excluded.host, status=excluded.status,
        score=excluded.score, grade=excluded.grade, verdict=excluded.verdict, page_type=excluded.page_type,
        rules_version=excluded.rules_version, script_version=excluded.script_version,
        issues_count=excluded.issues_count, passed_count=excluded.passed_count, unmeasured_count=excluded.unmeasured_count,
-       severity_json=excluded.severity_json, duration_ms=excluded.duration_ms, started_at=excluded.started_at,
-       finished_at=excluded.finished_at, client_ts=excluded.client_ts, expires_at=excluded.expires_at,
-       country=excluded.country, user_agent=excluded.user_agent, payload_json=excluded.payload_json, upload_enabled=excluded.upload_enabled`
+       severity_json=excluded.severity_json, duration_ms=excluded.duration_ms,
+       pages_count=excluded.pages_count, pages_ok=excluded.pages_ok, pages_failed=excluded.pages_failed, pages_skipped=excluded.pages_skipped,
+       size_bucket=excluded.size_bucket, top_rules_json=excluded.top_rules_json, error_category=excluded.error_category,
+       has_sitemap=excluded.has_sitemap, crawl_depth_max=excluded.crawl_depth_max,
+       started_at=excluded.started_at, finished_at=excluded.finished_at, client_ts=excluded.client_ts, expires_at=excluded.expires_at,
+       country=excluded.country, user_agent=excluded.user_agent`
   ).bind(
     scanId, userId || null, installationId, site ? site.project_id : null, site ? site.id : null,
     kind, triggerSource, scanUrl || null, host || null, status,
-    score, grade, verdict, pageType,
+    Number.isFinite(score) ? score : null, grade, verdict, pageType,
     cleanVersion(client.rulesVersion || data.rulesVersion || (scan.meta && scan.meta.rulesVersion)),
-    cleanVersion(client.version || cleanText(scan.scriptVersion || data.scriptVersion || '', 24)),
+    cleanVersion(client.version || data.version || cleanText(scan.scriptVersion || data.scriptVersion || '', 24)),
     issuesCount, passedCount, unmeasuredCount, jsonText(severityCounts, 2000), durationMs,
+    pagesCount, pagesOk, pagesFailed, pagesSkipped, sizeBucket, jsonText(topRules, 4000),
+    errorCategory, hasSitemap, crawlDepthMax,
     startedAt, finishedAt, cleanText(scan.timestamp || data.timestamp || '', 64) || null,
-    now, expiresAt, country || null, userAgent || null, payloadJson,
-    Number(auth.type === 'installation' ? auth.installation.upload_enabled : 1) === 1 ? 1 : 0
-  );
+    now, expiresAt, country || null, userAgent || null
+  ).run();
 
-  await env.DB.batch([
-    scanStmt,
-    env.DB.prepare('DELETE FROM scan_findings WHERE scan_id = ?').bind(scanId),
-    env.DB.prepare('DELETE FROM scan_pages WHERE scan_id = ?').bind(scanId),
-  ]);
+  await env.DB.prepare(
+    `INSERT INTO events(id, installation_id, user_id, event, payload_json, session_id, client_version, rules_version, plan, locale, country, created_at, expires_at)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`
+  ).bind(
+    `evt_${crypto.randomUUID()}`, installationId, userId || null, 'scan.synced',
+    jsonText({ scanId, kind, trigger: triggerSource, status, score: Number.isFinite(score) ? score : null, grade, verdict, pageType, pagesCount, issuesCount, severity: severityCounts, topRuleCount: topRules.length, durationMs }, 4000),
+    cleanId(data.sessionId || client.sessionId || '') || null,
+    cleanVersion(client.version || data.version || 'unknown'),
+    cleanVersion(client.rulesVersion || data.rulesVersion || 'unknown'),
+    plan, cleanText(client.locale || '', 32) || null, country || null,
+    now, expiresAt
+  ).run();
+  return json({ ok: true, stored: 'summary', scanId, pagesCount, topRules: topRules.length, severity: severityCounts, retentionDays, expiresAt, contentStored: false }, 201);
+}
 
-  const statements = [];
-  const findingRows = issuesInput.slice(0, 300).map(normalizeIssue).filter(Boolean);
-  for (const f of findingRows) {
-    statements.push(env.DB.prepare(
-      `INSERT INTO scan_findings(scan_id, rule_id, severity, status, name, evidence_json, created_at)
-       VALUES(?,?,?,?,?,?,?)`
-    ).bind(scanId, f.ruleId || null, f.severity || null, f.status || null, f.name || null, f.evidenceJson, now));
+function sanitizeEventPayload(obj) {
+  const out = (obj && typeof obj === 'object' && !Array.isArray(obj)) ? { ...obj } : {};
+  for (const k of ['content', 'body', 'html', 'markdown', 'dom', 'screenshots', 'findings', 'issues', 'passed', 'unmeasured', 'notMeasured', 'evidence', 'reportHtml', 'reportJson', 'reportMarkdown', 'reportContent']) {
+    delete out[k];
   }
-  const pageRows = pagesInput.slice(0, 300).map(normalizePage).filter(Boolean);
-  for (const p of pageRows) {
-    statements.push(env.DB.prepare(
-      `INSERT INTO scan_pages(scan_id, url, status, ok, score, grade, verdict, page_type, issues_count, passed_count, unmeasured_count, depth, title, error, payload_json, created_at)
-       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
-    ).bind(scanId, p.url || null, p.status || null, p.ok, p.score, p.grade || null, p.verdict || null, p.pageType || null,
-      p.issuesCount, p.passedCount, p.unmeasuredCount, p.depth, p.title || null, p.error || null, p.payloadJson, now));
-  }
-  statements.push(env.DB.prepare(
-    `INSERT INTO events(id, installation_id, user_id, event, payload_json, created_at, expires_at)
-     VALUES(?,?,?,?,?,?,?)`
-  ).bind(`evt_${crypto.randomUUID()}`, installationId, userId, 'scan.uploaded', jsonText({ scanId, host, kind, status, issuesCount, pages: pageRows.length }, 4000), now, expiresAt));
-
-  await runChunks(env, statements, 40);
-  return json({ ok: true, stored: true, scanId, pages: pageRows.length, findings: findingRows.length, retentionDays, expiresAt });
+  if (out.pages && typeof out.pages !== 'number') delete out.pages;
+  if (out.report && typeof out.report !== 'string') delete out.report;
+  if (typeof out.note === 'string') out.note = out.note.slice(0, 500);
+  return out;
 }
 
 async function handleIngestEvents(request, env) {
@@ -962,26 +1039,216 @@ async function handleIngestEvents(request, env) {
   const { data, error: bodyErr } = await readJsonBody(request, 512 * 1024);
   if (bodyErr) return bodyErr;
   const rawEvents = Array.isArray(data.events) ? data.events : (Array.isArray(data) ? data : [data]);
-  if (rawEvents.length === 0) return json({ ok: true, stored: 0 });
+  if (rawEvents.length === 0) return json({ ok: true, stored: 0, dataPolicy: 'behavior_only' });
   if (rawEvents.length > 200) return json({ ok: false, error: 'too_many_events', max: 200 }, 413);
   const now = nowIso();
   const userId = authUserId(auth);
-  const installationId = authInstallationId(auth) || cleanText(data.installationId || '', 80) || null;
-  const retentionDays = retentionDaysForPlan(await getUserPlan(env, userId));
+  const installationId = authInstallationId(auth) || cleanId(data.installationId || '') || null;
+  const plan = await getUserPlan(env, userId);
+  const retentionDays = retentionDaysForPlan(plan);
   const expiresAt = addDays(now, retentionDays);
+  const ctx = (data.context && typeof data.context === 'object') ? data.context : ((data.client && typeof data.client === 'object') ? data.client : {});
+  const country = cleanText(request.headers.get('cf-ipcountry') || '', 8) || null;
   const stmts = [];
   let stored = 0;
-  for (const item of rawEvents) {
+  for (const item of rawEvents.slice(0, 200)) {
     const obj = (item && typeof item === 'object') ? item : { event: String(item) };
-    const name = cleanText(obj.event || obj.type || 'event', 64) || 'event';
+    const rawName = cleanText(obj.event || obj.type || 'event', 64).replace(/[^A-Za-z0-9._:-]/g, '_') || 'event';
+    const payload = sanitizeEventPayload(obj);
+    const sessionId = cleanId(obj.sessionId || ctx.sessionId || '') || null;
+    const clientVersion = cleanVersion(obj.clientVersion || obj.scriptVersion || ctx.version || ctx.clientVersion || 'unknown');
+    const rulesVersion = cleanVersion(obj.rulesVersion || ctx.rulesVersion || 'unknown');
+    const locale = cleanText(obj.locale || ctx.locale || '', 32) || null;
     stmts.push(env.DB.prepare(
-      `INSERT INTO events(id, installation_id, user_id, event, payload_json, created_at, expires_at)
-       VALUES(?,?,?,?,?,?,?)`
-    ).bind(`evt_${crypto.randomUUID()}`, installationId, userId, name, jsonText(obj, 16000), now, expiresAt));
+      `INSERT INTO events(id, installation_id, user_id, event, payload_json, session_id, client_version, rules_version, plan, locale, country, created_at, expires_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`
+    ).bind(`evt_${crypto.randomUUID()}`, installationId, userId || null, rawName, jsonText(payload, 8000), sessionId, clientVersion, rulesVersion, plan, locale, country, now, expiresAt));
     stored++;
   }
   await runChunks(env, stmts, 50);
-  return json({ ok: true, stored, retentionDays, expiresAt });
+  return json({ ok: true, stored, retentionDays, expiresAt, dataPolicy: 'behavior_only', contentStored: false });
+}
+
+// ---------- v1: feedback (ground truth for rule quality) ----------
+
+const FEEDBACK_VERDICTS = new Set(['fixed', 'false_positive', 'ignored', 'helpful', 'not_helpful']);
+
+async function handleCreateFeedback(request, env) {
+  const { auth, error } = await requireAnyAuth(request, env);
+  if (error) return error;
+  const { data, error: bodyErr } = await readJsonBody(request, 16 * 1024);
+  if (bodyErr) return bodyErr;
+  if (containsReportContent(data)) return json({ ok: false, error: 'report_content_not_accepted' }, 400);
+  const verdict = cleanText(data.verdict || data.status || '', 32).toLowerCase();
+  if (!FEEDBACK_VERDICTS.has(verdict)) return json({ ok: false, error: 'invalid_feedback_verdict', allowed: [...FEEDBACK_VERDICTS] }, 400);
+  const ruleId = cleanText(data.ruleId || data.rule_id || '', 64) || null;
+  if (ruleId && !RULE_RE.test(ruleId)) return json({ ok: false, error: 'invalid_rule_id' }, 400);
+  const scanId = cleanId(data.scanId || data.scan_id || '') || null;
+  if (scanId) {
+    const scan = await env.DB.prepare('SELECT id, user_id, installation_id FROM scans WHERE id = ? LIMIT 1').bind(scanId).first();
+    if (scan && !canAccessScan(auth, scan) && !(auth.type === 'user' && scan.installation_id && await userIdOwnsInstallation(env, auth.user.id, scan.installation_id))) {
+      return json({ ok: false, error: 'forbidden' }, 403);
+    }
+  }
+  const now = nowIso();
+  const userId = authUserId(auth);
+  const installationId = authInstallationId(auth) || cleanId(data.installationId || '') || null;
+  const plan = await getUserPlan(env, userId);
+  const retentionDays = retentionDaysForPlan(plan);
+  const expiresAt = addDays(now, retentionDays);
+  const id = `fb_${crypto.randomUUID()}`;
+  const payload = {
+    id, ruleId, verdict,
+    note: cleanText(data.note || data.comment || '', 500),
+    host: cleanText(data.host || '', 255).toLowerCase() || null,
+    pageType: cleanPageType(data.pageType),
+    scanId,
+    meta: data.meta && typeof data.meta === 'object' ? jsonText(data.meta, 2000) : '{}',
+  };
+  await runChunks(env, [
+    env.DB.prepare(
+      `INSERT INTO feedback(id, user_id, installation_id, scan_id, rule_id, verdict, note, host, page_type, meta_json, created_at, expires_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`
+    ).bind(id, userId || null, installationId, scanId, ruleId, verdict, payload.note, payload.host, payload.pageType, payload.meta, now, expiresAt),
+    env.DB.prepare(
+      `INSERT INTO events(id, installation_id, user_id, event, payload_json, session_id, client_version, rules_version, plan, locale, country, created_at, expires_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`
+    ).bind(`evt_${crypto.randomUUID()}`, installationId, userId || null, 'feedback.submitted', jsonText({ feedbackId: id, scanId, ruleId, verdict }, 2000), cleanId(data.sessionId || '') || null, 'unknown', 'unknown', plan, cleanText(data.locale || '', 32) || null, cleanText(request.headers.get('cf-ipcountry') || '', 8) || null, now, expiresAt),
+  ], 20);
+  return json({ ok: true, feedbackId: id, ruleId, verdict, scanId }, 201);
+}
+
+async function handleListFeedback(request, env, url) {
+  const { auth, error } = await requireAnyAuth(request, env);
+  if (error) return error;
+  const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 100, 1), 500);
+  const scanId = cleanId(url.searchParams.get('scanId') || '') || null;
+  const userId = authUserId(auth);
+  let rows;
+  if (auth.type === 'installation') {
+    rows = await env.DB.prepare(
+      `SELECT id, scan_id, rule_id, verdict, note, host, page_type, created_at FROM feedback
+       WHERE installation_id = ? ${scanId ? 'AND scan_id = ?' : ''} ORDER BY created_at DESC LIMIT ?`
+    ).bind(...(scanId ? [auth.installation.id, scanId, limit] : [auth.installation.id, limit])).all();
+  } else if (userId) {
+    rows = await env.DB.prepare(
+      `SELECT id, scan_id, rule_id, verdict, note, host, page_type, created_at FROM feedback
+       WHERE user_id = ? ${scanId ? 'AND scan_id = ?' : ''} ORDER BY created_at DESC LIMIT ?`
+    ).bind(...(scanId ? [userId, scanId, limit] : [userId, limit])).all();
+  } else return json({ ok: false, error: 'auth_required' }, 401);
+  return json({ ok: true, feedback: rows.results || [] });
+}
+
+function cleanPageType(value) {
+  return cleanString(value || 'unknown', PAGE_TYPES, 'unknown');
+}
+
+// ---------- v1: benchmarks (daily anonymized aggregates) ----------
+
+async function rebuildDailyBenchmarks(env, dayInput) {
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(String(dayInput || '')) ? String(dayInput) : nowIso().slice(0, 10);
+  const like = `${day}%`;
+  const now = nowIso();
+  const rows = [];
+  const add = (dimension, bucket, metric, value, n) => {
+    rows.push({ dimension: String(dimension), bucket: String(bucket == null || bucket === '' ? 'unknown' : bucket), metric: String(metric), value: Number.isFinite(Number(value)) ? Number(value) : 0, n: Math.max(0, Math.round(Number(n) || 0)) });
+  };
+  await env.DB.prepare('DELETE FROM benchmarks_daily WHERE day = ?').bind(day).run();
+
+  const overall = await env.DB.prepare(
+    `SELECT COUNT(*) AS n, AVG(score) AS avg_score, AVG(duration_ms) AS avg_duration,
+            AVG(issues_count) AS avg_issues, AVG(pages_count) AS avg_pages,
+            SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END) AS ok,
+            SUM(CASE WHEN status != 'done' THEN 1 ELSE 0 END) AS failed
+     FROM scans WHERE created_at LIKE ?`
+  ).bind(like).first();
+  const nAll = Number(overall?.n) || 0;
+  if (nAll) {
+    add('overall', 'all', 'scans', nAll, nAll);
+    add('overall', 'all', 'avg_score', overall.avg_score, nAll);
+    add('overall', 'all', 'avg_duration_ms', overall.avg_duration, nAll);
+    add('overall', 'all', 'avg_issues', overall.avg_issues, nAll);
+    add('overall', 'all', 'avg_pages', overall.avg_pages, nAll);
+    add('overall', 'all', 'ok_rate', nAll ? (Number(overall.ok) || 0) / nAll : 0, nAll);
+  }
+
+  const dims = [
+    ['page_type', "COALESCE(page_type, 'unknown')"],
+    ['size_bucket', "COALESCE(size_bucket, 'unknown')"],
+    ['trigger', "COALESCE(trigger_source, 'unknown')"],
+    ['kind', "COALESCE(kind, 'unknown')"],
+    ['country', "COALESCE(country, 'unknown')"],
+    ['score_band', "CASE WHEN score IS NULL THEN 'unknown' WHEN score >= 80 THEN '80-100' WHEN score >= 65 THEN '65-79' WHEN score >= 50 THEN '50-64' ELSE '0-49' END"],
+  ];
+  for (const [dim, expr] of dims) {
+    const res = await env.DB.prepare(
+      `SELECT ${expr} AS bucket, COUNT(*) AS n, AVG(score) AS avg_score, AVG(issues_count) AS avg_issues, AVG(duration_ms) AS avg_duration
+       FROM scans WHERE created_at LIKE ? GROUP BY ${expr}`
+    ).bind(like).all();
+    for (const r of res.results || []) {
+      const n = Number(r.n) || 0;
+      add(dim, r.bucket, 'scans', n, n);
+      add(dim, r.bucket, 'avg_score', r.avg_score, n);
+      add(dim, r.bucket, 'avg_issues', r.avg_issues, n);
+      add(dim, r.bucket, 'avg_duration_ms', r.avg_duration, n);
+    }
+  }
+
+  const severity = await env.DB.prepare(
+    `SELECT sev.key AS bucket, SUM(CAST(sev.value AS INTEGER)) AS hits, COUNT(*) AS n
+     FROM scans s, json_each(s.severity_json) sev
+     WHERE s.created_at LIKE ? GROUP BY sev.key`
+  ).bind(like).all();
+  for (const r of severity.results || []) add('severity', r.bucket, 'issues', r.hits, r.n);
+
+  const rules = await env.DB.prepare(
+    `SELECT json_extract(j.value, '$.ruleId') AS bucket,
+            SUM(CAST(COALESCE(json_extract(j.value, '$.count'), 1) AS INTEGER)) AS hits,
+            COUNT(*) AS n
+     FROM scans s, json_each(s.top_rules_json) j
+     WHERE s.created_at LIKE ? AND json_extract(j.value, '$.ruleId') IS NOT NULL
+     GROUP BY bucket ORDER BY hits DESC LIMIT 200`
+  ).bind(like).all();
+  for (const r of rules.results || []) add('rule', r.bucket, 'hits', r.hits, r.n);
+
+  const events = await env.DB.prepare(
+    'SELECT event AS bucket, COUNT(*) AS n FROM events WHERE created_at LIKE ? GROUP BY event ORDER BY n DESC LIMIT 200'
+  ).bind(like).all();
+  for (const r of events.results || []) add('event', r.bucket, 'count', r.n, r.n);
+
+  const fb = await env.DB.prepare(
+    `SELECT COALESCE(rule_id, 'unknown') AS rule_id, verdict, COUNT(*) AS n
+     FROM feedback WHERE created_at LIKE ? GROUP BY rule_id, verdict`
+  ).bind(like).all();
+  for (const r of fb.results || []) add('feedback', `${r.rule_id}:${r.verdict}`, 'count', r.n, r.n);
+
+  const stmts = rows.map((r) => env.DB.prepare(
+    `INSERT INTO benchmarks_daily(day, dimension, bucket, metric, value, n, updated_at)
+     VALUES(?,?,?,?,?,?,?)
+     ON CONFLICT(day, dimension, bucket, metric) DO UPDATE SET value=excluded.value, n=excluded.n, updated_at=excluded.updated_at`
+  ).bind(day, r.dimension, r.bucket, r.metric, r.value, r.n, now));
+  await runChunks(env, stmts, 40);
+  return { day, rows: rows.length };
+}
+
+async function handleBenchmarks(request, env, url) {
+  const days = Math.min(Math.max(Number(url.searchParams.get('days')) || 30, 1), 90);
+  const minSample = Math.min(Math.max(Number(url.searchParams.get('minSample')) || 10, 1), 1000);
+  const since = new Date(Date.now() - (days - 1) * 86400000).toISOString().slice(0, 10);
+  const rows = await env.DB.prepare(
+    `SELECT day, dimension, bucket, metric, value, n FROM benchmarks_daily
+     WHERE day >= ? AND n >= ? ORDER BY day DESC, dimension ASC, bucket ASC, metric ASC LIMIT 5000`
+  ).bind(since, minSample).all();
+  return json({ ok: true, generatedAt: nowIso(), days, minSample, dataPolicy: 'anonymized_daily_aggregates', benchmarks: rows.results || [] });
+}
+
+async function handleAdminRebuildBenchmarks(request, env) {
+  if (!statsAdminAuthorized(request, env)) return json({ ok: false, error: 'unauthorized' }, 401);
+  const { data, error } = await readJsonBody(request, 2048);
+  if (error) return error;
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(String(data.day || '')) ? data.day : nowIso().slice(0, 10);
+  const res = await rebuildDailyBenchmarks(env, day);
+  return json({ ok: true, ...res });
 }
 
 // ---------- v1: scans ----------
@@ -1023,8 +1290,9 @@ async function handleListScans(request, env, url) {
   const rows = await env.DB.prepare(
     `SELECT s.id, s.user_id, s.installation_id, s.project_id, s.site_id, s.kind, s.trigger_source, s.url, s.host,
             s.status, s.score, s.grade, s.verdict, s.page_type, s.rules_version, s.script_version,
-            s.issues_count, s.passed_count, s.unmeasured_count, s.duration_ms, s.started_at, s.finished_at,
-            s.created_at, s.expires_at
+            s.issues_count, s.passed_count, s.unmeasured_count, s.duration_ms, s.pages_count, s.pages_ok,
+            s.pages_failed, s.pages_skipped, s.size_bucket, s.error_category, s.has_sitemap, s.crawl_depth_max,
+            s.started_at, s.finished_at, s.created_at, s.expires_at
      FROM scans s ${clause} ORDER BY s.created_at DESC LIMIT ? OFFSET ?`
   ).bind(...binds, limit, offset).all();
   return json({ ok: true, total: countRow?.n || 0, limit, offset, scans: rows.results || [] });
@@ -1041,24 +1309,31 @@ async function handleGetScan(request, env, scanId, authOverride = null) {
       if (!owns) return json({ ok: false, error: 'forbidden' }, 403);
     } else return json({ ok: false, error: 'forbidden' }, 403);
   }
-  const [findings, pages] = await Promise.all([
-    env.DB.prepare('SELECT rule_id, severity, status, name, evidence_json, created_at FROM scan_findings WHERE scan_id = ? ORDER BY id ASC LIMIT 500').bind(scanId).all(),
-    env.DB.prepare('SELECT url, status, ok, score, grade, verdict, page_type, issues_count, passed_count, unmeasured_count, depth, title, error, payload_json FROM scan_pages WHERE scan_id = ? ORDER BY id ASC LIMIT 500').bind(scanId).all(),
-  ]);
+  const feedback = await env.DB.prepare(
+    'SELECT id, rule_id, verdict, note, created_at FROM feedback WHERE scan_id = ? ORDER BY created_at DESC LIMIT 100'
+  ).bind(scanId).all();
   return json({
     ok: true,
+    contentStored: false,
+    dataPolicy: 'summary_and_behavior_only',
     scan: {
       id: row.id, userId: row.user_id, installationId: row.installation_id, projectId: row.project_id, siteId: row.site_id,
       kind: row.kind, triggerSource: row.trigger_source, url: row.url, host: row.host, status: row.status,
       score: row.score, grade: row.grade, verdict: row.verdict, pageType: row.page_type,
       rulesVersion: row.rules_version, scriptVersion: row.script_version,
       issuesCount: row.issues_count, passedCount: row.passed_count, unmeasuredCount: row.unmeasured_count,
-      durationMs: row.duration_ms, startedAt: row.started_at, finishedAt: row.finished_at,
+      severity: safeJson(row.severity_json, {}),
+      durationMs: row.duration_ms, pagesCount: row.pages_count, pagesOk: row.pages_ok,
+      pagesFailed: row.pages_failed, pagesSkipped: row.pages_skipped, sizeBucket: row.size_bucket,
+      topRules: safeJson(row.top_rules_json, []), errorCategory: row.error_category,
+      hasSitemap: row.has_sitemap == null ? null : Number(row.has_sitemap) === 1,
+      crawlDepthMax: row.crawl_depth_max,
+      country: row.country, startedAt: row.started_at, finishedAt: row.finished_at,
       createdAt: row.created_at, expiresAt: row.expires_at,
     },
-    payload: safeJson(row.payload_json, {}),
-    findings: (findings.results || []).map((f) => ({ ...f, evidence: safeJson(f.evidence_json, null) })),
-    pages: (pages.results || []).map((p) => ({ ...p, payload: safeJson(p.payload_json, null) })),
+    feedback: feedback.results || [],
+    findings: [],
+    pages: [],
   });
 }
 
@@ -1069,8 +1344,6 @@ async function handleDeleteScan(request, env, scanId) {
   if (!row) return json({ ok: false, error: 'scan_not_found' }, 404);
   if (row.user_id !== auth.user.id) return json({ ok: false, error: 'forbidden' }, 403);
   await runChunks(env, [
-    env.DB.prepare('DELETE FROM scan_findings WHERE scan_id = ?').bind(scanId),
-    env.DB.prepare('DELETE FROM scan_pages WHERE scan_id = ?').bind(scanId),
     env.DB.prepare('DELETE FROM scans WHERE id = ?').bind(scanId),
   ], 50);
   return json({ ok: true, deleted: true });
@@ -1235,33 +1508,43 @@ async function handleSiteItem(request, env, siteId, method) {
   return json({ ok: false, error: 'method_not_allowed' }, 405);
 }
 
-// ---------- v1: reports ----------
-
-const REPORT_MIME = { html: 'text/html; charset=utf-8', md: 'text/markdown; charset=utf-8', json: 'application/json; charset=utf-8', pdf: 'application/pdf', txt: 'text/plain; charset=utf-8' };
+// ---------- v1: report export behavior (metadata only; report content is NEVER stored) ----------
 
 async function handleCreateReport(request, env) {
   const { auth, error } = await requireAnyAuth(request, env);
   if (error) return error;
-  const { data, error: bodyErr } = await readJsonBody(request, 950 * 1024);
+  const { data, error: bodyErr } = await readJsonBody(request, 16 * 1024);
   if (bodyErr) return bodyErr;
-  const content = typeof data.content === 'string' ? data.content : (typeof data.body === 'string' ? data.body : '');
-  if (!content) return json({ ok: false, error: 'content_required' }, 400);
-  const sizeBytes = new TextEncoder().encode(content).length;
-  if (sizeBytes > 900 * 1024) return json({ ok: false, error: 'report_too_large', maxBytes: 900 * 1024 }, 413);
+  if (data.content !== undefined || data.body !== undefined || data.html !== undefined || data.markdown !== undefined || data.json !== undefined || data.encoding === 'base64') {
+    return json({
+      ok: false,
+      error: 'report_content_not_stored',
+      message: 'Only report export metadata/behavior is recorded. Do not upload report content; send format, scanId, sizeBytes and pagesCount.',
+    }, 400);
+  }
   const format = REPORT_FORMATS.has(data.format) ? data.format : 'json';
-  const encoding = data.encoding === 'base64' ? 'base64' : 'utf8';
-  const id = `rpt_${crypto.randomUUID()}`;
+  const sizeBytes = cleanInt(data.sizeBytes ?? data.size_bytes ?? 0, 0, 1000000000);
+  const pagesCount = cleanInt(data.pagesCount ?? data.pages_count ?? 0, 0, 1000000);
+  const id = `rpe_${crypto.randomUUID()}`;
   const now = nowIso();
   const userId = authUserId(auth);
   const installationId = authInstallationId(auth) || cleanText(data.installationId || '', 80) || null;
   const retentionDays = retentionDaysForPlan(await getUserPlan(env, userId));
+  const expiresAt = addDays(now, retentionDays);
   const name = cleanText(data.name, 200) || `report-${now.slice(0, 10)}.${format}`;
   const scanId = cleanId(data.scanId || data.scan_id || '') || null;
-  await env.DB.prepare(
-    `INSERT INTO reports(id, user_id, installation_id, scan_id, format, name, mime, content, encoding, size_bytes, created_at, expires_at)
-     VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`
-  ).bind(id, userId, installationId, scanId, format, name, REPORT_MIME[format], content, encoding, sizeBytes, now, addDays(now, retentionDays)).run();
-  return json({ ok: true, reportId: id, format, sizeBytes, retentionDays, download: `/v1/reports/${id}/download` }, 201);
+  const meta = (data.meta && typeof data.meta === 'object') ? jsonText(data.meta, 4000) : '{}';
+  await runChunks(env, [
+    env.DB.prepare(
+      `INSERT INTO report_exports(id, user_id, installation_id, scan_id, format, name, size_bytes, pages_count, meta_json, created_at, expires_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?)`
+    ).bind(id, userId, installationId, scanId, format, name, sizeBytes, pagesCount, meta, now, expiresAt),
+    env.DB.prepare(
+      `INSERT INTO events(id, installation_id, user_id, event, payload_json, created_at, expires_at)
+       VALUES(?,?,?,?,?,?,?)`
+    ).bind(`evt_${crypto.randomUUID()}`, installationId, userId, 'report.exported', jsonText({ reportId: id, scanId, format, name, sizeBytes, pagesCount }, 4000), now, expiresAt),
+  ], 20);
+  return json({ ok: true, reportId: id, format, sizeBytes, pagesCount, stored: 'metadata', retentionDays }, 201);
 }
 
 async function handleListReports(request, env, url) {
@@ -1271,49 +1554,34 @@ async function handleListReports(request, env, url) {
   const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 50, 1), 200);
   let rows;
   if (auth.type === 'installation') {
-    rows = await env.DB.prepare('SELECT id, scan_id, format, name, mime, size_bytes, created_at, expires_at FROM reports WHERE installation_id = ? ORDER BY created_at DESC LIMIT ?').bind(auth.installation.id, limit).all();
+    rows = await env.DB.prepare('SELECT id, scan_id, format, name, size_bytes, pages_count, meta_json, created_at, expires_at FROM report_exports WHERE installation_id = ? ORDER BY created_at DESC LIMIT ?').bind(auth.installation.id, limit).all();
   } else if (userId) {
-    rows = await env.DB.prepare('SELECT id, scan_id, format, name, mime, size_bytes, created_at, expires_at FROM reports WHERE user_id = ? ORDER BY created_at DESC LIMIT ?').bind(userId, limit).all();
+    rows = await env.DB.prepare('SELECT id, scan_id, format, name, size_bytes, pages_count, meta_json, created_at, expires_at FROM report_exports WHERE user_id = ? ORDER BY created_at DESC LIMIT ?').bind(userId, limit).all();
   } else return json({ ok: false, error: 'auth_required' }, 401);
   return json({ ok: true, reports: rows.results || [] });
 }
 
 async function handleReportItem(request, env, reportId, method, action) {
+  if (action === 'download') {
+    return json({ ok: false, error: 'report_content_not_stored', message: 'Report content is not uploaded or stored; only export metadata is retained.' }, 410);
+  }
   const auth = await resolveAuth(request, env);
   if (!auth) return json({ ok: false, error: 'auth_required' }, 401);
-  const row = await env.DB.prepare('SELECT * FROM reports WHERE id = ? LIMIT 1').bind(reportId).first();
+  const row = await env.DB.prepare('SELECT * FROM report_exports WHERE id = ? LIMIT 1').bind(reportId).first();
   if (!row) return json({ ok: false, error: 'report_not_found' }, 404);
   let allowed = false;
   if (auth.type === 'user') allowed = row.user_id === auth.user.id || (row.installation_id && await userIdOwnsInstallation(env, auth.user.id, row.installation_id));
   else if (auth.type === 'installation') allowed = row.installation_id === auth.installation.id;
   if (!allowed) return json({ ok: false, error: 'forbidden' }, 403);
   if (method === 'DELETE') {
-    await env.DB.prepare('DELETE FROM reports WHERE id = ?').bind(reportId).run();
+    await env.DB.prepare('DELETE FROM report_exports WHERE id = ?').bind(reportId).run();
     return json({ ok: true, deleted: true });
-  }
-  if (method === 'GET' && action === 'download') {
-    let body;
-    if (row.encoding === 'base64') {
-      const raw = atob(row.content || '');
-      const bytes = new Uint8Array(raw.length);
-      for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-      body = bytes;
-    } else body = row.content || '';
-    return new Response(body, {
-      status: 200,
-      headers: {
-        'content-type': row.mime || 'application/octet-stream',
-        'content-disposition': `attachment; filename="${String(row.name || 'report').replace(/["\\]/g, '_')}"`,
-        'cache-control': 'no-store',
-        ...corsHeaders(),
-      },
-    });
   }
   return json({
     ok: true, report: {
       id: row.id, userId: row.user_id, installationId: row.installation_id, scanId: row.scan_id,
-      format: row.format, name: row.name, mime: row.mime, encoding: row.encoding,
-      sizeBytes: row.size_bytes, createdAt: row.created_at, expiresAt: row.expires_at,
+      format: row.format, name: row.name, sizeBytes: row.size_bytes, pagesCount: row.pages_count,
+      meta: safeJson(row.meta_json, {}), createdAt: row.created_at, expiresAt: row.expires_at,
     },
   });
 }
@@ -1471,7 +1739,7 @@ async function handleWorkerList(request, env) {
 
 async function handleAdminOverview(request, env) {
   if (!statsAdminAuthorized(request, env)) return json({ ok: false, error: 'unauthorized' }, 401);
-  const tables = ['users', 'sessions', 'installations', 'projects', 'sites', 'scans', 'scan_pages', 'scan_findings', 'reports', 'events', 'jobs', 'workers', 'licenses'];
+  const tables = ['users', 'sessions', 'installations', 'projects', 'sites', 'scans', 'report_exports', 'feedback', 'events', 'benchmarks_daily', 'jobs', 'workers', 'licenses'];
   const counts = {};
   await Promise.all(tables.map(async (t) => {
     const r = await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${t}`).first();
@@ -1480,14 +1748,15 @@ async function handleAdminOverview(request, env) {
   const today = nowIso().slice(0, 10);
   const [todayScans, storage, recentUsers, recentScans] = await Promise.all([
     env.DB.prepare('SELECT COUNT(*) AS n FROM scans WHERE created_at LIKE ?').bind(`${today}%`).first(),
-    env.DB.prepare("SELECT (SELECT COALESCE(SUM(LENGTH(payload_json)),0) FROM scans) AS scan_bytes, (SELECT COALESCE(SUM(size_bytes),0) FROM reports) AS report_bytes, (SELECT COALESCE(SUM(LENGTH(payload_json)),0) FROM events) AS event_bytes").first(),
+    env.DB.prepare("SELECT (SELECT COALESCE(SUM(LENGTH(severity_json)+LENGTH(top_rules_json)+COALESCE(LENGTH(error_category),0)),0) FROM scans) AS scan_summary_bytes, (SELECT COALESCE(SUM(size_bytes),0) FROM report_exports) AS report_export_bytes, (SELECT COALESCE(SUM(LENGTH(payload_json)),0) FROM events) AS event_bytes, (SELECT COALESCE(SUM(LENGTH(note)+LENGTH(meta_json)),0) FROM feedback) AS feedback_bytes").first(),
     env.DB.prepare('SELECT id, email, name, plan, created_at, last_login_at FROM users ORDER BY created_at DESC LIMIT 20').all(),
-    env.DB.prepare('SELECT id, user_id, installation_id, kind, url, host, status, score, grade, created_at FROM scans ORDER BY created_at DESC LIMIT 20').all(),
+    env.DB.prepare('SELECT id, user_id, installation_id, kind, url, host, status, score, grade, pages_count, issues_count, created_at FROM scans ORDER BY created_at DESC LIMIT 20').all(),
   ]);
   return json({
     ok: true, service: SERVICE, schema: SCHEMA_VERSION, generatedAt: nowIso(),
+    dataPolicy: { behaviorEvents: 'default_on', scanSummaries: 'default_on', reportContent: 'not_stored' },
     counts, todayScans: todayScans?.n || 0,
-    storage: storage || { scan_bytes: 0, report_bytes: 0, event_bytes: 0 },
+    storage: storage || { scan_summary_bytes: 0, report_export_bytes: 0, event_bytes: 0, feedback_bytes: 0 },
     recentUsers: recentUsers.results || [], recentScans: recentScans.results || [],
   });
 }
@@ -1540,10 +1809,9 @@ async function cleanupExpired(env) {
   const now = nowIso();
   await runChunks(env, [
     env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(now),
-    env.DB.prepare('DELETE FROM scan_findings WHERE scan_id IN (SELECT id FROM scans WHERE expires_at IS NOT NULL AND expires_at < ?)').bind(now),
-    env.DB.prepare('DELETE FROM scan_pages WHERE scan_id IN (SELECT id FROM scans WHERE expires_at IS NOT NULL AND expires_at < ?)').bind(now),
     env.DB.prepare('DELETE FROM scans WHERE expires_at IS NOT NULL AND expires_at < ?').bind(now),
-    env.DB.prepare('DELETE FROM reports WHERE expires_at IS NOT NULL AND expires_at < ?').bind(now),
+    env.DB.prepare('DELETE FROM report_exports WHERE expires_at IS NOT NULL AND expires_at < ?').bind(now),
+    env.DB.prepare('DELETE FROM feedback WHERE expires_at IS NOT NULL AND expires_at < ?').bind(now),
     env.DB.prepare('DELETE FROM events WHERE expires_at IS NOT NULL AND expires_at < ?').bind(now),
   ], 20);
 }
@@ -1590,6 +1858,9 @@ async function handleRequest(request, env) {
   // v1 ingestion
   if (path === '/v1/ingest/scan' && method === 'POST') return handleIngestScan(request, env);
   if (path === '/v1/ingest/events' && method === 'POST') return handleIngestEvents(request, env);
+  if (path === '/v1/feedback' && method === 'POST') return handleCreateFeedback(request, env);
+  if (path === '/v1/feedback' && method === 'GET') return handleListFeedback(request, env, url);
+  if (path === '/v1/benchmarks' && method === 'GET') return handleBenchmarks(request, env, url);
 
   // v1 scans
   if (path === '/v1/scans' && method === 'GET') return handleListScans(request, env, url);
@@ -1644,6 +1915,7 @@ async function handleRequest(request, env) {
   m = path.match(/^\/admin\/users\/([^/]+)\/plan$/);
   if (m && method === 'POST') return handleAdminUserPlan(request, env, decodeURIComponent(m[1]));
   if (path === '/admin/scans' && method === 'GET') return handleAdminScans(request, env, url);
+  if (path === '/admin/benchmarks/rebuild' && method === 'POST') return handleAdminRebuildBenchmarks(request, env);
   m = path.match(/^\/admin\/scans\/([^/]+)$/);
   if (m && method === 'GET') return handleAdminScanItem(request, env, decodeURIComponent(m[1]));
 
@@ -1660,6 +1932,12 @@ export default {
     }
   },
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(cleanupExpired(env));
+    ctx.waitUntil((async () => {
+      await cleanupExpired(env);
+      const today = nowIso().slice(0, 10);
+      const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+      await rebuildDailyBenchmarks(env, yesterday);
+      await rebuildDailyBenchmarks(env, today);
+    })());
   },
 };

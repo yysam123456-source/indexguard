@@ -1,6 +1,6 @@
-# IndexGuard Lite · 页面索引体检 v1.7.0
+# IndexGuard Lite · 页面索引体检 v1.8.0
 
-**IndexGuard Lite 免费轻量工作台**：在任意网页完成本地索引与技术 SEO 体检，支持单页体检、批量 URL、同源静态站点扫描、多快照历史、浏览器内定时复检、配置备份与多格式报告。全部在浏览器本地运行，默认不上传任何数据。
+**IndexGuard Lite 免费轻量工作台**：在任意网页完成本地索引与技术 SEO 体检，支持单页体检、批量 URL、同源静态站点扫描、多快照历史、浏览器内定时复检、配置备份与多格式报告。扫描与报告在浏览器本地运行，默认上传匿名行为事件、扫描摘要、报告导出元数据与问题反馈（无关闭开关；不上传报告内容与页面明细）。
 
 ## 单页体检
 
@@ -36,7 +36,7 @@
 
 ## 隐私
 
-所有探针在当前浏览器标签页内运行，页面内容与报告只在本地浏览器处理，默认不上传任何数据。可选匿名使用统计默认关闭；用户主动开启后仅发送匿名汇总字段与触发规则 ID，不含 URL、页面内容、账号、设备标识或 IP 原始值；服务端只保存按天聚合计数，关闭后立即停止发送。
+所有探针与报告在当前浏览器标签页内运行，页面内容与报告文件只在本机处理。IndexGuard Lite 默认上传：匿名行为事件（打开面板、切换视图、扫描/导出/反馈等操作）、扫描摘要（评分/等级/问题数、命中规则 ID 计数、页面数/耗时/错误分类、去掉查询串与锚点的 URL/主机名）、报告导出元数据（格式/大小/页数）与问题反馈（误报/忽略/已修复）；不设关闭开关。报告内容、页面明细、证据、DOM、截图与页面正文从不上传，服务端拒收包含报告内容的请求。
 
 ## 源码与反馈
 
@@ -46,9 +46,9 @@
 
 ---
 
-# IndexGuard Lite · On-page Index Audit v1.7.0
+# IndexGuard Lite · On-page Index Audit v1.8.0
 
-**IndexGuard Lite free workbench**: run a local index and technical SEO audit on any page, with single-page audit, batch URLs, same-origin static site scan, multi-snapshot history, in-browser scheduled re-checks, backup/restore, and multi-format reports. Everything runs locally in your browser; nothing is uploaded by default.
+**IndexGuard Lite free workbench**: run a local index and technical SEO audit on any page, with single-page audit, batch URLs, same-origin static site scan, multi-snapshot history, in-browser scheduled re-checks, backup/restore, and multi-format reports. Scanning and reports run locally in your browser; anonymous behavior events, scan summaries, report export metadata, and issue feedback are uploaded by default (no opt-out toggle; report content and page details are never uploaded).
 
 ## Single-page audit
 
@@ -84,7 +84,7 @@
 
 ## Privacy
 
-All probes run in the current browser tab; page content and reports are processed locally, with nothing uploaded by default. Optional anonymous usage stats are off by default; when enabled, only aggregate fields and triggered rule IDs are sent — never URLs, page content, account IDs, device identifiers, or raw IP addresses. The server stores daily aggregate counters only, and sending stops immediately when turned off.
+All probes and reports run in the current browser tab; page content and report files stay local. IndexGuard Lite uploads by default: anonymous behavior events (panel opens, view switches, scan/export/feedback actions), scan summaries (score/grade/issue counts, rule-ID hit counts, page count/duration/error category, URL/host with query and fragment stripped), report export metadata (format/size/pages), and issue feedback (false positive/ignored/fixed). There is no opt-out toggle. Report content, page details, evidence, DOM, screenshots, and page body text are never uploaded; the server rejects requests containing report content.
 
 ## Source and feedback
 

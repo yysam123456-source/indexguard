@@ -1,6 +1,8 @@
 -- IndexGuard backend schema (Cloudflare D1 / SQLite)
--- Long-term retention by default: scan payloads, findings, pages, reports and events are kept.
--- Credentials are never stored in clear text where a hash is sufficient (passwords, sessions, installation/worker tokens, license keys).
+-- Data policy:
+--   - Behavior events, scan SUMMARIES and report export metadata are stored by default (no consent toggle).
+--   - Report content and full scan detail (DOM/pages/findings/evidence) are NEVER uploaded or stored.
+--   - Long retention by default; credentials are stored only as hashes where applicable.
 
 -- ---------- legacy aggregate telemetry ----------
 CREATE TABLE IF NOT EXISTS totals (
@@ -68,7 +70,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
 
--- ---------- client installations (anonymous-by-default upload identity) ----------
+-- ---------- client installations (anonymous upload identity; upload is always on) ----------
 CREATE TABLE IF NOT EXISTS installations (
   id TEXT PRIMARY KEY,
   token_hash TEXT NOT NULL UNIQUE,
@@ -80,7 +82,6 @@ CREATE TABLE IF NOT EXISTS installations (
   platform TEXT DEFAULT '',
   timezone TEXT DEFAULT '',
   user_agent TEXT DEFAULT '',
-  upload_enabled INTEGER NOT NULL DEFAULT 1,
   settings_json TEXT NOT NULL DEFAULT '{}',
   created_at TEXT NOT NULL,
   last_seen_at TEXT NOT NULL
@@ -117,7 +118,7 @@ CREATE TABLE IF NOT EXISTS sites (
 CREATE INDEX IF NOT EXISTS idx_sites_user_host ON sites(user_id, host);
 CREATE INDEX IF NOT EXISTS idx_sites_project ON sites(project_id);
 
--- ---------- scans / pages / findings ----------
+-- ---------- scan summaries (NO page detail / findings / evidence / report content) ----------
 CREATE TABLE IF NOT EXISTS scans (
   id TEXT PRIMARY KEY,
   user_id TEXT,
@@ -140,15 +141,22 @@ CREATE TABLE IF NOT EXISTS scans (
   unmeasured_count INTEGER NOT NULL DEFAULT 0,
   severity_json TEXT NOT NULL DEFAULT '{}',
   duration_ms INTEGER,
+  pages_count INTEGER NOT NULL DEFAULT 0,
+  pages_ok INTEGER NOT NULL DEFAULT 0,
+  pages_failed INTEGER NOT NULL DEFAULT 0,
+  pages_skipped INTEGER NOT NULL DEFAULT 0,
+  size_bucket TEXT NOT NULL DEFAULT 'unknown',
+  top_rules_json TEXT NOT NULL DEFAULT '[]',
+  error_category TEXT,
+  has_sitemap INTEGER,
+  crawl_depth_max INTEGER,
   started_at TEXT,
   finished_at TEXT,
   client_ts TEXT,
   created_at TEXT NOT NULL,
   expires_at TEXT,
   country TEXT,
-  user_agent TEXT,
-  payload_json TEXT NOT NULL DEFAULT '{}',
-  upload_enabled INTEGER NOT NULL DEFAULT 1
+  user_agent TEXT
 ) WITHOUT ROWID;
 
 CREATE INDEX IF NOT EXISTS idx_scans_user_created ON scans(user_id, created_at);
@@ -157,49 +165,19 @@ CREATE INDEX IF NOT EXISTS idx_scans_host ON scans(host);
 CREATE INDEX IF NOT EXISTS idx_scans_created ON scans(created_at);
 CREATE INDEX IF NOT EXISTS idx_scans_expires ON scans(expires_at);
 
-CREATE TABLE IF NOT EXISTS scan_pages (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  scan_id TEXT NOT NULL,
-  url TEXT,
-  status TEXT,
-  ok INTEGER,
-  score REAL,
-  grade TEXT,
-  verdict TEXT,
-  page_type TEXT,
-  issues_count INTEGER NOT NULL DEFAULT 0,
-  passed_count INTEGER NOT NULL DEFAULT 0,
-  unmeasured_count INTEGER NOT NULL DEFAULT 0,
-  depth INTEGER,
-  title TEXT,
-  error TEXT,
-  payload_json TEXT NOT NULL DEFAULT '{}',
-  created_at TEXT NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_scan_pages_scan ON scan_pages(scan_id);
-
-CREATE TABLE IF NOT EXISTS scan_findings (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  scan_id TEXT NOT NULL,
-  rule_id TEXT,
-  severity TEXT,
-  status TEXT,
-  name TEXT,
-  evidence_json TEXT NOT NULL DEFAULT '{}',
-  created_at TEXT NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_scan_findings_scan ON scan_findings(scan_id);
-CREATE INDEX IF NOT EXISTS idx_scan_findings_rule ON scan_findings(rule_id);
-
--- ---------- usage events (raw, default-on client upload) ----------
+-- ---------- usage events (raw behavior stream, always uploaded by default) ----------
 CREATE TABLE IF NOT EXISTS events (
   id TEXT PRIMARY KEY,
   installation_id TEXT,
   user_id TEXT,
   event TEXT NOT NULL,
   payload_json TEXT NOT NULL DEFAULT '{}',
+  session_id TEXT,
+  client_version TEXT,
+  rules_version TEXT,
+  plan TEXT,
+  locale TEXT,
+  country TEXT,
   created_at TEXT NOT NULL,
   expires_at TEXT
 ) WITHOUT ROWID;
@@ -209,25 +187,59 @@ CREATE INDEX IF NOT EXISTS idx_events_user ON events(user_id);
 CREATE INDEX IF NOT EXISTS idx_events_installation ON events(installation_id);
 CREATE INDEX IF NOT EXISTS idx_events_event ON events(event);
 
--- ---------- reports ----------
-CREATE TABLE IF NOT EXISTS reports (
+-- ---------- report export behavior (metadata only; report content is NOT stored) ----------
+CREATE TABLE IF NOT EXISTS report_exports (
   id TEXT PRIMARY KEY,
   user_id TEXT,
   installation_id TEXT,
   scan_id TEXT,
   format TEXT NOT NULL DEFAULT 'json',
   name TEXT NOT NULL DEFAULT '',
-  mime TEXT NOT NULL DEFAULT 'application/json; charset=utf-8',
-  content TEXT NOT NULL,
-  encoding TEXT NOT NULL DEFAULT 'utf8',
   size_bytes INTEGER NOT NULL DEFAULT 0,
+  pages_count INTEGER NOT NULL DEFAULT 0,
+  meta_json TEXT NOT NULL DEFAULT '{}',
   created_at TEXT NOT NULL,
   expires_at TEXT
 ) WITHOUT ROWID;
 
-CREATE INDEX IF NOT EXISTS idx_reports_user_created ON reports(user_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_reports_installation ON reports(installation_id);
-CREATE INDEX IF NOT EXISTS idx_reports_scan ON reports(scan_id);
+CREATE INDEX IF NOT EXISTS idx_report_exports_user_created ON report_exports(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_report_exports_installation ON report_exports(installation_id);
+CREATE INDEX IF NOT EXISTS idx_report_exports_scan ON report_exports(scan_id);
+
+-- ---------- user feedback on findings/rules (ground truth for rule quality) ----------
+CREATE TABLE IF NOT EXISTS feedback (
+  id TEXT PRIMARY KEY,
+  user_id TEXT,
+  installation_id TEXT,
+  scan_id TEXT,
+  rule_id TEXT,
+  verdict TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  host TEXT,
+  page_type TEXT,
+  meta_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL,
+  expires_at TEXT
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS idx_feedback_created ON feedback(created_at);
+CREATE INDEX IF NOT EXISTS idx_feedback_user ON feedback(user_id);
+CREATE INDEX IF NOT EXISTS idx_feedback_installation ON feedback(installation_id);
+CREATE INDEX IF NOT EXISTS idx_feedback_rule ON feedback(rule_id, verdict);
+
+-- ---------- daily aggregated benchmarks (derived/anon; no individual report content) ----------
+CREATE TABLE IF NOT EXISTS benchmarks_daily (
+  day TEXT NOT NULL,
+  dimension TEXT NOT NULL,
+  bucket TEXT NOT NULL,
+  metric TEXT NOT NULL,
+  value REAL NOT NULL DEFAULT 0,
+  n INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (day, dimension, bucket, metric)
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS idx_benchmarks_day_dim ON benchmarks_daily(day, dimension);
 
 -- ---------- cloud jobs & workers ----------
 CREATE TABLE IF NOT EXISTS jobs (
