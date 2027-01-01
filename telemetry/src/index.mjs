@@ -1,0 +1,1665 @@
+/**
+ * IndexGuard backend Worker (Cloudflare Worker + D1)
+ *
+ * Legacy endpoints retained:
+ *   /health, /event, /stats, /license/plans, /license/verify, /admin/license/*
+ *
+ * Full data platform API (v1):
+ *   installations, auth, scan/event/report ingestion (upload-by-default), projects/sites,
+ *   scan history, jobs, worker registration/claim/complete, admin overview.
+ *
+ * Data policy:
+ *   - Scan data, URLs, findings, pages, reports and usage events are stored by default
+ *     when a client uploads them; clients expose an opt-out switch.
+ *   - Credentials (passwords, session tokens, installation tokens, worker tokens) are
+ *     stored only as hashes where applicable. Page cookies / login sessions are never stored here.
+ */
+
+const SERVICE = 'indexguard-api';
+const SCHEMA_VERSION = 'indexguard.api.v1';
+
+const ALLOWED_EVENTS = new Set(['scan', 'opt_in', 'export']);
+const PAGE_TYPES = new Set(['website', 'landing', 'game', 'tool', 'unknown']);
+const GRADES = new Set(['A', 'B', 'C', 'D', '']);
+const VERDICTS = new Set(['ADMIT', 'REVIEW', 'REJECT', '']);
+const DURATION_BUCKETS = new Set(['<1s', '1-3s', '3-10s', '>10s', 'unknown']);
+const SCORE_BANDS = new Set(['0-49', '50-64', '65-79', '80-100', 'unknown']);
+const OVERRIDE_BUCKETS = new Set(['0', '1-3', '4-10', '>10']);
+const RULE_RE = /^R-[A-Z0-9-]{1,24}$/;
+const VERSION_RE = /^[0-9A-Za-z._-]{1,24}$/;
+const ID_RE = /^[A-Za-z0-9._:-]{1,100}$/;
+const LICENSE_KEY_RE = /^IG1(?:-[A-Z2-9]{4}){6}$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const CLIENT_TYPES = new Set(['userscript', 'extension', 'desktop', 'web', 'api', 'unknown']);
+const SCAN_KINDS = new Set(['single', 'batch', 'site', 'full', 'page', 'api']);
+const REPORT_FORMATS = new Set(['html', 'md', 'json', 'pdf', 'txt']);
+const JOB_STATUSES = new Set(['queued', 'running', 'done', 'partial', 'failed', 'cancelled']);
+
+// Retention is intentionally long by default ("retain as much as possible").
+const LICENSE_PLANS = {
+  free: {
+    id: 'free',
+    name: 'Community',
+    features: ['single_page_scan', 'rules_56', 'thresholds_43', 'gdir', 'report_html', 'report_md', 'report_json', 'telemetry_opt_in', 'cloud_history'],
+    limits: { batchUrls: 1, sites: 1, retentionDays: 3650, teamMembers: 1 },
+  },
+  pro: {
+    id: 'pro',
+    name: 'Pro',
+    features: ['single_page_scan', 'rules_56', 'thresholds_43', 'gdir', 'report_html', 'report_md', 'report_json', 'telemetry_opt_in', 'cloud_history', 'batch_scan', 'site_crawl', 'scheduled_scan', 'pdf_report', 'unlimited_history', 'priority_support'],
+    limits: { batchUrls: 100, sites: 5, retentionDays: 36500, teamMembers: 1 },
+  },
+  team: {
+    id: 'team',
+    name: 'Team',
+    features: ['single_page_scan', 'rules_56', 'thresholds_43', 'gdir', 'report_html', 'report_md', 'report_json', 'telemetry_opt_in', 'cloud_history', 'batch_scan', 'site_crawl', 'scheduled_scan', 'pdf_report', 'unlimited_history', 'priority_support', 'projects', 'team_members', 'shared_reports', 'alerts', 'api_access'],
+    limits: { batchUrls: 1000, sites: 50, retentionDays: 36500, teamMembers: 10 },
+  },
+  enterprise: {
+    id: 'enterprise',
+    name: 'Enterprise',
+    features: ['single_page_scan', 'rules_56', 'thresholds_43', 'gdir', 'report_html', 'report_md', 'report_json', 'telemetry_opt_in', 'cloud_history', 'batch_scan', 'site_crawl', 'scheduled_scan', 'pdf_report', 'unlimited_history', 'priority_support', 'projects', 'team_members', 'shared_reports', 'alerts', 'api_access', 'private_deploy', 'sso', 'audit_log', 'custom_rules', 'sla'],
+    limits: { batchUrls: 10000, sites: 1000, retentionDays: 36500, teamMembers: 1000 },
+  },
+};
+const PAID_PLANS = new Set(['pro', 'team', 'enterprise']);
+const LICENSE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const DEFAULT_RETENTION_DAYS = LICENSE_PLANS.free.limits.retentionDays;
+
+// ---------- helpers ----------
+
+function corsHeaders() {
+  return {
+    'access-control-allow-origin': '*',
+    'access-control-allow-methods': 'GET, POST, PATCH, PUT, DELETE, OPTIONS',
+    'access-control-allow-headers': 'content-type, authorization',
+    'cache-control': 'no-store',
+  };
+}
+
+function json(data, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { 'content-type': 'application/json; charset=utf-8', ...corsHeaders(), ...extraHeaders },
+  });
+}
+
+function nowIso() { return new Date().toISOString(); }
+
+function addDays(iso, days) {
+  const ms = Date.parse(iso);
+  return new Date((Number.isFinite(ms) ? ms : Date.now()) + Number(days || 0) * 86400000).toISOString();
+}
+
+function randomHex(bytes = 32) {
+  const arr = new Uint8Array(bytes);
+  crypto.getRandomValues(arr);
+  return [...arr].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function hexToBytes(hex) {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16);
+  return out;
+}
+
+function toHex(buf) {
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function sha256Hex(text) {
+  const bytes = new TextEncoder().encode(String(text));
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return toHex(digest);
+}
+
+async function pbkdf2Hex(password, saltHex, iterations) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(String(password)), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({
+    name: 'PBKDF2',
+    salt: hexToBytes(saltHex),
+    iterations,
+    hash: 'SHA-256',
+  }, key, 256);
+  return toHex(bits);
+}
+
+async function hashPassword(password) {
+  const salt = randomHex(16);
+  const iterations = 100000;
+  const hash = await pbkdf2Hex(password, salt, iterations);
+  return `pbkdf2$${iterations}$${salt}$${hash}`;
+}
+
+async function verifyPassword(password, stored) {
+  const parts = String(stored || '').split('$');
+  if (parts.length !== 4 || parts[0] !== 'pbkdf2') return false;
+  const iterations = Number(parts[1]) || 100000;
+  const actual = await pbkdf2Hex(password, parts[2], iterations);
+  return timingSafeEqual(actual, parts[3]);
+}
+
+function timingSafeEqual(a, b) {
+  const x = String(a || '');
+  const y = String(b || '');
+  if (x.length !== y.length) return false;
+  let diff = 0;
+  for (let i = 0; i < x.length; i++) diff |= x.charCodeAt(i) ^ y.charCodeAt(i);
+  return diff === 0;
+}
+
+function cleanString(value, allowed, fallback = 'unknown') {
+  return typeof value === 'string' && allowed.has(value) ? value : fallback;
+}
+
+function cleanVersion(value) {
+  return typeof value === 'string' && VERSION_RE.test(value) ? value : 'unknown';
+}
+
+function cleanBool(value) {
+  return value === true ? 'true' : value === false ? 'false' : 'unknown';
+}
+
+function cleanInt(value, min, max) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(min, Math.min(max, Math.round(n)));
+}
+
+function cleanText(value, max = 2048) {
+  return typeof value === 'string' ? value.trim().slice(0, max) : '';
+}
+
+function cleanId(value) {
+  return typeof value === 'string' && ID_RE.test(value) ? value : '';
+}
+
+function safeJson(value, fallback = null) {
+  if (value && typeof value === 'object') return value;
+  if (typeof value !== 'string' || !value) return fallback;
+  try { return JSON.parse(value); } catch { return fallback; }
+}
+
+function jsonText(value, max = 16000) {
+  try {
+    const t = JSON.stringify(value);
+    return t.length > max ? t.slice(0, max) : t;
+  } catch { return '{}'; }
+}
+
+function hostFromUrl(value) {
+  try { return new URL(value).hostname.toLowerCase().slice(0, 255); } catch { return ''; }
+}
+
+function originFromUrl(value) {
+  try { const u = new URL(value); return `${u.protocol}//${u.host}`.slice(0, 500); } catch { return ''; }
+}
+
+async function readJsonBody(request, maxBytes = 1024 * 1024) {
+  const len = Number(request.headers.get('content-length') || 0);
+  if (Number.isFinite(len) && len > maxBytes) {
+    return { error: json({ ok: false, error: 'payload_too_large', maxBytes }, 413) };
+  }
+  const text = await request.text();
+  if (text.length > maxBytes) {
+    return { error: json({ ok: false, error: 'payload_too_large', maxBytes }, 413) };
+  }
+  try {
+    return { data: JSON.parse(text || '{}') };
+  } catch {
+    return { error: json({ ok: false, error: 'invalid_json' }, 400) };
+  }
+}
+
+function publicPlan(planId) {
+  const plan = LICENSE_PLANS[planId] || LICENSE_PLANS.free;
+  return { id: plan.id, name: plan.name, features: [...plan.features], limits: { ...plan.limits } };
+}
+
+function retentionDaysForPlan(planId) {
+  const plan = LICENSE_PLANS[planId] || LICENSE_PLANS.free;
+  return Number(plan.limits.retentionDays) || DEFAULT_RETENTION_DAYS;
+}
+
+function publicUser(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    email: row.email,
+    name: row.name || '',
+    plan: row.plan || 'free',
+    status: row.status || 'active',
+    settings: safeJson(row.settings_json, {}) || {},
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    lastLoginAt: row.last_login_at || null,
+  };
+}
+
+// ---------- legacy anonymous telemetry (kept for existing clients) ----------
+
+function normalizeTelemetry(body) {
+  if (!body || typeof body !== 'object') return null;
+  const event = typeof body.event === 'string' && ALLOWED_EVENTS.has(body.event) ? body.event : null;
+  if (!event) return null;
+  const out = {
+    v: 1,
+    event,
+    scriptVersion: cleanVersion(body.scriptVersion),
+    rulesVersion: cleanVersion(body.rulesVersion),
+  };
+  if (event === 'scan') {
+    out.ok = body.ok === true;
+    out.pageType = cleanString(body.pageType, PAGE_TYPES);
+    out.grade = cleanString(body.grade, GRADES, '');
+    out.verdict = cleanString(body.verdict, VERDICTS, '');
+    out.scoreBand = cleanString(body.scoreBand, SCORE_BANDS);
+    out.durationBucket = cleanString(body.durationBucket, DURATION_BUCKETS);
+    out.issueCount = cleanInt(body.issueCount, 0, 200);
+    out.severeCount = cleanInt(body.severeCount, 0, 200);
+    out.passedCount = cleanInt(body.passedCount, 0, 200);
+    out.unmeasuredCount = cleanInt(body.unmeasuredCount, 0, 200);
+    out.thresholdOverrides = cleanString(body.thresholdOverrides, OVERRIDE_BUCKETS, '0');
+    out.hasCustomThresholds = cleanBool(body.hasCustomThresholds);
+    out.ruleIds = Array.isArray(body.ruleIds)
+      ? [...new Set(body.ruleIds.filter((x) => typeof x === 'string' && RULE_RE.test(x)))].slice(0, 80)
+      : [];
+  } else if (event === 'export') {
+    out.format = cleanString(body.format, new Set(['html', 'md', 'json']), 'unknown');
+  }
+  return out;
+}
+
+function metric(db, day, name, value) {
+  return db.prepare(
+    'INSERT INTO daily(day, metric, value, n) VALUES(?,?,?,1) ON CONFLICT(day,metric,value) DO UPDATE SET n=n+1'
+  ).bind(day, name, String(value));
+}
+
+function total(db, name, amount = 1) {
+  return db.prepare(
+    'INSERT INTO totals(name, n) VALUES(?, ?) ON CONFLICT(name) DO UPDATE SET n=n+excluded.n'
+  ).bind(name, amount);
+}
+
+async function handleLegacyEvent(request, env) {
+  const text = await request.text();
+  if (text.length > 4096) return json({ ok: false, error: 'payload_too_large' }, 413);
+  let parsed;
+  try { parsed = JSON.parse(text); } catch { return json({ ok: false, error: 'invalid_json' }, 400); }
+  const ev = normalizeTelemetry(parsed);
+  if (!ev) return json({ ok: false, error: 'invalid_event' }, 400);
+
+  const day = new Date().toISOString().slice(0, 10);
+  const stmts = [];
+  if (ev.event === 'scan') {
+    stmts.push(env.DB.prepare(
+      `INSERT INTO daily_totals(day, scans, scan_ok, scan_fail, opt_ins, exports)
+       VALUES(?, 1, ?, ?, 0, 0)
+       ON CONFLICT(day) DO UPDATE SET
+         scans=scans+excluded.scans,
+         scan_ok=scan_ok+excluded.scan_ok,
+         scan_fail=scan_fail+excluded.scan_fail`
+    ).bind(day, ev.ok ? 1 : 0, ev.ok ? 0 : 1));
+    stmts.push(total(env.DB, 'scans', 1));
+    stmts.push(total(env.DB, ev.ok ? 'scans_ok' : 'scans_fail', 1));
+    stmts.push(metric(env.DB, day, 'pageType', ev.pageType));
+    stmts.push(metric(env.DB, day, 'scriptVersion', ev.scriptVersion));
+    stmts.push(metric(env.DB, day, 'rulesVersion', ev.rulesVersion));
+    stmts.push(metric(env.DB, day, 'grade', ev.grade || 'unknown'));
+    stmts.push(metric(env.DB, day, 'verdict', ev.verdict || 'none'));
+    stmts.push(metric(env.DB, day, 'scoreBand', ev.scoreBand));
+    stmts.push(metric(env.DB, day, 'durationBucket', ev.durationBucket));
+    stmts.push(metric(env.DB, day, 'hasCustomThresholds', ev.hasCustomThresholds));
+    stmts.push(metric(env.DB, day, 'thresholdOverridesBucket', ev.thresholdOverrides));
+    if (!ev.ok) stmts.push(metric(env.DB, day, 'scanFail', 'true'));
+    for (const ruleId of ev.ruleIds) {
+      stmts.push(env.DB.prepare(
+        'INSERT INTO rule_hits(day, rule_id, n) VALUES(?,?,1) ON CONFLICT(day,rule_id) DO UPDATE SET n=n+1'
+      ).bind(day, ruleId));
+    }
+  } else if (ev.event === 'opt_in') {
+    stmts.push(env.DB.prepare(
+      `INSERT INTO daily_totals(day, scans, scan_ok, scan_fail, opt_ins, exports)
+       VALUES(?, 0, 0, 0, 1, 0)
+       ON CONFLICT(day) DO UPDATE SET opt_ins=opt_ins+1`
+    ).bind(day));
+    stmts.push(total(env.DB, 'opt_ins', 1));
+    stmts.push(metric(env.DB, day, 'scriptVersion', ev.scriptVersion));
+    stmts.push(metric(env.DB, day, 'optInVersion', ev.scriptVersion));
+  } else if (ev.event === 'export') {
+    stmts.push(env.DB.prepare(
+      `INSERT INTO daily_totals(day, scans, scan_ok, scan_fail, opt_ins, exports)
+       VALUES(?, 0, 0, 0, 0, 1)
+       ON CONFLICT(day) DO UPDATE SET exports=exports+1`
+    ).bind(day));
+    stmts.push(total(env.DB, 'exports', 1));
+    stmts.push(metric(env.DB, day, 'scriptVersion', ev.scriptVersion));
+    stmts.push(metric(env.DB, day, 'exportFormat', ev.format));
+  }
+  await runChunks(env, stmts, 50);
+  return json({ ok: true });
+}
+
+async function handleLegacyStats(request, env) {
+  const expected = env.STATS_TOKEN || '';
+  const auth = request.headers.get('authorization') || '';
+  if (!expected && !env.ADMIN_OPEN) return json({ ok: false, error: 'stats_not_configured' }, 503);
+  if (expected && auth !== `Bearer ${expected}`) return json({ ok: false, error: 'unauthorized' }, 401);
+
+  const [totals, days, rules, breakdown] = await Promise.all([
+    env.DB.prepare('SELECT name, n FROM totals ORDER BY name').all(),
+    env.DB.prepare('SELECT day, scans, scan_ok, scan_fail, opt_ins, exports FROM daily_totals ORDER BY day DESC LIMIT 60').all(),
+    env.DB.prepare('SELECT rule_id, SUM(n) AS n FROM rule_hits GROUP BY rule_id ORDER BY n DESC LIMIT 40').all(),
+    env.DB.prepare("SELECT metric, value, SUM(n) AS n FROM daily WHERE metric IN ('pageType','grade','verdict','scoreBand','durationBucket','scriptVersion','hasCustomThresholds','thresholdOverridesBucket','exportFormat') GROUP BY metric, value ORDER BY metric ASC, n DESC").all(),
+  ]);
+  const byMetric = {};
+  for (const row of breakdown.results || []) {
+    if (!byMetric[row.metric]) byMetric[row.metric] = [];
+    byMetric[row.metric].push({ value: row.value, n: row.n });
+  }
+  return json({
+    ok: true,
+    schema: 'indexguard.telemetry.stats/v1',
+    generatedAt: nowIso(),
+    totals: Object.fromEntries((totals.results || []).map((r) => [r.name, r.n])),
+    daily: days.results || [],
+    topRules: rules.results || [],
+    breakdown: byMetric,
+  });
+}
+
+// ---------- licensing ----------
+
+function normalizeLicenseKey(value) {
+  return String(value || '').trim().toUpperCase();
+}
+
+function randomLicenseKey() {
+  const chars = new Uint8Array(24);
+  crypto.getRandomValues(chars);
+  const body = [...chars].map((n) => LICENSE_ALPHABET[n % LICENSE_ALPHABET.length]).join('');
+  const groups = body.match(/.{4}/g) || [];
+  return `IG1-${groups.join('-')}`;
+}
+
+function licenseAdminAuthorized(request, env) {
+  const expected = env.LICENSE_ADMIN_TOKEN || '';
+  if (!expected) return false;
+  return (request.headers.get('authorization') || '') === `Bearer ${expected}`;
+}
+
+function statsAdminAuthorized(request, env) {
+  const expected = env.STATS_TOKEN || '';
+  if (!expected) return false;
+  return (request.headers.get('authorization') || '') === `Bearer ${expected}`;
+}
+
+function handleLicensePlans() {
+  return json({
+    ok: true,
+    schema: 'indexguard.license.plans/v1',
+    dataUploadDefault: true,
+    plans: ['free', 'pro', 'team', 'enterprise'].map(publicPlan),
+  });
+}
+
+async function handleLicenseVerify(request, env) {
+  const { data: body, error } = await readJsonBody(request, 1024 * 4);
+  if (error) return error;
+  const key = normalizeLicenseKey(body && body.key);
+  if (!LICENSE_KEY_RE.test(key)) return json({ ok: false, error: 'invalid_key_format' }, 400);
+  const keyHash = await sha256Hex(key);
+  const row = await env.DB.prepare(
+    'SELECT plan, label, expires_at, revoked FROM licenses WHERE key_hash = ?'
+  ).bind(keyHash).first();
+  if (!row) return json({ ok: false, error: 'invalid_license' }, 401);
+  if (Number(row.revoked) !== 0) return json({ ok: false, error: 'revoked' }, 403);
+  if (row.expires_at && Date.parse(row.expires_at) < Date.now()) return json({ ok: false, error: 'expired' }, 403);
+  const plan = publicPlan(PAID_PLANS.has(row.plan) ? row.plan : 'pro');
+  const verifiedAt = nowIso();
+  await env.DB.prepare('UPDATE licenses SET last_verified_at = ? WHERE key_hash = ?').bind(verifiedAt, keyHash).run();
+  return json({
+    ok: true,
+    schema: 'indexguard.license.verify/v1',
+    plan: plan.id,
+    planName: plan.name,
+    label: row.label || '',
+    expiresAt: row.expires_at || null,
+    features: plan.features,
+    limits: plan.limits,
+    verifiedAt,
+  });
+}
+
+async function handleAdminIssue(request, env) {
+  if (!env.LICENSE_ADMIN_TOKEN) return json({ ok: false, error: 'license_admin_not_configured' }, 503);
+  if (!licenseAdminAuthorized(request, env)) return json({ ok: false, error: 'unauthorized' }, 401);
+  const { data: body, error } = await readJsonBody(request, 2048);
+  if (error) return error;
+  const planId = typeof body.plan === 'string' ? body.plan.toLowerCase() : 'pro';
+  if (!PAID_PLANS.has(planId)) return json({ ok: false, error: 'invalid_plan' }, 400);
+  const days = body.days === null || body.days === 0 ? null : Math.max(1, Math.min(36500, Number(body.days) || 365));
+  const label = typeof body.label === 'string' ? body.label.slice(0, 80) : '';
+  const issuedAt = nowIso();
+  const expiresAt = days === null ? null : addDays(issuedAt, days);
+  const key = randomLicenseKey();
+  const keyHash = await sha256Hex(key);
+  await env.DB.prepare(
+    'INSERT INTO licenses(key_hash, plan, label, issued_at, expires_at, revoked) VALUES(?,?,?,?,?,0)'
+  ).bind(keyHash, planId, label, issuedAt, expiresAt).run();
+  return json({
+    ok: true,
+    schema: 'indexguard.license.issue/v1',
+    licenseKey: key,
+    plan: planId,
+    label,
+    issuedAt,
+    expiresAt,
+  });
+}
+
+async function handleAdminRevoke(request, env) {
+  if (!env.LICENSE_ADMIN_TOKEN) return json({ ok: false, error: 'license_admin_not_configured' }, 503);
+  if (!licenseAdminAuthorized(request, env)) return json({ ok: false, error: 'unauthorized' }, 401);
+  const { data: body, error } = await readJsonBody(request, 2048);
+  if (error) return error;
+  const key = normalizeLicenseKey(body && body.key);
+  if (!LICENSE_KEY_RE.test(key)) return json({ ok: false, error: 'invalid_key_format' }, 400);
+  const keyHash = await sha256Hex(key);
+  const result = await env.DB.prepare('UPDATE licenses SET revoked = 1 WHERE key_hash = ?').bind(keyHash).run();
+  if (!result.meta || !result.meta.changes) return json({ ok: false, error: 'not_found' }, 404);
+  return json({ ok: true, revoked: true });
+}
+
+// ---------- auth helpers ----------
+
+async function createSession(env, userId) {
+  const token = `igs_${randomHex(32)}`;
+  const tokenHash = await sha256Hex(token);
+  const createdAt = nowIso();
+  const expiresAt = addDays(createdAt, 30);
+  await env.DB.prepare(
+    'INSERT INTO sessions(token_hash, user_id, created_at, expires_at) VALUES(?,?,?,?)'
+  ).bind(tokenHash, userId, createdAt, expiresAt).run();
+  return { token, expiresAt, tokenHash };
+}
+
+async function resolveAuth(request, env) {
+  const header = request.headers.get('authorization') || '';
+  if (!/^Bearer\s+/i.test(header)) return null;
+  const token = header.replace(/^Bearer\s+/i, '').trim();
+  if (!token) return null;
+  const hash = await sha256Hex(token);
+
+  if (token.startsWith('igs_')) {
+    const row = await env.DB.prepare(
+      `SELECT u.id, u.email, u.password_hash, u.name, u.plan, u.status, u.settings_json,
+              u.created_at, u.updated_at, u.last_login_at, s.expires_at AS session_expires_at
+       FROM sessions s JOIN users u ON u.id = s.user_id
+       WHERE s.token_hash = ? LIMIT 1`
+    ).bind(hash).first();
+    if (!row) return null;
+    if (Date.parse(row.session_expires_at) < Date.now()) {
+      await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(hash).run();
+      return null;
+    }
+    if (row.status && row.status !== 'active') return null;
+    return { type: 'user', tokenHash: hash, user: row };
+  }
+  if (token.startsWith('igi_')) {
+    const row = await env.DB.prepare('SELECT * FROM installations WHERE token_hash = ? LIMIT 1').bind(hash).first();
+    if (!row) return null;
+    return { type: 'installation', tokenHash: hash, installation: row };
+  }
+  if (token.startsWith('igw_')) {
+    const row = await env.DB.prepare('SELECT * FROM workers WHERE token_hash = ? LIMIT 1').bind(hash).first();
+    if (!row) return null;
+    return { type: 'worker', tokenHash: hash, worker: row };
+  }
+  return null;
+}
+
+function authUserId(auth) {
+  if (!auth) return null;
+  if (auth.type === 'user') return auth.user.id;
+  if (auth.type === 'installation') return auth.installation.user_id || null;
+  if (auth.type === 'worker') return auth.worker.user_id || null;
+  return null;
+}
+
+function authInstallationId(auth) {
+  return auth && auth.type === 'installation' ? auth.installation.id : null;
+}
+
+async function requireUserAuth(request, env) {
+  const auth = await resolveAuth(request, env);
+  if (!auth) return { error: json({ ok: false, error: 'auth_required' }, 401) };
+  if (auth.type !== 'user') return { error: json({ ok: false, error: 'user_auth_required' }, 401) };
+  return { auth };
+}
+
+async function requireAnyAuth(request, env) {
+  const auth = await resolveAuth(request, env);
+  if (!auth) return { error: json({ ok: false, error: 'auth_required' }, 401) };
+  return { auth };
+}
+
+async function getUserPlan(env, userId) {
+  if (!userId) return 'free';
+  const row = await env.DB.prepare('SELECT plan FROM users WHERE id = ? LIMIT 1').bind(userId).first();
+  return row && row.plan ? row.plan : 'free';
+}
+
+async function userIdOwnsInstallation(env, userId, installationId) {
+  if (!userId || !installationId) return false;
+  const row = await env.DB.prepare('SELECT id FROM installations WHERE id = ? AND user_id = ? LIMIT 1').bind(installationId, userId).first();
+  return !!row;
+}
+
+async function runChunks(env, statements, chunkSize = 50) {
+  for (let i = 0; i < statements.length; i += chunkSize) {
+    await env.DB.batch(statements.slice(i, i + chunkSize));
+  }
+}
+
+// ---------- projects / sites helpers ----------
+
+async function ensureDefaultProject(env, userId, now) {
+  let row = await env.DB.prepare('SELECT * FROM projects WHERE user_id = ? ORDER BY created_at ASC LIMIT 1').bind(userId).first();
+  if (row) return row;
+  const id = `prj_${crypto.randomUUID()}`;
+  await env.DB.prepare(
+    'INSERT INTO projects(id, user_id, name, description, created_at, updated_at) VALUES(?,?,?,?,?,?)'
+  ).bind(id, userId, '默认项目', '', now, now).run();
+  return { id, user_id: userId, name: '默认项目', description: '', created_at: now, updated_at: now };
+}
+
+async function ensureSiteForUser(env, userId, scanUrl, host, now) {
+  if (!userId || !host) return null;
+  let site = await env.DB.prepare('SELECT * FROM sites WHERE user_id = ? AND host = ? ORDER BY created_at ASC LIMIT 1').bind(userId, host).first();
+  if (site) {
+    await env.DB.prepare('UPDATE sites SET last_scanned_at = ?, updated_at = ? WHERE id = ?').bind(now, now, site.id).run();
+    return site;
+  }
+  const project = await ensureDefaultProject(env, userId, now);
+  const id = `site_${crypto.randomUUID()}`;
+  const name = host;
+  const siteUrl = originFromUrl(scanUrl) || scanUrl || '';
+  await env.DB.prepare(
+    `INSERT INTO sites(id, project_id, user_id, name, url, host, settings_json, created_at, updated_at, last_scanned_at)
+     VALUES(?,?,?,?,?,?,?,?,?,?)`
+  ).bind(id, project.id, userId, name, siteUrl, host, '{}', now, now, now).run();
+  return { id, project_id: project.id, user_id: userId, name, url: siteUrl, host };
+}
+
+// ---------- v1: meta / installations ----------
+
+async function handleMeta(env) {
+  const plans = Object.keys(LICENSE_PLANS).map((id) => publicPlan(id));
+  return json({
+    ok: true,
+    service: SERVICE,
+    schema: SCHEMA_VERSION,
+    dataUploadDefault: true,
+    retention: { defaultDays: DEFAULT_RETENTION_DAYS, byPlan: Object.fromEntries(plans.map((p) => [p.id, p.limits.retentionDays])) },
+    uploads: {
+      installations: '/v1/installations/register',
+      scan: '/v1/ingest/scan',
+      events: '/v1/ingest/events',
+      reports: '/v1/reports',
+      heartbeat: '/v1/installations/heartbeat',
+    },
+    auth: { user: 'Bearer igs_...', installation: 'Bearer igi_...', worker: 'Bearer igw_...' },
+    endpoints: {
+      auth: { register: '/v1/auth/register', login: '/v1/auth/login', me: '/v1/auth/me', logout: '/v1/auth/logout' },
+      scans: '/v1/scans', projects: '/v1/projects', sites: '/v1/sites', jobs: '/v1/jobs',
+      workers: { register: '/v1/workers/register', claim: '/v1/workers/claim', heartbeat: '/v1/workers/heartbeat', complete: '/v1/workers/complete' },
+      admin: { overview: '/admin/overview', users: '/admin/users', scans: '/admin/scans', stats: '/stats' },
+    },
+    plans,
+  });
+}
+
+async function handleInstallRegister(request, env) {
+  const { data, error } = await readJsonBody(request, 64 * 1024);
+  if (error) return error;
+  const client = (data.client && typeof data.client === 'object') ? data.client : data;
+  const now = nowIso();
+  const id = `inst_${crypto.randomUUID()}`;
+  const token = `igi_${randomHex(32)}`;
+  const tokenHash = await sha256Hex(token);
+  const clientType = CLIENT_TYPES.has(client.type) ? client.type : 'unknown';
+  const uploadEnabled = (data.uploadEnabled === false || client.uploadEnabled === false) ? 0 : 1;
+  const retentionDays = DEFAULT_RETENTION_DAYS;
+  await env.DB.prepare(
+    `INSERT INTO installations(id, token_hash, user_id, client_type, client_version, rules_version, locale, platform, timezone, user_agent, upload_enabled, settings_json, created_at, last_seen_at)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+  ).bind(
+    id, tokenHash, null, clientType, cleanVersion(client.version), cleanVersion(client.rulesVersion),
+    cleanText(client.locale || client.language, 32), cleanText(client.platform || client.os, 80),
+    cleanText(client.timezone, 80), cleanText(client.userAgent || request.headers.get('user-agent'), 500),
+    uploadEnabled, '{}', now, now
+  ).run();
+  return json({
+    ok: true,
+    installationId: id,
+    installToken: token,
+    uploadEnabled: uploadEnabled === 1,
+    dataUploadDefault: true,
+    retentionDays,
+    expiresAt: addDays(now, retentionDays),
+    upload: { scan: '/v1/ingest/scan', events: '/v1/ingest/events', reports: '/v1/reports', heartbeat: '/v1/installations/heartbeat' },
+  }, 201);
+}
+
+async function handleInstallHeartbeat(request, env) {
+  const auth = await resolveAuth(request, env);
+  if (!auth) return json({ ok: false, error: 'auth_required' }, 401);
+  const { data, error } = await readJsonBody(request, 32 * 1024);
+  if (error) return error;
+  const now = nowIso();
+  const client = (data.client && typeof data.client === 'object') ? data.client : data;
+  if (auth.type === 'installation') {
+    const inst = auth.installation;
+    await env.DB.prepare(
+      `UPDATE installations SET client_version = COALESCE(NULLIF(?, ''), client_version),
+        rules_version = COALESCE(NULLIF(?, ''), rules_version), locale = COALESCE(NULLIF(?, ''), locale),
+        platform = COALESCE(NULLIF(?, ''), platform), timezone = COALESCE(NULLIF(?, ''), timezone),
+        user_agent = COALESCE(NULLIF(?, ''), user_agent), upload_enabled = COALESCE(?, upload_enabled),
+        last_seen_at = ?, settings_json = COALESCE(NULLIF(?, ''), settings_json)
+       WHERE id = ?`
+    ).bind(
+      cleanText(client.version, 24), cleanText(client.rulesVersion, 24), cleanText(client.locale, 32),
+      cleanText(client.platform, 80), cleanText(client.timezone, 80), cleanText(client.userAgent, 500),
+      typeof data.uploadEnabled === 'boolean' ? (data.uploadEnabled ? 1 : 0) : null,
+      now, data.settings ? jsonText(data.settings, 4000) : '', inst.id
+    ).run();
+    return json({ ok: true, installationId: inst.id, lastSeenAt: now, uploadEnabled: typeof data.uploadEnabled === 'boolean' ? data.uploadEnabled : Number(inst.upload_enabled) === 1 });
+  }
+  if (auth.type === 'user') {
+    if (data.installationId) {
+      if (!(await userIdOwnsInstallation(env, auth.user.id, data.installationId))) return json({ ok: false, error: 'installation_not_found' }, 404);
+      await env.DB.prepare('UPDATE installations SET last_seen_at = ? WHERE id = ?').bind(now, data.installationId).run();
+    }
+    return json({ ok: true, lastSeenAt: now });
+  }
+  return json({ ok: false, error: 'installation_auth_required' }, 401);
+}
+
+// ---------- v1: user auth ----------
+
+async function handleRegister(request, env) {
+  const { data, error } = await readJsonBody(request, 16 * 1024);
+  if (error) return error;
+  const email = cleanText(data.email, 254).toLowerCase();
+  const password = typeof data.password === 'string' ? data.password : '';
+  const name = cleanText(data.name || email.split('@')[0], 80);
+  if (!EMAIL_RE.test(email)) return json({ ok: false, error: 'invalid_email' }, 400);
+  if (password.length < 8 || password.length > 200) return json({ ok: false, error: 'password_too_short', minLength: 8 }, 400);
+  const existing = await env.DB.prepare('SELECT id FROM users WHERE email = ? LIMIT 1').bind(email).first();
+  if (existing) return json({ ok: false, error: 'email_already_registered' }, 409);
+  const now = nowIso();
+  const id = `usr_${crypto.randomUUID()}`;
+  const passwordHash = await hashPassword(password);
+  await env.DB.prepare(
+    `INSERT INTO users(id, email, password_hash, name, plan, status, settings_json, created_at, updated_at, last_login_at)
+     VALUES(?,?,?,?,?,?,?,?,?,?)`
+  ).bind(id, email, passwordHash, name, 'free', 'active', JSON.stringify({ dataUploadEnabled: true }), now, now, now).run();
+  await ensureDefaultProject(env, id, now);
+  const session = await createSession(env, id);
+  const user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(id).first();
+  return json({ ok: true, user: publicUser(user), token: session.token, expiresAt: session.expiresAt }, 201);
+}
+
+async function handleLogin(request, env) {
+  const { data, error } = await readJsonBody(request, 16 * 1024);
+  if (error) return error;
+  const email = cleanText(data.email, 254).toLowerCase();
+  const password = typeof data.password === 'string' ? data.password : '';
+  const row = await env.DB.prepare('SELECT * FROM users WHERE email = ? LIMIT 1').bind(email).first();
+  if (!row || !(await verifyPassword(password, row.password_hash))) {
+    return json({ ok: false, error: 'invalid_credentials' }, 401);
+  }
+  if (row.status && row.status !== 'active') return json({ ok: false, error: 'account_disabled' }, 403);
+  const now = nowIso();
+  await env.DB.prepare('UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?').bind(now, now, row.id).run();
+  const session = await createSession(env, row.id);
+  return json({ ok: true, user: publicUser({ ...row, last_login_at: now }), token: session.token, expiresAt: session.expiresAt });
+}
+
+async function handleAuthMe(request, env) {
+  const { auth, error } = await requireUserAuth(request, env);
+  if (error) return error;
+  return json({ ok: true, user: publicUser(auth.user), plan: publicPlan(auth.user.plan || 'free') });
+}
+
+async function handleLogout(request, env) {
+  const { auth, error } = await requireUserAuth(request, env);
+  if (error) return error;
+  await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(auth.tokenHash).run();
+  return json({ ok: true });
+}
+
+async function handleUpdateMe(request, env) {
+  const { auth, error } = await requireUserAuth(request, env);
+  if (error) return error;
+  const { data, error: bodyErr } = await readJsonBody(request, 16 * 1024);
+  if (bodyErr) return bodyErr;
+  const now = nowIso();
+  const currentSettings = safeJson(auth.user.settings_json, {}) || {};
+  const nextSettings = (data.settings && typeof data.settings === 'object') ? { ...currentSettings, ...data.settings } : currentSettings;
+  if (typeof data.dataUploadEnabled === 'boolean') nextSettings.dataUploadEnabled = data.dataUploadEnabled;
+  const name = typeof data.name === 'string' ? cleanText(data.name, 80) : auth.user.name;
+  await env.DB.prepare('UPDATE users SET name = ?, settings_json = ?, updated_at = ? WHERE id = ?')
+    .bind(name, jsonText(nextSettings, 8000), now, auth.user.id).run();
+  const row = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(auth.user.id).first();
+  return json({ ok: true, user: publicUser(row) });
+}
+
+async function handleMeOverview(request, env) {
+  const { auth, error } = await requireUserAuth(request, env);
+  if (error) return error;
+  const uid = auth.user.id;
+  const [scans, reports, projects, sites, installations, recent] = await Promise.all([
+    env.DB.prepare('SELECT COUNT(*) AS n FROM scans WHERE user_id = ?').bind(uid).first(),
+    env.DB.prepare('SELECT COUNT(*) AS n FROM reports WHERE user_id = ?').bind(uid).first(),
+    env.DB.prepare('SELECT COUNT(*) AS n FROM projects WHERE user_id = ?').bind(uid).first(),
+    env.DB.prepare('SELECT COUNT(*) AS n FROM sites WHERE user_id = ?').bind(uid).first(),
+    env.DB.prepare('SELECT COUNT(*) AS n FROM installations WHERE user_id = ?').bind(uid).first(),
+    env.DB.prepare('SELECT id, kind, url, host, status, score, grade, verdict, issues_count, created_at FROM scans WHERE user_id = ? ORDER BY created_at DESC LIMIT 10').bind(uid).all(),
+  ]);
+  return json({
+    ok: true,
+    user: publicUser(auth.user),
+    plan: publicPlan(auth.user.plan || 'free'),
+    counts: {
+      scans: scans?.n || 0, reports: reports?.n || 0, projects: projects?.n || 0,
+      sites: sites?.n || 0, installations: installations?.n || 0,
+    },
+    recentScans: recent.results || [],
+  });
+}
+
+async function handleClaimInstallation(request, env) {
+  const { auth, error } = await requireUserAuth(request, env);
+  if (error) return error;
+  const { data, error: bodyErr } = await readJsonBody(request, 16 * 1024);
+  if (bodyErr) return bodyErr;
+  const token = cleanText(data.installToken, 200);
+  if (!token) return json({ ok: false, error: 'install_token_required' }, 400);
+  const hash = await sha256Hex(token);
+  const inst = await env.DB.prepare('SELECT * FROM installations WHERE token_hash = ? LIMIT 1').bind(hash).first();
+  if (!inst) return json({ ok: false, error: 'invalid_install_token' }, 404);
+  if (inst.user_id && inst.user_id !== auth.user.id) return json({ ok: false, error: 'installation_already_claimed' }, 409);
+  const now = nowIso();
+  await env.DB.prepare('UPDATE installations SET user_id = ?, last_seen_at = ? WHERE id = ?').bind(auth.user.id, now, inst.id).run();
+  await env.DB.prepare('UPDATE scans SET user_id = ? WHERE installation_id = ?').bind(auth.user.id, inst.id).run();
+  await env.DB.prepare('UPDATE reports SET user_id = ? WHERE installation_id = ?').bind(auth.user.id, inst.id).run();
+  await env.DB.prepare('UPDATE events SET user_id = ? WHERE installation_id = ?').bind(auth.user.id, inst.id).run();
+
+  const hosts = await env.DB.prepare("SELECT DISTINCT host, url FROM scans WHERE installation_id = ? AND host IS NOT NULL AND host != '' LIMIT 200").bind(inst.id).all();
+  for (const row of hosts.results || []) {
+    await ensureSiteForUser(env, auth.user.id, row.url || '', row.host, now);
+  }
+  const linked = await env.DB.prepare('SELECT COUNT(*) AS n FROM scans WHERE installation_id = ?').bind(inst.id).first();
+  return json({ ok: true, installationId: inst.id, claimed: true, linkedScans: linked?.n || 0 });
+}
+
+// ---------- v1: ingestion (default upload) ----------
+
+function normalizeIssue(item) {
+  if (!item || typeof item !== 'object') return null;
+  return {
+    ruleId: cleanText(item.ruleId || item.id || item.rule || '', 64),
+    severity: cleanText(item.severity || '', 16),
+    status: cleanText(item.status || '', 32),
+    name: cleanText(item.name || item.title || '', 300),
+    evidenceJson: jsonText(item, 12000),
+  };
+}
+
+function normalizePage(item) {
+  if (!item || typeof item !== 'object') return null;
+  return {
+    url: cleanText(item.url || '', 2048),
+    status: cleanText(item.status != null ? String(item.status) : (item.error || ''), 200),
+    ok: item.ok === true ? 1 : (item.ok === false ? 0 : null),
+    score: Number.isFinite(Number(item.score)) ? Number(item.score) : null,
+    grade: cleanText(item.grade || '', 4),
+    verdict: cleanText(item.verdict || (item.admission && item.admission.verdict) || '', 16),
+    pageType: cleanText(item.pageType || (item.meta && item.meta.pageType) || '', 32),
+    issuesCount: cleanInt(item.issuesCount ?? item.issues, 0, 1000000),
+    passedCount: cleanInt(item.passedCount ?? item.passed, 0, 1000000),
+    unmeasuredCount: cleanInt(item.unmeasuredCount ?? item.unmeasured ?? item.notMeasured, 0, 1000000),
+    depth: item.depth == null ? null : cleanInt(item.depth, 0, 100),
+    title: cleanText(item.title || '', 500),
+    error: cleanText(item.error || '', 1000),
+    payloadJson: jsonText(item, 20000),
+  };
+}
+
+async function handleIngestScan(request, env) {
+  const { auth, error } = await requireAnyAuth(request, env);
+  if (error) return error;
+  if (auth.type === 'worker' && !auth.worker.user_id) return json({ ok: false, error: 'worker_has_no_user' }, 403);
+  const { data, error: bodyErr } = await readJsonBody(request, 950 * 1024);
+  if (bodyErr) return bodyErr;
+
+  const client = (data.client && typeof data.client === 'object') ? data.client : {};
+  const scan = (data.scan && typeof data.scan === 'object') ? data.scan : data;
+  const scanUrl = cleanText(scan.url || data.url || '', 2048);
+  const pagesInput = Array.isArray(scan.pages) ? scan.pages : (Array.isArray(data.pages) ? data.pages : []);
+  const issuesInput = Array.isArray(scan.issues) ? scan.issues : (Array.isArray(data.issues) ? data.issues : []);
+  const passedInput = Array.isArray(scan.passed) ? scan.passed : (Array.isArray(data.passed) ? data.passed : []);
+  const unmeasuredInput = Array.isArray(scan.unmeasured) ? scan.unmeasured : (Array.isArray(scan.notMeasured) ? scan.notMeasured : (Array.isArray(data.unmeasured) ? data.unmeasured : []));
+  if (!scanUrl && pagesInput.length === 0 && issuesInput.length === 0) {
+    return json({ ok: false, error: 'scan_url_required' }, 400);
+  }
+
+  const now = nowIso();
+  const userId = authUserId(auth);
+  const installationId = authInstallationId(auth) || null;
+  const plan = await getUserPlan(env, userId);
+  const retentionDays = retentionDaysForPlan(plan);
+  const expiresAt = addDays(now, retentionDays);
+
+  let scanId = cleanId(data.scanId || scan.id || data.id || '') || `scan_${crypto.randomUUID()}`;
+  const existing = await env.DB.prepare('SELECT id, user_id, installation_id FROM scans WHERE id = ? LIMIT 1').bind(scanId).first();
+  if (existing) {
+    const sameUser = userId && existing.user_id && existing.user_id === userId;
+    const sameInstall = installationId && existing.installation_id === installationId;
+    if (!sameUser && !sameInstall) scanId = `scan_${crypto.randomUUID()}`;
+  }
+
+  const host = hostFromUrl(scanUrl) || cleanText(scan.host || data.host || '', 255).toLowerCase();
+  let site = null;
+  if (userId && host) site = await ensureSiteForUser(env, userId, scanUrl, host, now);
+
+  const kind = SCAN_KINDS.has(scan.kind || data.kind) ? (scan.kind || data.kind) : 'single';
+  const triggerSource = cleanText(data.trigger || scan.trigger || data.triggerSource || 'upload', 32);
+  const status = cleanText(scan.status || data.status || 'done', 32);
+  const score = Number.isFinite(Number(scan.score)) ? Number(scan.score) : null;
+  const grade = cleanText(scan.grade || '', 4);
+  const verdict = cleanText(scan.verdict || (scan.admission && scan.admission.verdict) || (data.admission && data.admission.verdict) || '', 16);
+  const pageType = cleanText(scan.pageType || (scan.meta && scan.meta.pageType) || '', 32);
+  const issuesCount = cleanInt(scan.issuesCount ?? (scan.counts && scan.counts.issues) ?? issuesInput.length, 0, 1000000);
+  const passedCount = cleanInt(scan.passedCount ?? (scan.counts && scan.counts.passed) ?? passedInput.length, 0, 1000000);
+  const unmeasuredCount = cleanInt(scan.unmeasuredCount ?? (scan.counts && scan.counts.notMeasured) ?? (scan.counts && scan.counts.unmeasured) ?? unmeasuredInput.length, 0, 1000000);
+  const durationMs = Number.isFinite(Number(scan.durationMs ?? data.durationMs)) ? Number(scan.durationMs ?? data.durationMs) : null;
+  const startedAt = cleanText(scan.startedAt || data.startedAt || '', 64) || null;
+  const finishedAt = cleanText(scan.finishedAt || data.finishedAt || scan.completedAt || '', 64) || null;
+  const severityCounts = {};
+  for (const it of issuesInput) {
+    if (!it || typeof it !== 'object') continue;
+    const sev = cleanText(it.severity || 'other', 16) || 'other';
+    severityCounts[sev] = (severityCounts[sev] || 0) + 1;
+  }
+  const payloadJson = jsonText(data, 950000);
+  const userAgent = cleanText(client.userAgent || request.headers.get('user-agent') || '', 500);
+  const country = cleanText(request.headers.get('cf-ipcountry') || '', 8);
+
+  const scanStmt = env.DB.prepare(
+    `INSERT INTO scans(id, user_id, installation_id, project_id, site_id, kind, trigger_source, url, host, status,
+       score, grade, verdict, page_type, rules_version, script_version, issues_count, passed_count, unmeasured_count,
+       severity_json, duration_ms, started_at, finished_at, client_ts, created_at, expires_at, country, user_agent, payload_json, upload_enabled)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+     ON CONFLICT(id) DO UPDATE SET
+       user_id=excluded.user_id, installation_id=excluded.installation_id, project_id=excluded.project_id, site_id=excluded.site_id,
+       kind=excluded.kind, trigger_source=excluded.trigger_source, url=excluded.url, host=excluded.host, status=excluded.status,
+       score=excluded.score, grade=excluded.grade, verdict=excluded.verdict, page_type=excluded.page_type,
+       rules_version=excluded.rules_version, script_version=excluded.script_version,
+       issues_count=excluded.issues_count, passed_count=excluded.passed_count, unmeasured_count=excluded.unmeasured_count,
+       severity_json=excluded.severity_json, duration_ms=excluded.duration_ms, started_at=excluded.started_at,
+       finished_at=excluded.finished_at, client_ts=excluded.client_ts, expires_at=excluded.expires_at,
+       country=excluded.country, user_agent=excluded.user_agent, payload_json=excluded.payload_json, upload_enabled=excluded.upload_enabled`
+  ).bind(
+    scanId, userId || null, installationId, site ? site.project_id : null, site ? site.id : null,
+    kind, triggerSource, scanUrl || null, host || null, status,
+    score, grade, verdict, pageType,
+    cleanVersion(client.rulesVersion || data.rulesVersion || (scan.meta && scan.meta.rulesVersion)),
+    cleanVersion(client.version || cleanText(scan.scriptVersion || data.scriptVersion || '', 24)),
+    issuesCount, passedCount, unmeasuredCount, jsonText(severityCounts, 2000), durationMs,
+    startedAt, finishedAt, cleanText(scan.timestamp || data.timestamp || '', 64) || null,
+    now, expiresAt, country || null, userAgent || null, payloadJson,
+    Number(auth.type === 'installation' ? auth.installation.upload_enabled : 1) === 1 ? 1 : 0
+  );
+
+  await env.DB.batch([
+    scanStmt,
+    env.DB.prepare('DELETE FROM scan_findings WHERE scan_id = ?').bind(scanId),
+    env.DB.prepare('DELETE FROM scan_pages WHERE scan_id = ?').bind(scanId),
+  ]);
+
+  const statements = [];
+  const findingRows = issuesInput.slice(0, 300).map(normalizeIssue).filter(Boolean);
+  for (const f of findingRows) {
+    statements.push(env.DB.prepare(
+      `INSERT INTO scan_findings(scan_id, rule_id, severity, status, name, evidence_json, created_at)
+       VALUES(?,?,?,?,?,?,?)`
+    ).bind(scanId, f.ruleId || null, f.severity || null, f.status || null, f.name || null, f.evidenceJson, now));
+  }
+  const pageRows = pagesInput.slice(0, 300).map(normalizePage).filter(Boolean);
+  for (const p of pageRows) {
+    statements.push(env.DB.prepare(
+      `INSERT INTO scan_pages(scan_id, url, status, ok, score, grade, verdict, page_type, issues_count, passed_count, unmeasured_count, depth, title, error, payload_json, created_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+    ).bind(scanId, p.url || null, p.status || null, p.ok, p.score, p.grade || null, p.verdict || null, p.pageType || null,
+      p.issuesCount, p.passedCount, p.unmeasuredCount, p.depth, p.title || null, p.error || null, p.payloadJson, now));
+  }
+  statements.push(env.DB.prepare(
+    `INSERT INTO events(id, installation_id, user_id, event, payload_json, created_at, expires_at)
+     VALUES(?,?,?,?,?,?,?)`
+  ).bind(`evt_${crypto.randomUUID()}`, installationId, userId, 'scan.uploaded', jsonText({ scanId, host, kind, status, issuesCount, pages: pageRows.length }, 4000), now, expiresAt));
+
+  await runChunks(env, statements, 40);
+  return json({ ok: true, stored: true, scanId, pages: pageRows.length, findings: findingRows.length, retentionDays, expiresAt });
+}
+
+async function handleIngestEvents(request, env) {
+  const { auth, error } = await requireAnyAuth(request, env);
+  if (error) return error;
+  const { data, error: bodyErr } = await readJsonBody(request, 512 * 1024);
+  if (bodyErr) return bodyErr;
+  const rawEvents = Array.isArray(data.events) ? data.events : (Array.isArray(data) ? data : [data]);
+  if (rawEvents.length === 0) return json({ ok: true, stored: 0 });
+  if (rawEvents.length > 200) return json({ ok: false, error: 'too_many_events', max: 200 }, 413);
+  const now = nowIso();
+  const userId = authUserId(auth);
+  const installationId = authInstallationId(auth) || cleanText(data.installationId || '', 80) || null;
+  const retentionDays = retentionDaysForPlan(await getUserPlan(env, userId));
+  const expiresAt = addDays(now, retentionDays);
+  const stmts = [];
+  let stored = 0;
+  for (const item of rawEvents) {
+    const obj = (item && typeof item === 'object') ? item : { event: String(item) };
+    const name = cleanText(obj.event || obj.type || 'event', 64) || 'event';
+    stmts.push(env.DB.prepare(
+      `INSERT INTO events(id, installation_id, user_id, event, payload_json, created_at, expires_at)
+       VALUES(?,?,?,?,?,?,?)`
+    ).bind(`evt_${crypto.randomUUID()}`, installationId, userId, name, jsonText(obj, 16000), now, expiresAt));
+    stored++;
+  }
+  await runChunks(env, stmts, 50);
+  return json({ ok: true, stored, retentionDays, expiresAt });
+}
+
+// ---------- v1: scans ----------
+
+function canAccessScan(auth, scan) {
+  if (!auth || !scan) return false;
+  if (auth.type === 'user') return scan.user_id === auth.user.id;
+  if (auth.type === 'installation') return scan.installation_id === auth.installation.id;
+  if (auth.type === 'worker') return auth.worker.user_id && scan.user_id === auth.worker.user_id;
+  return false;
+}
+
+async function handleListScans(request, env, url) {
+  const { auth, error } = await requireAnyAuth(request, env);
+  if (error) return error;
+  const userId = authUserId(auth);
+  const installations = auth.type === 'installation' ? [auth.installation.id] : (userId ? null : []);
+  const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 50, 1), 200);
+  const offset = Math.max(Number(url.searchParams.get('offset')) || 0, 0);
+  const where = [];
+  const binds = [];
+  if (auth.type === 'installation') {
+    where.push('s.installation_id = ?');
+    binds.push(auth.installation.id);
+  } else if (userId) {
+    where.push('(s.user_id = ? OR s.installation_id IN (SELECT id FROM installations WHERE user_id = ?))');
+    binds.push(userId, userId);
+  } else {
+    return json({ ok: false, error: 'auth_required' }, 401);
+  }
+  const kind = cleanText(url.searchParams.get('kind') || '', 32);
+  if (kind) { where.push('s.kind = ?'); binds.push(kind); }
+  const host = cleanText(url.searchParams.get('host') || '', 255).toLowerCase();
+  if (host) { where.push('s.host = ?'); binds.push(host); }
+  const status = cleanText(url.searchParams.get('status') || '', 32);
+  if (status) { where.push('s.status = ?'); binds.push(status); }
+  const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  const countRow = await env.DB.prepare(`SELECT COUNT(*) AS n FROM scans s ${clause}`).bind(...binds).first();
+  const rows = await env.DB.prepare(
+    `SELECT s.id, s.user_id, s.installation_id, s.project_id, s.site_id, s.kind, s.trigger_source, s.url, s.host,
+            s.status, s.score, s.grade, s.verdict, s.page_type, s.rules_version, s.script_version,
+            s.issues_count, s.passed_count, s.unmeasured_count, s.duration_ms, s.started_at, s.finished_at,
+            s.created_at, s.expires_at
+     FROM scans s ${clause} ORDER BY s.created_at DESC LIMIT ? OFFSET ?`
+  ).bind(...binds, limit, offset).all();
+  return json({ ok: true, total: countRow?.n || 0, limit, offset, scans: rows.results || [] });
+}
+
+async function handleGetScan(request, env, scanId, authOverride = null) {
+  const auth = authOverride || await resolveAuth(request, env);
+  if (!auth) return json({ ok: false, error: 'auth_required' }, 401);
+  const row = await env.DB.prepare('SELECT * FROM scans WHERE id = ? LIMIT 1').bind(scanId).first();
+  if (!row) return json({ ok: false, error: 'scan_not_found' }, 404);
+  if (!authOverride && !canAccessScan(auth, row)) {
+    if (auth.type === 'user') {
+      const owns = row.installation_id && await userIdOwnsInstallation(env, auth.user.id, row.installation_id);
+      if (!owns) return json({ ok: false, error: 'forbidden' }, 403);
+    } else return json({ ok: false, error: 'forbidden' }, 403);
+  }
+  const [findings, pages] = await Promise.all([
+    env.DB.prepare('SELECT rule_id, severity, status, name, evidence_json, created_at FROM scan_findings WHERE scan_id = ? ORDER BY id ASC LIMIT 500').bind(scanId).all(),
+    env.DB.prepare('SELECT url, status, ok, score, grade, verdict, page_type, issues_count, passed_count, unmeasured_count, depth, title, error, payload_json FROM scan_pages WHERE scan_id = ? ORDER BY id ASC LIMIT 500').bind(scanId).all(),
+  ]);
+  return json({
+    ok: true,
+    scan: {
+      id: row.id, userId: row.user_id, installationId: row.installation_id, projectId: row.project_id, siteId: row.site_id,
+      kind: row.kind, triggerSource: row.trigger_source, url: row.url, host: row.host, status: row.status,
+      score: row.score, grade: row.grade, verdict: row.verdict, pageType: row.page_type,
+      rulesVersion: row.rules_version, scriptVersion: row.script_version,
+      issuesCount: row.issues_count, passedCount: row.passed_count, unmeasuredCount: row.unmeasured_count,
+      durationMs: row.duration_ms, startedAt: row.started_at, finishedAt: row.finished_at,
+      createdAt: row.created_at, expiresAt: row.expires_at,
+    },
+    payload: safeJson(row.payload_json, {}),
+    findings: (findings.results || []).map((f) => ({ ...f, evidence: safeJson(f.evidence_json, null) })),
+    pages: (pages.results || []).map((p) => ({ ...p, payload: safeJson(p.payload_json, null) })),
+  });
+}
+
+async function handleDeleteScan(request, env, scanId) {
+  const { auth, error } = await requireUserAuth(request, env);
+  if (error) return error;
+  const row = await env.DB.prepare('SELECT id, user_id, installation_id FROM scans WHERE id = ? LIMIT 1').bind(scanId).first();
+  if (!row) return json({ ok: false, error: 'scan_not_found' }, 404);
+  if (row.user_id !== auth.user.id) return json({ ok: false, error: 'forbidden' }, 403);
+  await runChunks(env, [
+    env.DB.prepare('DELETE FROM scan_findings WHERE scan_id = ?').bind(scanId),
+    env.DB.prepare('DELETE FROM scan_pages WHERE scan_id = ?').bind(scanId),
+    env.DB.prepare('DELETE FROM scans WHERE id = ?').bind(scanId),
+  ], 50);
+  return json({ ok: true, deleted: true });
+}
+
+// ---------- v1: projects / sites ----------
+
+function publicProject(row) {
+  if (!row) return null;
+  return {
+    id: row.id, userId: row.user_id, name: row.name, description: row.description || '',
+    siteCount: row.site_count == null ? undefined : row.site_count,
+    scanCount: row.scan_count == null ? undefined : row.scan_count,
+    createdAt: row.created_at, updatedAt: row.updated_at,
+  };
+}
+
+function publicSite(row) {
+  if (!row) return null;
+  return {
+    id: row.id, projectId: row.project_id, userId: row.user_id, name: row.name || '',
+    url: row.url || '', host: row.host || '', settings: safeJson(row.settings_json, {}) || {},
+    scanCount: row.scan_count == null ? undefined : row.scan_count,
+    createdAt: row.created_at, updatedAt: row.updated_at, lastScannedAt: row.last_scanned_at || null,
+  };
+}
+
+async function handleListProjects(request, env) {
+  const { auth, error } = await requireUserAuth(request, env);
+  if (error) return error;
+  const rows = await env.DB.prepare(
+    `SELECT p.*,
+       (SELECT COUNT(*) FROM sites s WHERE s.project_id = p.id) AS site_count,
+       (SELECT COUNT(*) FROM scans sc WHERE sc.project_id = p.id) AS scan_count
+     FROM projects p WHERE p.user_id = ? ORDER BY p.created_at ASC`
+  ).bind(auth.user.id).all();
+  return json({ ok: true, projects: (rows.results || []).map(publicProject) });
+}
+
+async function handleCreateProject(request, env) {
+  const { auth, error } = await requireUserAuth(request, env);
+  if (error) return error;
+  const { data, error: bodyErr } = await readJsonBody(request, 16 * 1024);
+  if (bodyErr) return bodyErr;
+  const name = cleanText(data.name, 100) || '未命名项目';
+  const description = cleanText(data.description, 500);
+  const now = nowIso();
+  const id = `prj_${crypto.randomUUID()}`;
+  await env.DB.prepare('INSERT INTO projects(id, user_id, name, description, created_at, updated_at) VALUES(?,?,?,?,?,?)')
+    .bind(id, auth.user.id, name, description, now, now).run();
+  return json({ ok: true, project: publicProject({ id, user_id: auth.user.id, name, description, created_at: now, updated_at: now }) }, 201);
+}
+
+async function handleProjectItem(request, env, projectId, method) {
+  const { auth, error } = await requireUserAuth(request, env);
+  if (error) return error;
+  const row = await env.DB.prepare('SELECT * FROM projects WHERE id = ? AND user_id = ? LIMIT 1').bind(projectId, auth.user.id).first();
+  if (!row) return json({ ok: false, error: 'project_not_found' }, 404);
+  if (method === 'GET') {
+    const sites = await env.DB.prepare('SELECT * FROM sites WHERE project_id = ? ORDER BY created_at ASC').bind(projectId).all();
+    const scans = await env.DB.prepare('SELECT id, url, host, kind, status, score, grade, issues_count, created_at FROM scans WHERE project_id = ? ORDER BY created_at DESC LIMIT 50').bind(projectId).all();
+    return json({ ok: true, project: publicProject(row), sites: (sites.results || []).map(publicSite), scans: scans.results || [] });
+  }
+  if (method === 'PATCH') {
+    const { data, error: bodyErr } = await readJsonBody(request, 16 * 1024);
+    if (bodyErr) return bodyErr;
+    const name = typeof data.name === 'string' ? cleanText(data.name, 100) : row.name;
+    const description = typeof data.description === 'string' ? cleanText(data.description, 500) : row.description;
+    const now = nowIso();
+    await env.DB.prepare('UPDATE projects SET name = ?, description = ?, updated_at = ? WHERE id = ?').bind(name, description, now, projectId).run();
+    return json({ ok: true, project: publicProject({ ...row, name, description, updated_at: now }) });
+  }
+  if (method === 'DELETE') {
+    await runChunks(env, [
+      env.DB.prepare('UPDATE sites SET project_id = NULL WHERE project_id = ?').bind(projectId),
+      env.DB.prepare('UPDATE scans SET project_id = NULL WHERE project_id = ?').bind(projectId),
+      env.DB.prepare('DELETE FROM projects WHERE id = ?').bind(projectId),
+    ], 20);
+    return json({ ok: true, deleted: true });
+  }
+  return json({ ok: false, error: 'method_not_allowed' }, 405);
+}
+
+async function handleListSites(request, env, url) {
+  const { auth, error } = await requireUserAuth(request, env);
+  if (error) return error;
+  const projectId = cleanText(url.searchParams.get('projectId') || url.searchParams.get('project_id') || '', 80);
+  let rows;
+  if (projectId) {
+    rows = await env.DB.prepare(
+      `SELECT s.*, (SELECT COUNT(*) FROM scans sc WHERE sc.site_id = s.id) AS scan_count
+       FROM sites s WHERE s.user_id = ? AND s.project_id = ? ORDER BY s.created_at ASC`
+    ).bind(auth.user.id, projectId).all();
+  } else {
+    rows = await env.DB.prepare(
+      `SELECT s.*, (SELECT COUNT(*) FROM scans sc WHERE sc.site_id = s.id) AS scan_count
+       FROM sites s WHERE s.user_id = ? ORDER BY s.created_at ASC`
+    ).bind(auth.user.id).all();
+  }
+  return json({ ok: true, sites: (rows.results || []).map(publicSite) });
+}
+
+async function handleCreateSite(request, env, forcedProjectId = '') {
+  const { auth, error } = await requireUserAuth(request, env);
+  if (error) return error;
+  const { data, error: bodyErr } = await readJsonBody(request, 16 * 1024);
+  if (bodyErr) return bodyErr;
+  const siteUrl = cleanText(data.url, 2048);
+  if (!siteUrl || !/^https?:\/\//i.test(siteUrl)) return json({ ok: false, error: 'valid_url_required' }, 400);
+  const host = hostFromUrl(siteUrl);
+  if (!host) return json({ ok: false, error: 'invalid_url' }, 400);
+  const now = nowIso();
+  let projectId = cleanText(forcedProjectId || data.projectId || data.project_id || '', 80);
+  if (projectId) {
+    const project = await env.DB.prepare('SELECT id FROM projects WHERE id = ? AND user_id = ? LIMIT 1').bind(projectId, auth.user.id).first();
+    if (!project) return json({ ok: false, error: 'project_not_found' }, 404);
+  } else {
+    const project = await ensureDefaultProject(env, auth.user.id, now);
+    projectId = project.id;
+  }
+  const existing = await env.DB.prepare('SELECT * FROM sites WHERE user_id = ? AND host = ? AND project_id = ? LIMIT 1').bind(auth.user.id, host, projectId).first();
+  if (existing) {
+    const name = cleanText(data.name, 120) || existing.name;
+    await env.DB.prepare('UPDATE sites SET name = ?, url = ?, updated_at = ? WHERE id = ?').bind(name, siteUrl, now, existing.id).run();
+    const updated = await env.DB.prepare('SELECT * FROM sites WHERE id = ?').bind(existing.id).first();
+    return json({ ok: true, site: publicSite(updated), existing: true });
+  }
+  const id = `site_${crypto.randomUUID()}`;
+  const name = cleanText(data.name, 120) || host;
+  await env.DB.prepare(
+    `INSERT INTO sites(id, project_id, user_id, name, url, host, settings_json, created_at, updated_at, last_scanned_at)
+     VALUES(?,?,?,?,?,?,?,?,?,NULL)`
+  ).bind(id, projectId, auth.user.id, name, siteUrl, host, jsonText(data.settings || {}, 4000), now, now).run();
+  return json({ ok: true, site: publicSite({ id, project_id: projectId, user_id: auth.user.id, name, url: siteUrl, host, created_at: now, updated_at: now }) }, 201);
+}
+
+async function handleSiteItem(request, env, siteId, method) {
+  const { auth, error } = await requireUserAuth(request, env);
+  if (error) return error;
+  const row = await env.DB.prepare('SELECT * FROM sites WHERE id = ? AND user_id = ? LIMIT 1').bind(siteId, auth.user.id).first();
+  if (!row) return json({ ok: false, error: 'site_not_found' }, 404);
+  if (method === 'GET') return json({ ok: true, site: publicSite(row) });
+  if (method === 'PATCH') {
+    const { data, error: bodyErr } = await readJsonBody(request, 16 * 1024);
+    if (bodyErr) return bodyErr;
+    const name = typeof data.name === 'string' ? cleanText(data.name, 120) : row.name;
+    const url = typeof data.url === 'string' ? cleanText(data.url, 2048) : row.url;
+    const host = url ? hostFromUrl(url) : row.host;
+    const settings = data.settings && typeof data.settings === 'object' ? jsonText({ ...(safeJson(row.settings_json, {}) || {}), ...data.settings }, 4000) : row.settings_json;
+    const now = nowIso();
+    await env.DB.prepare('UPDATE sites SET name = ?, url = ?, host = ?, settings_json = ?, updated_at = ? WHERE id = ?').bind(name, url, host, settings, now, siteId).run();
+    const updated = await env.DB.prepare('SELECT * FROM sites WHERE id = ?').bind(siteId).first();
+    return json({ ok: true, site: publicSite(updated) });
+  }
+  if (method === 'DELETE') {
+    await runChunks(env, [
+      env.DB.prepare('UPDATE scans SET site_id = NULL WHERE site_id = ?').bind(siteId),
+      env.DB.prepare('DELETE FROM sites WHERE id = ?').bind(siteId),
+    ], 20);
+    return json({ ok: true, deleted: true });
+  }
+  return json({ ok: false, error: 'method_not_allowed' }, 405);
+}
+
+// ---------- v1: reports ----------
+
+const REPORT_MIME = { html: 'text/html; charset=utf-8', md: 'text/markdown; charset=utf-8', json: 'application/json; charset=utf-8', pdf: 'application/pdf', txt: 'text/plain; charset=utf-8' };
+
+async function handleCreateReport(request, env) {
+  const { auth, error } = await requireAnyAuth(request, env);
+  if (error) return error;
+  const { data, error: bodyErr } = await readJsonBody(request, 950 * 1024);
+  if (bodyErr) return bodyErr;
+  const content = typeof data.content === 'string' ? data.content : (typeof data.body === 'string' ? data.body : '');
+  if (!content) return json({ ok: false, error: 'content_required' }, 400);
+  const sizeBytes = new TextEncoder().encode(content).length;
+  if (sizeBytes > 900 * 1024) return json({ ok: false, error: 'report_too_large', maxBytes: 900 * 1024 }, 413);
+  const format = REPORT_FORMATS.has(data.format) ? data.format : 'json';
+  const encoding = data.encoding === 'base64' ? 'base64' : 'utf8';
+  const id = `rpt_${crypto.randomUUID()}`;
+  const now = nowIso();
+  const userId = authUserId(auth);
+  const installationId = authInstallationId(auth) || cleanText(data.installationId || '', 80) || null;
+  const retentionDays = retentionDaysForPlan(await getUserPlan(env, userId));
+  const name = cleanText(data.name, 200) || `report-${now.slice(0, 10)}.${format}`;
+  const scanId = cleanId(data.scanId || data.scan_id || '') || null;
+  await env.DB.prepare(
+    `INSERT INTO reports(id, user_id, installation_id, scan_id, format, name, mime, content, encoding, size_bytes, created_at, expires_at)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`
+  ).bind(id, userId, installationId, scanId, format, name, REPORT_MIME[format], content, encoding, sizeBytes, now, addDays(now, retentionDays)).run();
+  return json({ ok: true, reportId: id, format, sizeBytes, retentionDays, download: `/v1/reports/${id}/download` }, 201);
+}
+
+async function handleListReports(request, env, url) {
+  const { auth, error } = await requireAnyAuth(request, env);
+  if (error) return error;
+  const userId = authUserId(auth);
+  const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 50, 1), 200);
+  let rows;
+  if (auth.type === 'installation') {
+    rows = await env.DB.prepare('SELECT id, scan_id, format, name, mime, size_bytes, created_at, expires_at FROM reports WHERE installation_id = ? ORDER BY created_at DESC LIMIT ?').bind(auth.installation.id, limit).all();
+  } else if (userId) {
+    rows = await env.DB.prepare('SELECT id, scan_id, format, name, mime, size_bytes, created_at, expires_at FROM reports WHERE user_id = ? ORDER BY created_at DESC LIMIT ?').bind(userId, limit).all();
+  } else return json({ ok: false, error: 'auth_required' }, 401);
+  return json({ ok: true, reports: rows.results || [] });
+}
+
+async function handleReportItem(request, env, reportId, method, action) {
+  const auth = await resolveAuth(request, env);
+  if (!auth) return json({ ok: false, error: 'auth_required' }, 401);
+  const row = await env.DB.prepare('SELECT * FROM reports WHERE id = ? LIMIT 1').bind(reportId).first();
+  if (!row) return json({ ok: false, error: 'report_not_found' }, 404);
+  let allowed = false;
+  if (auth.type === 'user') allowed = row.user_id === auth.user.id || (row.installation_id && await userIdOwnsInstallation(env, auth.user.id, row.installation_id));
+  else if (auth.type === 'installation') allowed = row.installation_id === auth.installation.id;
+  if (!allowed) return json({ ok: false, error: 'forbidden' }, 403);
+  if (method === 'DELETE') {
+    await env.DB.prepare('DELETE FROM reports WHERE id = ?').bind(reportId).run();
+    return json({ ok: true, deleted: true });
+  }
+  if (method === 'GET' && action === 'download') {
+    let body;
+    if (row.encoding === 'base64') {
+      const raw = atob(row.content || '');
+      const bytes = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+      body = bytes;
+    } else body = row.content || '';
+    return new Response(body, {
+      status: 200,
+      headers: {
+        'content-type': row.mime || 'application/octet-stream',
+        'content-disposition': `attachment; filename="${String(row.name || 'report').replace(/["\\]/g, '_')}"`,
+        'cache-control': 'no-store',
+        ...corsHeaders(),
+      },
+    });
+  }
+  return json({
+    ok: true, report: {
+      id: row.id, userId: row.user_id, installationId: row.installation_id, scanId: row.scan_id,
+      format: row.format, name: row.name, mime: row.mime, encoding: row.encoding,
+      sizeBytes: row.size_bytes, createdAt: row.created_at, expiresAt: row.expires_at,
+    },
+  });
+}
+
+// ---------- v1: jobs / workers ----------
+
+function publicJob(row) {
+  if (!row) return null;
+  return {
+    id: row.id, userId: row.user_id, projectId: row.project_id, siteId: row.site_id, kind: row.kind,
+    status: row.status, priority: row.priority, payload: safeJson(row.payload_json, {}),
+    result: safeJson(row.result_json, null), error: row.error || null, attempts: row.attempts,
+    workerId: row.worker_id || null, createdAt: row.created_at, queuedAt: row.queued_at,
+    claimedAt: row.claimed_at || null, finishedAt: row.finished_at || null, leaseUntil: row.lease_until || null,
+  };
+}
+
+async function handleCreateJob(request, env) {
+  const { auth, error } = await requireUserAuth(request, env);
+  if (error) return error;
+  const { data, error: bodyErr } = await readJsonBody(request, 64 * 1024);
+  if (bodyErr) return bodyErr;
+  const kind = cleanText(data.kind || data.type || 'scan', 32) || 'scan';
+  const projectId = cleanId(data.projectId || data.project_id || '') || null;
+  const siteId = cleanId(data.siteId || data.site_id || '') || null;
+  if (projectId) {
+    const p = await env.DB.prepare('SELECT id FROM projects WHERE id = ? AND user_id = ? LIMIT 1').bind(projectId, auth.user.id).first();
+    if (!p) return json({ ok: false, error: 'project_not_found' }, 404);
+  }
+  if (siteId) {
+    const s = await env.DB.prepare('SELECT id FROM sites WHERE id = ? AND user_id = ? LIMIT 1').bind(siteId, auth.user.id).first();
+    if (!s) return json({ ok: false, error: 'site_not_found' }, 404);
+  }
+  const now = nowIso();
+  const id = `job_${crypto.randomUUID()}`;
+  const priority = cleanInt(data.priority, -100, 100);
+  const payload = data.payload && typeof data.payload === 'object' ? data.payload : data.params && typeof data.params === 'object' ? data.params : {};
+  await env.DB.prepare(
+    `INSERT INTO jobs(id, user_id, project_id, site_id, kind, status, priority, payload_json, attempts, created_at, queued_at)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?)`
+  ).bind(id, auth.user.id, projectId, siteId, kind, 'queued', priority, jsonText(payload, 12000), 0, now, now).run();
+  const row = await env.DB.prepare('SELECT * FROM jobs WHERE id = ?').bind(id).first();
+  return json({ ok: true, job: publicJob(row) }, 201);
+}
+
+async function handleListJobs(request, env, url) {
+  const { auth, error } = await requireUserAuth(request, env);
+  if (error) return error;
+  const status = cleanText(url.searchParams.get('status') || '', 32);
+  const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 50, 1), 200);
+  let rows;
+  if (status) rows = await env.DB.prepare('SELECT * FROM jobs WHERE user_id = ? AND status = ? ORDER BY created_at DESC LIMIT ?').bind(auth.user.id, status, limit).all();
+  else rows = await env.DB.prepare('SELECT * FROM jobs WHERE user_id = ? ORDER BY created_at DESC LIMIT ?').bind(auth.user.id, limit).all();
+  return json({ ok: true, jobs: (rows.results || []).map(publicJob) });
+}
+
+async function handleJobItem(request, env, jobId, method) {
+  const { auth, error } = await requireUserAuth(request, env);
+  if (error) return error;
+  const row = await env.DB.prepare('SELECT * FROM jobs WHERE id = ? AND user_id = ? LIMIT 1').bind(jobId, auth.user.id).first();
+  if (!row) return json({ ok: false, error: 'job_not_found' }, 404);
+  if (method === 'GET') return json({ ok: true, job: publicJob(row) });
+  if (method === 'POST') {
+    if (row.status !== 'queued' && row.status !== 'running') return json({ ok: false, error: 'job_not_cancellable', status: row.status }, 409);
+    const now = nowIso();
+    await env.DB.prepare("UPDATE jobs SET status = 'cancelled', finished_at = ?, lease_until = NULL WHERE id = ?").bind(now, jobId).run();
+    const updated = await env.DB.prepare('SELECT * FROM jobs WHERE id = ?').bind(jobId).first();
+    return json({ ok: true, job: publicJob(updated) });
+  }
+  return json({ ok: false, error: 'method_not_allowed' }, 405);
+}
+
+async function handleWorkerRegister(request, env) {
+  const { auth, error } = await requireUserAuth(request, env);
+  if (error) return error;
+  const { data, error: bodyErr } = await readJsonBody(request, 16 * 1024);
+  if (bodyErr) return bodyErr;
+  const id = `wrk_${crypto.randomUUID()}`;
+  const token = `igw_${randomHex(32)}`;
+  const tokenHash = await sha256Hex(token);
+  const now = nowIso();
+  await env.DB.prepare(
+    `INSERT INTO workers(id, user_id, token_hash, name, kind, capabilities_json, status, created_at)
+     VALUES(?,?,?,?,?,?,?,?)`
+  ).bind(id, auth.user.id, tokenHash, cleanText(data.name, 100) || 'worker', cleanText(data.kind || 'local', 32) || 'local', jsonText(data.capabilities || [], 4000), 'active', now).run();
+  return json({ ok: true, workerId: id, workerToken: token, userId: auth.user.id }, 201);
+}
+
+async function handleWorkerClaim(request, env) {
+  const auth = await resolveAuth(request, env);
+  if (!auth) return json({ ok: false, error: 'auth_required' }, 401);
+  if (auth.type !== 'worker') return json({ ok: false, error: 'worker_auth_required' }, 401);
+  const { data, error: bodyErr } = await readJsonBody(request, 8 * 1024);
+  if (bodyErr) return bodyErr;
+  const leaseSeconds = cleanInt(data.leaseSeconds, 30, 3600) || 600;
+  const now = nowIso();
+  const leaseUntil = addDays(now, leaseSeconds / 86400);
+  const candidate = await env.DB.prepare(
+    "SELECT * FROM jobs WHERE user_id = ? AND status = 'queued' ORDER BY priority DESC, created_at ASC LIMIT 1"
+  ).bind(auth.worker.user_id).first();
+  if (candidate) {
+    const res = await env.DB.prepare(
+      "UPDATE jobs SET status = 'running', worker_id = ?, attempts = attempts + 1, claimed_at = ?, lease_until = ? WHERE id = ? AND status = 'queued'"
+    ).bind(auth.worker.id, now, leaseUntil, candidate.id).run();
+    if (res.meta && res.meta.changes) {
+      await env.DB.prepare('UPDATE workers SET last_heartbeat_at = ? WHERE id = ?').bind(now, auth.worker.id).run();
+      const job = await env.DB.prepare('SELECT * FROM jobs WHERE id = ?').bind(candidate.id).first();
+      return json({ ok: true, job: publicJob(job) });
+    }
+  }
+  await env.DB.prepare('UPDATE workers SET last_heartbeat_at = ? WHERE id = ?').bind(now, auth.worker.id).run();
+  return json({ ok: true, job: null });
+}
+
+async function handleWorkerHeartbeat(request, env) {
+  const auth = await resolveAuth(request, env);
+  if (!auth || auth.type !== 'worker') return json({ ok: false, error: 'worker_auth_required' }, 401);
+  const { data, error: bodyErr } = await readJsonBody(request, 8 * 1024);
+  if (bodyErr) return bodyErr;
+  const now = nowIso();
+  const jobId = cleanId(data.jobId || data.job_id || '');
+  if (jobId) {
+    const leaseUntil = addDays(now, cleanInt(data.leaseSeconds, 30, 3600) / 86400 || 600 / 86400);
+    await env.DB.prepare("UPDATE jobs SET lease_until = ? WHERE id = ? AND worker_id = ? AND status = 'running'").bind(leaseUntil, jobId, auth.worker.id).run();
+  }
+  await env.DB.prepare('UPDATE workers SET last_heartbeat_at = ? WHERE id = ?').bind(now, auth.worker.id).run();
+  return json({ ok: true, lastHeartbeatAt: now });
+}
+
+async function handleWorkerComplete(request, env) {
+  const auth = await resolveAuth(request, env);
+  if (!auth || auth.type !== 'worker') return json({ ok: false, error: 'worker_auth_required' }, 401);
+  const { data, error: bodyErr } = await readJsonBody(request, 512 * 1024);
+  if (bodyErr) return bodyErr;
+  const jobId = cleanId(data.jobId || data.job_id || '');
+  if (!jobId) return json({ ok: false, error: 'job_id_required' }, 400);
+  const row = await env.DB.prepare('SELECT * FROM jobs WHERE id = ? AND worker_id = ? LIMIT 1').bind(jobId, auth.worker.id).first();
+  if (!row) return json({ ok: false, error: 'job_not_found' }, 404);
+  const status = JOB_STATUSES.has(data.status) && data.status !== 'queued' ? data.status : 'done';
+  const now = nowIso();
+  await env.DB.prepare('UPDATE jobs SET status = ?, result_json = ?, error = ?, finished_at = ?, lease_until = NULL WHERE id = ?')
+    .bind(status, data.result != null ? jsonText(data.result, 12000) : row.result_json, cleanText(data.error, 2000) || null, now, jobId).run();
+  const updated = await env.DB.prepare('SELECT * FROM jobs WHERE id = ?').bind(jobId).first();
+  return json({ ok: true, job: publicJob(updated) });
+}
+
+async function handleWorkerList(request, env) {
+  const { auth, error } = await requireUserAuth(request, env);
+  if (error) return error;
+  const rows = await env.DB.prepare('SELECT id, name, kind, status, capabilities_json, created_at, last_heartbeat_at FROM workers WHERE user_id = ? ORDER BY created_at DESC').bind(auth.user.id).all();
+  return json({ ok: true, workers: rows.results || [] });
+}
+
+// ---------- admin ----------
+
+async function handleAdminOverview(request, env) {
+  if (!statsAdminAuthorized(request, env)) return json({ ok: false, error: 'unauthorized' }, 401);
+  const tables = ['users', 'sessions', 'installations', 'projects', 'sites', 'scans', 'scan_pages', 'scan_findings', 'reports', 'events', 'jobs', 'workers', 'licenses'];
+  const counts = {};
+  await Promise.all(tables.map(async (t) => {
+    const r = await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${t}`).first();
+    counts[t] = r?.n || 0;
+  }));
+  const today = nowIso().slice(0, 10);
+  const [todayScans, storage, recentUsers, recentScans] = await Promise.all([
+    env.DB.prepare('SELECT COUNT(*) AS n FROM scans WHERE created_at LIKE ?').bind(`${today}%`).first(),
+    env.DB.prepare("SELECT (SELECT COALESCE(SUM(LENGTH(payload_json)),0) FROM scans) AS scan_bytes, (SELECT COALESCE(SUM(size_bytes),0) FROM reports) AS report_bytes, (SELECT COALESCE(SUM(LENGTH(payload_json)),0) FROM events) AS event_bytes").first(),
+    env.DB.prepare('SELECT id, email, name, plan, created_at, last_login_at FROM users ORDER BY created_at DESC LIMIT 20').all(),
+    env.DB.prepare('SELECT id, user_id, installation_id, kind, url, host, status, score, grade, created_at FROM scans ORDER BY created_at DESC LIMIT 20').all(),
+  ]);
+  return json({
+    ok: true, service: SERVICE, schema: SCHEMA_VERSION, generatedAt: nowIso(),
+    counts, todayScans: todayScans?.n || 0,
+    storage: storage || { scan_bytes: 0, report_bytes: 0, event_bytes: 0 },
+    recentUsers: recentUsers.results || [], recentScans: recentScans.results || [],
+  });
+}
+
+async function handleAdminUsers(request, env) {
+  if (!statsAdminAuthorized(request, env)) return json({ ok: false, error: 'unauthorized' }, 401);
+  const rows = await env.DB.prepare(
+    `SELECT u.id, u.email, u.name, u.plan, u.status, u.created_at, u.last_login_at,
+       (SELECT COUNT(*) FROM scans s WHERE s.user_id = u.id) AS scans,
+       (SELECT COUNT(*) FROM installations i WHERE i.user_id = u.id) AS installations
+     FROM users u ORDER BY u.created_at DESC LIMIT 200`
+  ).all();
+  return json({ ok: true, users: rows.results || [] });
+}
+
+async function handleAdminUserPlan(request, env, userId) {
+  if (!statsAdminAuthorized(request, env)) return json({ ok: false, error: 'unauthorized' }, 401);
+  const { data, error: bodyErr } = await readJsonBody(request, 8 * 1024);
+  if (bodyErr) return bodyErr;
+  const plan = typeof data.plan === 'string' ? data.plan.toLowerCase() : '';
+  if (!LICENSE_PLANS[plan]) return json({ ok: false, error: 'invalid_plan' }, 400);
+  const now = nowIso();
+  const res = await env.DB.prepare('UPDATE users SET plan = ?, updated_at = ? WHERE id = ?').bind(plan, now, userId).run();
+  if (!res.meta || !res.meta.changes) return json({ ok: false, error: 'user_not_found' }, 404);
+  const row = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(userId).first();
+  return json({ ok: true, user: publicUser(row) });
+}
+
+async function handleAdminScans(request, env, url) {
+  if (!statsAdminAuthorized(request, env)) return json({ ok: false, error: 'unauthorized' }, 401);
+  const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 100, 1), 500);
+  const rows = await env.DB.prepare(
+    `SELECT id, user_id, installation_id, project_id, site_id, kind, trigger_source, url, host, status,
+            score, grade, verdict, page_type, issues_count, passed_count, unmeasured_count, duration_ms,
+            created_at, expires_at, country, user_agent
+     FROM scans ORDER BY created_at DESC LIMIT ?`
+  ).bind(limit).all();
+  return json({ ok: true, scans: rows.results || [] });
+}
+
+async function handleAdminScanItem(request, env, scanId) {
+  if (!statsAdminAuthorized(request, env)) return json({ ok: false, error: 'unauthorized' }, 401);
+  return handleGetScan(request, env, scanId, { type: 'admin' });
+}
+
+// ---------- retention cleanup ----------
+
+async function cleanupExpired(env) {
+  if (!env.DB) return;
+  const now = nowIso();
+  await runChunks(env, [
+    env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(now),
+    env.DB.prepare('DELETE FROM scan_findings WHERE scan_id IN (SELECT id FROM scans WHERE expires_at IS NOT NULL AND expires_at < ?)').bind(now),
+    env.DB.prepare('DELETE FROM scan_pages WHERE scan_id IN (SELECT id FROM scans WHERE expires_at IS NOT NULL AND expires_at < ?)').bind(now),
+    env.DB.prepare('DELETE FROM scans WHERE expires_at IS NOT NULL AND expires_at < ?').bind(now),
+    env.DB.prepare('DELETE FROM reports WHERE expires_at IS NOT NULL AND expires_at < ?').bind(now),
+    env.DB.prepare('DELETE FROM events WHERE expires_at IS NOT NULL AND expires_at < ?').bind(now),
+  ], 20);
+}
+
+// ---------- router ----------
+
+async function handleRequest(request, env) {
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/\/+$/, '') || '/';
+  const method = request.method.toUpperCase();
+
+  if (method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders() });
+  if (path === '/health' && method === 'GET') {
+    return json({ ok: true, service: SERVICE, schema: SCHEMA_VERSION });
+  }
+  if (path === '/' && method === 'GET') {
+    return json({ ok: true, service: SERVICE, schema: SCHEMA_VERSION, docs: '/v1/meta', health: '/health' });
+  }
+  if (!env.DB) return json({ ok: false, error: 'db_not_configured' }, 503);
+
+  // Legacy endpoints
+  if (path === '/event' && method === 'POST') return handleLegacyEvent(request, env);
+  if (path === '/stats' && method === 'GET') return handleLegacyStats(request, env);
+  if (path === '/license/plans' && method === 'GET') return handleLicensePlans();
+  if (path === '/license/verify' && method === 'POST') return handleLicenseVerify(request, env);
+  if (path === '/admin/license/issue' && method === 'POST') return handleAdminIssue(request, env);
+  if (path === '/admin/license/revoke' && method === 'POST') return handleAdminRevoke(request, env);
+
+  // v1 meta / installations
+  if (path === '/v1/meta' && method === 'GET') return handleMeta(env);
+  if (path === '/v1/installations/register' && method === 'POST') return handleInstallRegister(request, env);
+  if (path === '/v1/installations/heartbeat' && method === 'POST') return handleInstallHeartbeat(request, env);
+
+  // v1 auth
+  if (path === '/v1/auth/register' && method === 'POST') return handleRegister(request, env);
+  if (path === '/v1/auth/login' && method === 'POST') return handleLogin(request, env);
+  if (path === '/v1/auth/me' && method === 'GET') return handleAuthMe(request, env);
+  if (path === '/v1/auth/logout' && method === 'POST') return handleLogout(request, env);
+  if (path === '/v1/me' && method === 'GET') return handleAuthMe(request, env);
+  if (path === '/v1/me' && method === 'PATCH') return handleUpdateMe(request, env);
+  if (path === '/v1/me/overview' && method === 'GET') return handleMeOverview(request, env);
+  if (path === '/v1/me/claim-installation' && method === 'POST') return handleClaimInstallation(request, env);
+
+  // v1 ingestion
+  if (path === '/v1/ingest/scan' && method === 'POST') return handleIngestScan(request, env);
+  if (path === '/v1/ingest/events' && method === 'POST') return handleIngestEvents(request, env);
+
+  // v1 scans
+  if (path === '/v1/scans' && method === 'GET') return handleListScans(request, env, url);
+  let m = path.match(/^\/v1\/scans\/([^/]+)$/);
+  if (m) {
+    const id = decodeURIComponent(m[1]);
+    if (method === 'GET') return handleGetScan(request, env, id);
+    if (method === 'DELETE') return handleDeleteScan(request, env, id);
+  }
+
+  // v1 projects / sites
+  if (path === '/v1/projects' && method === 'GET') return handleListProjects(request, env);
+  if (path === '/v1/projects' && method === 'POST') return handleCreateProject(request, env);
+  m = path.match(/^\/v1\/projects\/([^/]+)$/);
+  if (m) return handleProjectItem(request, env, decodeURIComponent(m[1]), method);
+  m = path.match(/^\/v1\/projects\/([^/]+)\/sites$/);
+  if (m && method === 'POST') return handleCreateSite(request, env, decodeURIComponent(m[1]));
+  m = path.match(/^\/v1\/projects\/([^/]+)\/sites$/);
+  if (m && method === 'GET') {
+    url.searchParams.set('projectId', decodeURIComponent(m[1]));
+    return handleListSites(request, env, url);
+  }
+  if (path === '/v1/sites' && method === 'GET') return handleListSites(request, env, url);
+  if (path === '/v1/sites' && method === 'POST') return handleCreateSite(request, env);
+  m = path.match(/^\/v1\/sites\/([^/]+)$/);
+  if (m) return handleSiteItem(request, env, decodeURIComponent(m[1]), method);
+
+  // v1 reports
+  if (path === '/v1/reports' && method === 'POST') return handleCreateReport(request, env);
+  if (path === '/v1/reports' && method === 'GET') return handleListReports(request, env, url);
+  m = path.match(/^\/v1\/reports\/([^/]+)$/);
+  if (m) return handleReportItem(request, env, decodeURIComponent(m[1]), method, 'meta');
+  m = path.match(/^\/v1\/reports\/([^/]+)\/download$/);
+  if (m && method === 'GET') return handleReportItem(request, env, decodeURIComponent(m[1]), 'GET', 'download');
+
+  // v1 jobs / workers
+  if (path === '/v1/jobs' && method === 'POST') return handleCreateJob(request, env);
+  if (path === '/v1/jobs' && method === 'GET') return handleListJobs(request, env, url);
+  m = path.match(/^\/v1\/jobs\/([^/]+)$/);
+  if (m) return handleJobItem(request, env, decodeURIComponent(m[1]), method);
+  m = path.match(/^\/v1\/jobs\/([^/]+)\/cancel$/);
+  if (m && method === 'POST') return handleJobItem(request, env, decodeURIComponent(m[1]), 'POST');
+  if (path === '/v1/workers/register' && method === 'POST') return handleWorkerRegister(request, env);
+  if (path === '/v1/workers' && method === 'GET') return handleWorkerList(request, env);
+  if (path === '/v1/workers/claim' && method === 'POST') return handleWorkerClaim(request, env);
+  if (path === '/v1/workers/heartbeat' && method === 'POST') return handleWorkerHeartbeat(request, env);
+  if (path === '/v1/workers/complete' && method === 'POST') return handleWorkerComplete(request, env);
+
+  // admin
+  if (path === '/admin/overview' && method === 'GET') return handleAdminOverview(request, env);
+  if (path === '/admin/users' && method === 'GET') return handleAdminUsers(request, env);
+  m = path.match(/^\/admin\/users\/([^/]+)\/plan$/);
+  if (m && method === 'POST') return handleAdminUserPlan(request, env, decodeURIComponent(m[1]));
+  if (path === '/admin/scans' && method === 'GET') return handleAdminScans(request, env, url);
+  m = path.match(/^\/admin\/scans\/([^/]+)$/);
+  if (m && method === 'GET') return handleAdminScanItem(request, env, decodeURIComponent(m[1]));
+
+  return json({ ok: false, error: 'not_found', path }, 404);
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    try {
+      return await handleRequest(request, env);
+    } catch (err) {
+      console.error('indexguard_api_error', err && err.stack || err);
+      return json({ ok: false, error: 'internal_error', message: String(err && err.message || err).slice(0, 300) }, 500);
+    }
+  },
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(cleanupExpired(env));
+  },
+};
