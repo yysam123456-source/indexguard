@@ -28,7 +28,7 @@
 
 ## 公开昵称统一为 Sam Carter
 
-为避免在公开渠道暴露真实姓名，所有已发布站点中此前使用 `Kai Yang` / `Kai` 的注册展示昵称已统一改为英文名 **Sam Carter**（first name `Sam`，last name `Carter`）。
+为避免在公开渠道暴露真实姓名，所有已发布站点中此前使用真实姓名或旧展示昵称的注册资料已统一改为英文名 **Sam Carter**（first name `Sam`，last name `Carter`）。
 
 | 渠道 | 修改位置 | 核验结果 |
 |---|---|---|
@@ -37,8 +37,10 @@
 | Mastodon | `mstdn.party/profile/edit` 显示名称 | 公开 API `display_name: Sam Carter` |
 | Hashnode | `hashnode.com/settings` Full name | 公开资料页 title / byline 显示 Sam Carter |
 | TinyLaunch | `/dashboard/profile` Maker Profile | 公开 launch 页显示 `by Sam`，Maker Profile 为 Sam Carter |
+| Product Hunt | `/my/details/edit` Name（原 `Sam Yy`） | 资料页、产品页显示 Sam Carter |
+| Dev.to | `/settings/profile` Name（原 `yysam123456-source`） | 公开 API `name: Sam Carter` |
 
-说明：各站点 handle（如 `@kaibuilds`、`@samkaibuilds`、`kaibuilds`）是账号句柄而非真实姓名，本次未改动。
+说明：各站点 handle（如 `@kaibuilds`、`@samkaibuilds`、`kaibuilds`、`yysam123456source`、`sam_yy`）是账号句柄而非真实姓名或展示昵称，本次未改动。
 
 ## 需要登录/人工协助或平台限制，尚未更新
 
