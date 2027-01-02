@@ -648,7 +648,10 @@ export function createWeb(ctx) {
       deviceTier = 'T2';
     }
     // 诊断层：硬门槛结论 + 发现项清单 + 覆盖率；覆盖率不足 100% 不出分
-    const diagnosis = buildDiagnosis(report, RULES_DOC);
+    const diagnosis = buildDiagnosis(report, RULES_DOC, {
+      status: (metrics.http && metrics.http.status) || (report.issues || []).reduce((acc, i) => { const m = (i.evidence && i.evidence.metrics || []).find((x) => x.path === 'http.status'); return acc || (m ? Number(m.value) : 0); }, 0),
+      title: result.extra && result.extra.title,
+    });
     report.rawScore = report.score;
     report.rawGrade = report.grade;
     report.diagnosis = diagnosis;
@@ -697,6 +700,7 @@ export function createWeb(ctx) {
           advisories: diagnosis.counts.advisories, unmeasured: diagnosis.unmeasured.count,
           needsBrowser: diagnosis.unmeasured.needsBrowser, coveragePct: diagnosis.coverage.pct,
           full: diagnosis.coverage.full, score: diagnosis.score, reasons: diagnosis.reasons,
+          blocked: !!(diagnosis.blocked && diagnosis.blocked.detected), blockedReason: (diagnosis.blocked && diagnosis.blocked.reason) || '',
         },
       },
     }, 201);

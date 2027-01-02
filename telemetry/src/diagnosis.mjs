@@ -29,7 +29,54 @@ function findingOf(issue) {
   };
 }
 
-export function buildDiagnosis(report, rulesDoc) {
+function pageTypeApplies(rule, pageType) {
+  if (rule.appliesTo === 'all') return true;
+  return Array.isArray(rule.appliesTo) && rule.appliesTo.includes(pageType);
+}
+
+// 被站点反爬/挑战页拦截，或探测节点到站点连接超时（Cloudflare 52x）：
+// 此时「HTTP 非 2xx」「noindex」「缺 title」等全部是挑战页造成的假象，不能当站点缺陷上报。
+function detectBlocked(report, ctx) {
+  const status = Number(ctx && ctx.status);
+  const title = String((ctx && ctx.title) || '');
+  const challengeTitle = /just a moment|attention required|access denied|checking your browser|ddos-guard|security check|cf-chl/i.test(title);
+  if (status === 200 && !challengeTitle) return null;
+  if (challengeTitle) return { status: status || 0, kind: 'challenge', reason: `站点返回反爬/挑战页（HTTP ${status || '?'}，页面标题「${title.slice(0, 60)}」）` };
+  if ([403, 405, 429].includes(status)) return { status, kind: 'blocked_status', reason: `站点对自动访问返回 HTTP ${status}` };
+  if ([520, 521, 522, 523, 524].includes(status)) return { status, kind: 'probe_unreachable', reason: `探测节点到站点连接失败（Cloudflare HTTP ${status}），多半是站点或网络拦截，不能判定为站点缺陷` };
+  return null;
+}
+
+export function buildDiagnosis(report, rulesDoc, ctx) {
+  const blocked = detectBlocked(report, ctx || {});
+  const totalRules0 = (report.counts && report.counts.totalRules) || (rulesDoc && rulesDoc.rules ? rulesDoc.rules.length : 0);
+  const notApplicable0 = (report.counts && report.counts.notApplicable) || 0;
+  if (blocked) {
+    const pageType = (report.meta && report.meta.pageType) || 'website';
+    const applicable0 = Math.max(0, totalRules0 - notApplicable0);
+    const items = [];
+    for (const r of (rulesDoc && rulesDoc.rules) || []) {
+      if (r.scope === 'batch') continue;
+      if (!pageTypeApplies(r, pageType)) continue;
+      items.push({ ruleId: r.id, name: r.name, layer: r.layer, why: 'blocked: 站点拦截了自动访问，无法评估', needs: '' });
+    }
+    return {
+      schema: 'indexguard.diagnosis/v1',
+      verdict: 'REVIEW',
+      blocked: { detected: true, status: blocked.status, kind: blocked.kind, reason: blocked.reason },
+      reasons: [{ code: 'BLOCKED', text: blocked.reason + '；本次扫描无法据此判定站点好坏' }],
+      blockers: [], risks: [], advisories: [],
+      counts: { blockers: 0, risks: 0, advisories: 0 },
+      unmeasured: { count: items.length, needsBrowser: 0, items },
+      coverage: { evaluated: 0, applicable: applicable0, totalRules: totalRules0, notApplicable: notApplicable0, pct: 0, full: false },
+      score: null,
+      scoreWithheld: true,
+      scoreNote: '站点拦截了自动访问（挑战页 / 403 / 探测不可达），本次不出结论也不出分',
+      nextActions: [{ ruleId: '', severity: 'INFO', action: '站点拦截了自动访问：请在浏览器里人工复核；或把 IndexGuardBot/1.0 加入站点白名单（Cloudflare 放行规则）后复测', verify: '复测时首页应返回 200 且不再是挑战页' }],
+      tierNote: '',
+      tierLabels: TIER_NEED_LABEL,
+    };
+  }
   const issues = report.issues || [];
   const notMeasured = report.notMeasured || [];
   const counts = report.counts || {};
@@ -101,6 +148,7 @@ export function buildDiagnosis(report, rulesDoc) {
   return {
     schema: 'indexguard.diagnosis/v1',
     verdict,
+    blocked: { detected: false },
     reasons,
     blockers,
     risks,

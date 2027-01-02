@@ -62,9 +62,22 @@ async function openPage(browser, url, opts = {}) {
   page.on('console', (m) => { if (m.type() === 'error') rec.consoleErrors += 1; });
   page.on('pageerror', () => { rec.pageErrors += 1; });
   page.on('crash', () => { rec.crash = true; });
-  try { await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 }); } catch (e) {}
+  page.on('dialog', (d) => d.dismiss().catch(() => {}));
+  await withTimeout(page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20000 }), 23000, null);
   await page.waitForTimeout(waitMs);
   return { page, context, rec };
+}
+
+
+// 页面操作一律加保险丝：导航 / 弹窗 / 新建标签等异常页面不能把整个扫描卡死
+function withTimeout(p, ms, fallback) {
+  return Promise.race([
+    Promise.resolve(p).catch(() => fallback),
+    new Promise((resolve) => setTimeout(() => resolve(fallback), ms)),
+  ]);
+}
+async function safeClose(context) {
+  await withTimeout(context.close(), 5000, null);
 }
 
 async function collectMobile(browser, url) {
@@ -73,17 +86,18 @@ async function collectMobile(browser, url) {
   });
   let touchResponds, orientationOk;
   try {
-    // 触屏响应：模拟一次点按，之后页面脚本仍能执行且没有崩溃
-    await page.touchscreen.tap(195, 420).catch(() => {});
-    await page.waitForTimeout(400);
-    touchResponds = !rec.crash && (await page.evaluate(() => 1 + 1)) === 2;
+    // 触屏响应：模拟一次点按（点按可能触发跳转/新开标签，属于正常响应），之后页面脚本仍能执行且没有崩溃
+    await withTimeout(page.touchscreen.tap(195, 420), 4000, null);
+    await withTimeout(page.waitForTimeout(400), 1500, null);
+    const alive = await withTimeout(page.evaluate(() => 1 + 1), 4000, null);
+    touchResponds = alive === 2 ? true : alive === null ? undefined : !rec.crash;
     // 横竖屏切换：切到 844x390，检查是否整体横向溢出或崩溃
-    await page.setViewportSize({ width: 844, height: 390 });
-    await page.waitForTimeout(600);
-    const ov = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth, ok: 1 + 1 === 2 }));
-    orientationOk = !rec.crash && ov.ok && ov.sw <= ov.iw + 8;
-  } catch (e) { touchResponds = false; orientationOk = false; }
-  await context.close();
+    await withTimeout(page.setViewportSize({ width: 844, height: 390 }), 4000, null);
+    await withTimeout(page.waitForTimeout(600), 1500, null);
+    const ov = await withTimeout(page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth, ok: 1 + 1 === 2 })), 4000, null);
+    orientationOk = ov ? (!rec.crash && ov.ok && ov.sw <= ov.iw + 8) : undefined;
+  } catch (e) { touchResponds = undefined; orientationOk = undefined; }
+  await safeClose(context);
   return { touchResponds, orientationOk, mobileConsoleErrors: rec.consoleErrors, mobilePageErrors: rec.pageErrors };
 }
 
@@ -92,18 +106,18 @@ async function collectWebgpuOff(browser, url) {
     context: { viewport: { width: 1280, height: 900 } },
     initScript: () => { try { Object.defineProperty(navigator, 'gpu', { get: () => undefined, configurable: true }); } catch (e) {} },
   });
-  let blank = true;
+  let blank;
   try {
-    const b = await page.evaluate(() => {
+    const b = await withTimeout(page.evaluate(() => {
       const paints = performance.getEntriesByType('paint') || [];
       const fcp = paints.find((x) => x.name === 'first-contentful-paint');
       const canvases = Array.from(document.querySelectorAll('canvas')).filter((c) => { const r = c.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
       const text = (document.body && document.body.innerText || '').trim();
       return { fcp: !!fcp, canvasVisible: canvases.length > 0, textLen: text.length };
-    });
-    blank = !b.fcp || (b.textLen === 0 && !b.canvasVisible);
+    }), 5000, null);
+    if (b) blank = !b.fcp || (b.textLen === 0 && !b.canvasVisible);
   } catch (e) {}
-  await context.close();
+  await safeClose(context);
   return { webgpuDegradedBlank: blank, pageErrors: rec.pageErrors };
 }
 
@@ -118,20 +132,21 @@ async function collectLowTier(browser, url) {
   try {
     const cdp = await context.newCDPSession(page);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
-    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
-    await page.waitForTimeout(waitMs);
+    await withTimeout(page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 }), 33000, null);
+    await withTimeout(page.waitForTimeout(waitMs), waitMs + 2000, null);
     const t0 = Date.now();
-    fpsLowTier = await page.evaluate(async () => {
+    fpsLowTier = await withTimeout(page.evaluate(async () => {
       const t = performance.now(); let frames = 0;
       await new Promise((resolve) => { const tick = () => { frames += 1; if (performance.now() - t >= 1000) resolve(); else requestAnimationFrame(tick); }; requestAnimationFrame(tick); setTimeout(resolve, 2500); });
       const dt = performance.now() - t;
       return dt > 0 ? Math.round((frames / dt) * 1000) : undefined;
-    });
+    }), 8000, null);
     if (Date.now() - t0 > 8000) responsive = false;
+    if (fpsLowTier === null) responsive = false;
   } catch (e) { responsive = false; }
-  await context.close();
+  await safeClose(context);
   const lowTierCrashes = rec.crash || !responsive;
-  return { fpsLowTier, lowTierCrashes };
+  return { fpsLowTier: typeof fpsLowTier === 'number' ? fpsLowTier : undefined, lowTierCrashes };
 }
 
 async function collectRuntime(browser, url) {
@@ -143,6 +158,7 @@ async function collectRuntime(browser, url) {
   page.on('console', (m) => { if (m.type() === 'error') rec.consoleErrors += 1; });
   page.on('pageerror', () => { rec.pageErrors += 1; });
   page.on('crash', () => { rec.crash = true; });
+  page.on('dialog', (d) => d.dismiss().catch(() => {}));
   page.on('response', (r) => {
     try {
       if (r.status() >= 400) {
@@ -153,14 +169,14 @@ async function collectRuntime(browser, url) {
   });
   let probe = {};
   try {
-    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
-    await page.waitForTimeout(500);
-    const early = await page.evaluate(() => {
+    await withTimeout(page.goto(url, { waitUntil: 'domcontentloaded', timeout: 25000 }), 28000, null);
+    await withTimeout(page.waitForTimeout(500), 1500, null);
+    const early = await withTimeout(page.evaluate(() => {
       const hasLoader = !!document.querySelector('[class*="load" i],[id*="load" i],.spinner,[role="progressbar"],[aria-busy="true"]');
       return { hasLoader };
-    }).catch(() => ({ hasLoader: false }));
-    await page.waitForTimeout(Math.max(500, waitMs - 500));
-    probe = await page.evaluate(async (hasLoader) => {
+    }), 4000, { hasLoader: false });
+    await withTimeout(page.waitForTimeout(Math.max(500, waitMs - 500)), waitMs + 1500, null);
+    probe = await withTimeout(page.evaluate(async (hasLoader) => {
       const t0 = performance.now();
       let frames = 0;
       await new Promise((resolve) => { const tick = () => { frames += 1; if (performance.now() - t0 >= 1000) resolve(); else requestAnimationFrame(tick); }; requestAnimationFrame(tick); setTimeout(resolve, 1600); });
@@ -199,11 +215,12 @@ async function collectRuntime(browser, url) {
         webgl2Available, webgpuAvailable, audioContextSuspended, longTasks, hasDowngradePath,
         interactiveMs: Math.round(nav.domInteractive || 0), loadingPreheat: !!hasLoader,
       };
-    }, early.hasLoader);
+    }, early.hasLoader), 9000, null);
+    if (!probe) probe = { firstFrameBlank: undefined, crashed: false };
   } catch (e) {
     probe = { firstFrameBlank: true, crashed: true };
   }
-  await ctx.close();
+  await safeClose(ctx);
 
   const mobile = await collectMobile(browser, url).catch(() => ({ touchResponds: undefined, orientationOk: undefined }));
   const gpuOff = await collectWebgpuOff(browser, url).catch(() => ({ webgpuDegradedBlank: undefined }));
@@ -259,6 +276,48 @@ function tlsDaysLeft(url) {
   });
 }
 
+function shapeFromReport(url, pageType, report, d, meta, started) {
+  const rep = report || {};
+  const diag = d || rep.diagnosis || {};
+  return {
+    url, pageType, ok: true,
+    scanId: meta.scanId || '',
+    finalUrl: meta.finalUrl || url,
+    title: meta.title || '',
+    deviceTier: (rep.meta && rep.meta.deviceTier) || meta.deviceTier || 'T2',
+    verdict: diag.verdict, score: diag.score, coverage: diag.coverage,
+    counts: diag.counts, reasons: (diag.reasons || []).map((x) => x.text),
+    blocked: !!(diag.blocked && diag.blocked.detected), blockedReason: (diag.blocked && diag.blocked.reason) || '',
+    blockers: (diag.blockers || []).map((x) => ({ ruleId: x.ruleId, name: x.name, evidence: x.evidence && x.evidence.metrics, fix: x.fix })),
+    risks: (diag.risks || []).map((x) => ({ ruleId: x.ruleId, name: x.name, severity: x.severity })),
+    advisories: (diag.advisories || []).map((x) => ({ ruleId: x.ruleId, name: x.name })),
+    unmeasured: (diag.unmeasured && diag.unmeasured.items || []).map((u) => ({ ruleId: u.ruleId, name: u.name, why: u.why })),
+    notApplicable: rep.notApplicableCount,
+    totalRules: rep.counts && rep.counts.totalRules,
+    durationMs: Date.now() - started,
+  };
+}
+
+// 自扫兜底：IndexGuard 的 Worker 去 fetch 自己的域名会回环超时（Cloudflare 522），
+// 这种情况下在本地进程里跑同一套 probe + engine + diagnosis（同一份代码，口径一致）。
+async function localScan(url, pageType, patch, started) {
+  const probeMod = await import('../telemetry/src/probe.mjs');
+  const eng = await import('../telemetry/src/engine.mjs');
+  const diagMod = await import('../telemetry/src/diagnosis.mjs');
+  const r = await probeMod.probeUrl(url, { pageType, sampleSitemap: true, sampleSize: 5, timeoutMs: 18000 });
+  if (!r || !r.ok) return { url, pageType, ok: false, error: (r && r.error) || 'probe_failed', durationMs: Date.now() - started };
+  const metrics = JSON.parse(JSON.stringify(r.metrics));
+  for (const sec of ['runtime', 'perf', 'gdir']) {
+    if (!patch[sec]) continue;
+    metrics[sec] = Object.assign({}, metrics[sec] || {}, patch[sec]);
+  }
+  if (patch.content) metrics.content = Object.assign({}, metrics.content || {}, patch.content);
+  if (patch.http) metrics.http = Object.assign({}, metrics.http || {}, patch.http);
+  const report = eng.evaluate(metrics, eng.RULES_DOC, eng.THRESHOLDS_DOC, { mode: 'single', deviceTier: 'T2' });
+  const d = diagMod.buildDiagnosis(report, eng.RULES_DOC, { status: metrics.http && metrics.http.status, title: (r.extra && r.extra.title) || (r.metrics && r.metrics.content && r.metrics.content.titleText) });
+  return shapeFromReport(url, pageType, report, d, { title: r.extra && r.extra.title, finalUrl: r.finalUrl, scanId: 'local', deviceTier: 'T2' }, started);
+}
+
 async function scanOne(browser, url, pageType) {
   const started = Date.now();
   try {
@@ -266,32 +325,21 @@ async function scanOne(browser, url, pageType) {
     const tlsExpiryDays = await tlsDaysLeft(url).catch(() => undefined);
     const patch = { runtime: runtime.runtime, perf: runtime.perf, gdir: runtime.gdir, content: { dynamicChunk404: runtime._detail.dynamicChunk404 || 0 } };
     if (typeof tlsExpiryDays === 'number') patch.http = { tlsExpiryDays };
-    const body = { url, pageType, runtime: patch };
+    const selfHost = /^https?:\/\/(indexguard\.craftisle\.com|indexguard-telemetry\.)/i.test(url);
+    if (selfHost) return await localScan(url, pageType, patch, started);
     const res = await fetch(`${BASE}/v1/web/scan`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'User-Agent': 'IndexGuardFullScan/1.0 (+editor)', 'x-ig-editor-key': EDITOR_KEY },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ url, pageType, runtime: patch }),
       signal: AbortSignal.timeout(60000),
     });
     const data = await res.json().catch(() => null);
     if (!data || data.ok !== true) return { url, pageType, ok: false, error: (data && (data.error || data.message)) || `http_${res.status}`, runtime: runtime._detail, durationMs: Date.now() - started };
-    const rep = data.report || {};
-    const d = rep.diagnosis || {};
-    return {
-      url, pageType, ok: true, scanId: data.scanId,
+    return shapeFromReport(url, pageType, data.report, data.report && data.report.diagnosis, {
+      scanId: data.scanId,
       finalUrl: data.summary && data.summary.finalUrl,
       title: data.diagnostics && data.diagnostics.title,
-      deviceTier: rep.meta && rep.meta.deviceTier,
-      verdict: d.verdict, score: d.score, coverage: d.coverage,
-      counts: d.counts, reasons: (d.reasons || []).map((x) => x.text),
-      blockers: (d.blockers || []).map((b) => ({ ruleId: b.ruleId, name: b.name, evidence: b.evidence.metrics, fix: b.fix })),
-      risks: (d.risks || []).map((b) => ({ ruleId: b.ruleId, name: b.name, severity: b.severity })),
-      advisories: (d.advisories || []).map((b) => ({ ruleId: b.ruleId, name: b.name })),
-      unmeasured: (d.unmeasured && d.unmeasured.items || []).map((u) => ({ ruleId: u.ruleId, name: u.name, why: u.why })),
-      notApplicable: rep.notApplicableCount,
-      totalRules: rep.counts && rep.counts.totalRules,
-      durationMs: Date.now() - started,
-    };
+    }, started);
   } catch (e) {
     return { url, pageType, ok: false, error: String(e && e.message || e).slice(0, 200), durationMs: Date.now() - started };
   }
@@ -308,8 +356,15 @@ async function main() {
   const worker = async () => {
     while (queue.length) {
       const it = queue.shift();
-      const r = await scanOne(browser, it.url, it.pageType);
+      // 单 URL 硬超时：个别页面（下载流 / beforeunload 卡死等）不能拖住整批
+      const perUrlMs = Number(process.env.IG_URL_TIMEOUT_MS || 120000);
+      const r = await Promise.race([
+        scanOne(browser, it.url, it.pageType),
+        new Promise((resolve) => setTimeout(() => resolve({ url: it.url, pageType: it.pageType, ok: false, error: `timeout_${Math.round(perUrlMs / 1000)}s`, durationMs: perUrlMs }), perUrlMs)),
+      ]);
       results.push(r);
+      // 增量落盘：中途被打断也不丢已完成的结果
+      try { fs.writeFileSync(outPath, JSON.stringify({ generatedAt: new Date().toISOString(), base: BASE, partial: true, results }, null, 2)); } catch (e) {}
       console.log(JSON.stringify({ url: it.url, ok: r.ok, verdict: r.verdict, coverage: r.coverage && r.coverage.pct, p0: r.counts && r.counts.blockers, risks: r.counts && r.counts.risks, ms: r.durationMs, err: r.error }));
     }
   };
@@ -318,7 +373,7 @@ async function main() {
   // 保持输入顺序
   const order = new Map(items.map((x, i) => [x.url, i]));
   results.sort((a, b) => (order.get(a.url) ?? 0) - (order.get(b.url) ?? 0));
-  fs.writeFileSync(outPath, JSON.stringify({ generatedAt: new Date().toISOString(), base: BASE, results }, null, 2));
+  fs.writeFileSync(outPath, JSON.stringify({ generatedAt: new Date().toISOString(), base: BASE, partial: false, results }, null, 2));
   if (mdPath) fs.writeFileSync(mdPath, renderMarkdown(results));
   console.log('saved', outPath, mdPath || '');
 }
