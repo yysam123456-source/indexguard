@@ -240,7 +240,47 @@ export function extractHtml(html, finalUrl) {
     if (!href || href.startsWith('#') || href.startsWith('mailto:') || href.startsWith('tel:') || href.startsWith('javascript:')) continue;
     try { const u = new URL(href, finalUrl); if (!/^https?:$/.test(u.protocol)) continue; u.hash = ''; if (origin && u.origin === origin) internalLinks.add(u.href); } catch (e) {}
   }
+  // ---- 2027-01-02 additions (absorbed from Lighthouse / unlighthouse / seo-audit-skill / siteone-crawler) ----
+  const stripUrl = (u) => String(u || '').split('#')[0].replace(/\/$/, '');
+  const hreflangs = [];
+  for (const tag of links) {
+    const rel = attr(tag, 'rel').toLowerCase().split(/\s+/);
+    if (!rel.includes('alternate')) continue;
+    const hl = attr(tag, 'hreflang').trim().toLowerCase();
+    if (!hl) continue;
+    const href = attr(tag, 'href');
+    let abs = ''; try { abs = href ? new URL(decodeEntities(href), finalUrl).href : ''; } catch (e) {}
+    hreflangs.push({ hl, abs });
+  }
+  const HL_RE = /^(x-default|[a-z]{2,3}(-[a-z0-9]{2,8})*)$/;
+  let hreflangInvalid = 0;
+  for (const h of hreflangs) if (!h.abs || !HL_RE.test(h.hl)) hreflangInvalid += 1;
+  const hreflangSelf = hreflangs.some((h) => stripUrl(h.abs) === stripUrl(finalUrl));
+  let jsonLdSchemaIssues = 0;
+  for (const block of jsonLdBlocks) {
+    let parsed = null;
+    try { parsed = JSON.parse(block); } catch (e) { continue; }
+    const items = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed['@graph']) ? parsed['@graph'] : [parsed]);
+    for (const it of items) {
+      if (!it || typeof it !== 'object') { jsonLdSchemaIssues += 1; continue; }
+      const ctx = it['@context'] || (parsed && !Array.isArray(parsed) ? parsed['@context'] : null);
+      if (!ctx || typeof ctx !== 'string' || !/schema\.org/i.test(ctx)) jsonLdSchemaIssues += 1;
+      if (!it['@type']) jsonLdSchemaIssues += 1;
+    }
+  }
+  let imagesUnsized = 0;
+  for (const tag of imgs) { const w = attr(tag, 'width'); const h = attr(tag, 'height'); if (!w || !h) imagesUnsized += 1; }
+  const metaRefresh = metas.some((tag) => /http-equiv\s*=\s*["']?refresh/i.test(tag));
+  const htmlTag = (s.match(/<html\b[^>]*>/i) || [''])[0];
+  const langEmpty = !attr(htmlTag, 'lang').trim();
+  const headHtml = (s.match(/<head\b[^>]*>([\s\S]*?)<\/head>/i) || ['', ''])[1] || '';
+  const headScriptTags = headHtml.match(/<script\b[^>]*\bsrc\s*=[^>]*>/gi) || [];
+  const blockingScripts = headScriptTags.filter((t) => !/\b(async|defer)\b/i.test(t) && !/type\s*=\s*["']module["']/i.test(t)).length;
+  const blockingCss = (headHtml.match(/<link\b[^>]*rel\s*=\s*["']?stylesheet/i) || []).length;
+  const headBlockingAssets = blockingScripts + blockingCss;
   return {
+    hreflangCount: hreflangs.length, hreflangInvalid, hreflangSelf,
+    jsonLdSchemaIssues, imagesUnsized, metaRefresh, langEmpty, headBlockingAssets,
     title, description, robots, viewport, canonical: canonicalAbs, canonicalSelf, canonicalSameOrigin,
     h1Count, imagesTotal, imagesMissingAlt, jsonLdCount: jsonLdBlocks.length, jsonLdParseErrors,
     mixedContent, externalRequests, wordsCjk, wordsLatin, langAttr, hydrationShell, soft404,
@@ -293,6 +333,7 @@ export async function probeUrl(rawUrl, options = {}) {
   let sitemapCrossHost = 0; let sitemapDisallowed = 0; let sitemapLastmodCount = 0;
   let sitemapSampled = 0; let sitemapDead = 0; let sitemap3xx = 0;
   let sitemapIsIndex = false; let sitemapExpanded = true; let sitemapUrlCount = 0;
+  let probedSitemapLocs = [];
   if (options.siteMeta) {
     const sm = options.siteMeta;
     robotsStatus = sm.robotsStatus ?? 0;
@@ -320,6 +361,7 @@ export async function probeUrl(rawUrl, options = {}) {
     for (const loc of allLocs) { try { if (new URL(loc, origin).hostname !== new URL(finalUrl).hostname) sitemapCrossHost += 1; } catch (e) {} }
     sitemapDisallowed = allLocs.filter((loc) => isDisallowedByRobots(robots, loc)).length;
     const allUrls = sitemapInfo.urls || [];
+    probedSitemapLocs = allUrls.map((x) => x.loc);
     sitemapLastmodCount = allUrls.filter((x) => x.lastmod).length;
     sitemapIsIndex = sitemapInfo.isIndex; sitemapExpanded = !sitemapInfo.isIndex; sitemapUrlCount = allUrls.length;
     if (options.sampleSitemap && allUrls.length) {
@@ -337,6 +379,34 @@ export async function probeUrl(rawUrl, options = {}) {
     }
   }
 
+  // ---- 2027-01-02 additions: GEO signals + sitemap membership + sampled internal broken links ----
+  const stripU = (u) => String(u || '').split('#')[0].split('?')[0].replace(/\/$/, '');
+  let inSitemap;
+  if (!options.siteMeta && probedSitemapLocs.length) {
+    const target = stripU(finalUrl);
+    inSitemap = probedSitemapLocs.some((loc) => { try { return stripU(new URL(loc, finalUrl).href) === target; } catch (e) { return false; } });
+  }
+  const AI_BOTS = ['gptbot', 'claudebot', 'google-extended', 'perplexitybot', 'ccbot', 'bytespider', 'applebot-extended', 'oai-searchbot'];
+  let aiBotsBlocked = 0;
+  for (const g of (robots.groups || [])) {
+    const hits = g.uas.filter((ua) => AI_BOTS.includes(ua));
+    if (hits.length && g.rules.some((r) => r.type === 'disallow' && r.path === '/')) aiBotsBlocked += hits.length;
+  }
+  let llmsChecked = false; let llmsStatus = 0;
+  let brokenInternalLinks;
+  if (!options.siteMeta && origin) {
+    llmsChecked = true;
+    try { const r = await fetchWithTimeout(origin + '/llms.txt', { method: 'GET', redirect: 'follow' }, 8000); llmsStatus = r.status; try { if (r.body) await r.body.cancel(); } catch (e) {} } catch (e) { llmsStatus = 0; }
+    const candidates = (htmlInfo.internalLinks || []).filter((u) => stripU(u) !== stripU(finalUrl)).slice(0, 5);
+    if (candidates.length) {
+      brokenInternalLinks = 0;
+      const results = await Promise.all(candidates.map(async (loc) => {
+        if (!isPublicUrl(loc).ok) return 200;
+        try { const r = await fetchWithTimeout(loc, { method: 'HEAD', redirect: 'follow' }, 5000); try { if (r.body) await r.body.cancel(); } catch (e) {} return r.status; } catch (e) { return 0; }
+      }));
+      for (const st of results) if (st === 404 || st === 410 || st >= 500) brokenInternalLinks += 1;
+    }
+  }
   const tLengths = titleLengths(htmlInfo.title);
   const langL = String(htmlInfo.langAttr || '').toLowerCase();
   const isCjk = (langL.startsWith('zh') || langL.startsWith('ja') || langL.startsWith('ko')) || countCjk(htmlInfo.title + htmlInfo.description + htmlInfo.stripped.slice(0, 3000)) > Math.max(20, (htmlInfo.title + htmlInfo.description + htmlInfo.stripped.slice(0, 3000)).length * 0.15);
@@ -367,7 +437,12 @@ export async function probeUrl(rawUrl, options = {}) {
       hydrationShell: htmlInfo.hydrationShell, mixedContent,
       imagesTotal: htmlInfo.imagesTotal, imagesMissingAlt: htmlInfo.imagesMissingAlt,
       wordsCjk: htmlInfo.wordsCjk, wordsLatin: htmlInfo.wordsLatin,
+      hreflangCount: htmlInfo.hreflangCount, hreflangInvalid: htmlInfo.hreflangInvalid, hreflangSelf: htmlInfo.hreflangSelf,
+      jsonLdSchemaIssues: htmlInfo.jsonLdSchemaIssues, imagesUnsized: htmlInfo.imagesUnsized,
+      metaRefresh: htmlInfo.metaRefresh, langEmpty: htmlInfo.langEmpty, headBlockingAssets: htmlInfo.headBlockingAssets,
+      inSitemap, brokenInternalLinks,
     },
+    geo: { llmsChecked, llmsStatus, aiBotsBlocked },
     seo: {
       robotsStatus, sitemapStatus, robotsDisallowAll: options.siteMeta ? !!options.siteMeta.robotsDisallowAll : robots.disallowAll,
       sitemapDisallowed, sitemapIsIndex, sitemapExpanded,

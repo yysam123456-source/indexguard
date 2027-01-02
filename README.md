@@ -2,7 +2,7 @@
 
 > **页面不收录、打开就白屏、投稿总被拒？两分钟查出真正原因，并告诉你怎么修。** 任意网页一键体检：7 层 56 个具体问题（访问部署 · 运行稳定性 · 性能体验 · 兼容降级 · 索引内容 · 站点内链 · 安全）+ G-DIR 10 项目录准入，每条给实测值、当前阈值、修复步骤与复测方法；43 项阈值可调。免费油猴单页全开，零下载 **Web 工作台**负责最高 50,000 页整站扫描、云端监控、团队与公开基准：https://indexguard-telemetry.yysam123456.workers.dev/ 。默认上传匿名行为事件与扫描摘要（无开关），不上传报告正文、页面 HTML / DOM / 截图或 URL 参数。
 >
-> **Page not indexed, blank on some devices, or rejected by directories? Find out why in two minutes — and exactly how to fix it.** One-click page health audit: 7 layers, 56 specific checks (access/deployment · runtime stability · performance/UX · compatibility/fallback · indexing/content · site quality/link graph · security) + 10 G-DIR directory admission checks, with measured value, threshold, fix steps and a re-test method for every finding; 43 editable thresholds. Free userscript with all single-page checks; zero-download **Web workbench** for site scans up to 50,000 pages, cloud monitors, teams and public benchmarks: https://indexguard-telemetry.yysam123456.workers.dev/ . Anonymous behavior events and scan summaries upload by default (no toggle); report content, page HTML / DOM / screenshots and URL query params are never uploaded.
+> **Page not indexed, blank on some devices, or rejected by directories? Find out why in two minutes — and exactly how to fix it.** One-click page health audit: 7 layers, 66 specific checks (access/deployment · runtime stability · performance/UX · compatibility/fallback · indexing/content · site quality/link graph · security) + 10 G-DIR directory admission checks, with measured value, threshold, fix steps and a re-test method for every finding; 46 editable thresholds. Free userscript with all single-page checks; zero-download **Web workbench** for site scans up to 50,000 pages, cloud monitors, teams and public benchmarks: https://indexguard-telemetry.yysam123456.workers.dev/ . Anonymous behavior events and scan summaries upload by default (no toggle); report content, page HTML / DOM / screenshots and URL query params are never uploaded.
 
 [![GreasyFork](https://img.shields.io/badge/GreasyFork-IndexGuard%20Lite-ff6b35)](https://greasyfork.org/en/scripts/613776)
 [![OpenUserJS](https://img.shields.io/badge/OpenUserJS-IndexGuard%20Lite-1f6feb)](https://openuserjs.org/scripts/IndexGuard/IndexGuard_Lite_·_页面索引体检)
@@ -129,7 +129,7 @@ IndexGuard 是一套「网站上架前体检 / 普适性索引监控」规则引
 
 Every finding includes **measured value, rule condition, current threshold, fix checklist and verification method**. The panel has six tabs — **Issues / Passed / Unmeasured / Thresholds / Report / Settings** — and G-DIR checks are expandable one by one.
 
-### 43 editable thresholds
+### 46 editable thresholds
 
 Every threshold ships with a default and can be overridden, searched, reset individually or all at once, and imported/exported. Changing a threshold recalculates the report from the current page metrics **without rescanning**. Settings stay in your browser only.
 
