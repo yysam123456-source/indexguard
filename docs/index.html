@@ -10,6 +10,7 @@
 <meta property="og:type" content="website">
 <meta name="theme-color" content="#0c6b4e">
 <style>
+[hidden]{display:none!important}
 :root{
   --bg:#f4f6f2;--surface:#ffffff;--surface-2:#eef2ec;--surface-3:#e5ece5;
   --ink:#0c1b15;--ink-2:#24382e;--muted:#62736a;--line:#dce4dc;--line-2:#cbd7cd;
@@ -429,7 +430,7 @@ html[lang="en"] .hero-copy h1{font-size:clamp(2.15rem,3.55vw,3.05rem);line-heigh
       <a href="#zh-inside" data-scroll="inside">能力</a>
       <a href="#zh-rules" data-scroll="rules">规则</a>
       <a href="#zh-products" data-scroll="products">产品</a>
-      <a href="#zh-pricing" data-scroll="pricing">定价</a>
+      <!-- 定价入口暂时隐藏（2027-01-02）：暂无付费用户、能力未打磨；恢复时取消 pricing 两节及本行的隐藏 -->
     </nav>
     <div class="header-actions">
       <div class="lang-toggle" role="group" aria-label="Language / 语言">
@@ -598,7 +599,7 @@ html[lang="en"] .hero-copy h1{font-size:clamp(2.15rem,3.55vw,3.05rem);line-heigh
   </section>
 
   <!-- ===== Pricing ===== -->
-  <section class="section" id="zh-pricing">
+  <section class="section" id="zh-pricing" hidden>
     <div class="wrap">
       <div class="section-head"><div><span class="kicker">定价</span><h2>免费把一页查透，<br>付费买规模、自动化与协作</h2></div><p class="pricing-lead">在线自助结账尚未开放；授权码由管理员手工签发，油猴版当前隐藏许可证入口，桌面端 Pro 能力已完成本地验收，待后续阶段开放激活。以下为早期访问阶段的目标套餐，付费能力按路线逐步开放，已购买的授权不会因功能上线时间而缩短有效期。</p></div>
       <div class="plan-grid"><article class="plan">
@@ -804,7 +805,7 @@ html[lang="en"] .hero-copy h1{font-size:clamp(2.15rem,3.55vw,3.05rem);line-heigh
   </section>
 
   <!-- ===== Pricing ===== -->
-  <section class="section" id="en-pricing">
+  <section class="section" id="en-pricing" hidden>
     <div class="wrap">
       <div class="section-head"><div><span class="kicker">PRICING</span><h2>Audit one page for free. Pay for scale, automation and collaboration.</h2></div><p class="pricing-lead">Self-serve checkout is not open yet. License keys are issued manually during early access, and the userscript currently hides its license entry; desktop Pro capabilities have passed local acceptance and activation will open in a later phase. Paid capabilities ship along the roadmap; an activated key is not shortened by rollout timing.</p></div>
       <div class="plan-grid"><article class="plan">
