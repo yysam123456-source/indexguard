@@ -1,6 +1,13 @@
 name = "indexguard-telemetry"
 main = "src/index.mjs"
 compatibility_date = "2026-12-30"
+# 保留旧 workers.dev 地址：已有油猴客户端与历史文档都指向它
+workers_dev = true
+
+# 2027-01-02：主站首页挂载的访问入口（workers.dev 在中国大陆不可达）
+routes = [
+  { pattern = "indexguard.craftisle.com", custom_domain = true }
+]
 
 [[d1_databases]]
 binding = "DB"
