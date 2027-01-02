@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>IndexGuard — 页面不收录 / 白屏 / 审核被拒？2 分钟查清原因并告诉你怎么修</title>
-<meta name="description" content="IndexGuard：给独立开发者、SEO 和目录投稿人的页面体检工具。7 层 66 条规则 + 10 项 G-DIR 准入预检，逐条给实测值、阈值、修复步骤和复测方法；免费油猴版 + 零下载 Web 工作台。 | Page health audit: 7 layers, 66 rules and 10 G-DIR checks for indie developers, SEOs and directory submitters.">
+<meta name="description" content="IndexGuard：给独立开发者、SEO 和目录投稿人的页面体检工具。7 层 66 条规则 + 10 项 G-DIR 准入预检，逐条给实测值、阈值、修复步骤和复测方法；免费油猴版在 GreasyFork / OpenUserJS 发布，另有零下载 Web 工作台。 | Page health audit: 7 layers, 66 rules and 10 G-DIR checks for indie developers, SEOs and directory submitters; free userscript on GreasyFork / OpenUserJS plus a zero-download Web workbench.">
 <meta property="og:title" content="IndexGuard — Page health audit in two minutes">
 <meta property="og:description" content="Find out why a page is not indexed, blank or rejected — 7 layers, 66 rules, 46 editable thresholds, 10 G-DIR checks.">
 <meta property="og:type" content="website">
@@ -101,6 +101,38 @@ html[lang="en"] .hero-copy h1{font-size:clamp(2.15rem,3.55vw,3.05rem);line-heigh
 .tiny-check svg{width:11px;height:11px}
 .alt-link{display:inline-block;margin-top:14px;font-size:.82rem;color:var(--muted);font-weight:600}
 .alt-link:hover{color:var(--green)}
+.install-name{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:0 0 16px;color:var(--muted);font-size:.8rem;line-height:1.6}
+.install-name strong{color:var(--ink);font-weight:750}
+.install-name a{color:var(--green);font-weight:750;text-decoration:none;white-space:nowrap}
+.install-name a:hover{text-decoration:underline;text-underline-offset:3px}
+
+/* official distribution platforms */
+.install-section{padding:26px 0 34px}
+.install-head{display:flex;align-items:flex-end;justify-content:space-between;gap:36px;margin-bottom:22px}
+.install-head>div{max-width:680px}
+.install-head h2{font-size:clamp(1.55rem,2.4vw,2.15rem);line-height:1.18;letter-spacing:-.04em;margin:8px 0 0;font-weight:800;text-wrap:balance}
+.install-head p{margin:0;max-width:510px;color:var(--muted);font-size:.9rem;line-height:1.75}
+.install-head p strong{color:var(--ink-2)}
+.platform-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.platform-card{position:relative;display:flex;flex-direction:column;overflow:hidden;background:var(--surface);border:1px solid var(--line);border-radius:22px;padding:24px 26px 24px;box-shadow:var(--shadow-sm);transition:transform .2s,border-color .2s,box-shadow .2s}
+.platform-card:hover{transform:translateY(-3px);border-color:#bfd2c4;box-shadow:0 18px 42px rgba(12,27,21,.09)}
+.platform-card::before{content:"";position:absolute;inset:0 0 auto;height:4px;background:var(--green)}
+.platform-card.gf::before{background:#e8663c}
+.platform-card.ou::before{background:#2f6feb}
+.platform-head{display:flex;align-items:center;gap:13px;margin-bottom:18px}
+.platform-mark{display:inline-flex;width:44px;height:44px;border-radius:13px;align-items:center;justify-content:center;font-family:var(--mono);font-size:.82rem;font-weight:800;letter-spacing:.02em;flex:none}
+.platform-card.gf .platform-mark{background:#fff0ea;color:#b6451f;border:1px solid #f3cdbb}
+.platform-card.ou .platform-mark{background:#eaf2ff;color:#1f5ec4;border:1px solid #cbdcf8}
+.platform-head h3{margin:0;font-size:1.22rem;line-height:1.2;letter-spacing:-.025em}
+.platform-role{display:inline-block;margin-top:4px;font-size:.68rem;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+.platform-card.gf .platform-role{color:#b6451f}
+.platform-card.ou .platform-role{color:#1f5ec4}
+.platform-product{margin-bottom:14px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:#fafbf9}
+.platform-product small{display:block;margin-bottom:3px;font-size:.64rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.platform-product strong{display:block;font-size:1rem;line-height:1.45;letter-spacing:-.015em;color:var(--ink)}
+.platform-desc{margin:0 0 18px;color:var(--muted);font-size:.86rem;line-height:1.72}
+.platform-card .btn{margin-top:auto;align-self:flex-start}
+.install-note{margin:16px 0 0;font-size:.78rem;color:var(--muted);line-height:1.6}
 
 /* report mockup */
 .hero-visual{position:relative;padding:12px 0 20px}
@@ -289,6 +321,8 @@ html[lang="en"] .hero-copy h1{font-size:clamp(2.15rem,3.55vw,3.05rem);line-heigh
 .product-chip small{display:block;font-size:.64rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .product-chip b{display:block;font-size:.76rem;line-height:1.35;margin-top:2px;color:var(--ink-2)}
 .product-extra{margin:0 0 15px;font-size:.78rem;line-height:1.65;color:var(--muted)}
+.product-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px 18px;margin-top:auto}
+.product-actions .text-link{margin-top:0}
 
 /* pricing */
 .plan-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:8px}
@@ -374,6 +408,8 @@ html[lang="en"] .hero-copy h1{font-size:clamp(2.15rem,3.55vw,3.05rem);line-heigh
   .hero{padding-top:44px}
   .hero-grid{grid-template-columns:1fr;gap:30px}
   .hero-visual{max-width:590px;margin:0 auto;width:100%}
+  .install-head{flex-direction:column;align-items:flex-start;gap:12px}
+  .install-head p{max-width:650px}
   .section{padding:64px 0}
   .inside-side{grid-template-columns:1fr}
   .catalog{padding:16px}
@@ -404,6 +440,11 @@ html[lang="en"] .hero-copy h1{font-size:clamp(2.15rem,3.55vw,3.05rem);line-heigh
   .scenario-grid{grid-template-columns:1fr}
   .scenario-card{padding:21px 19px 18px}
   .report-window{padding:13px 12px 12px;transform:none}
+  .install-section{padding:20px 0 28px}
+  .platform-grid{grid-template-columns:1fr}
+  .platform-card{padding:21px 20px}
+  .platform-card .btn{width:100%;align-self:stretch}
+  .install-name{font-size:.76rem}
   .rw-score{gap:12px}
   .score-ring{width:92px;height:92px}
   .score-copy h3{font-size:.92rem}
@@ -426,6 +467,7 @@ html[lang="en"] .hero-copy h1{font-size:clamp(2.15rem,3.55vw,3.05rem);line-heigh
   <div class="wrap header-inner">
     <a class="brand" href="#main" data-brand-top><span class="brand-mark"><span class="brand-rings"></span><span class="brand-dot"></span></span><span>IndexGuard <small>page health audit</small></span></a>
     <nav class="main-nav" aria-label="Primary">
+      <a href="#zh-install" data-scroll="install">安装</a>
       <a href="#zh-features" data-scroll="features">场景</a>
       <a href="#zh-inside" data-scroll="inside">能力</a>
       <a href="#zh-rules" data-scroll="rules">规则</a>
@@ -437,7 +479,7 @@ html[lang="en"] .hero-copy h1{font-size:clamp(2.15rem,3.55vw,3.05rem);line-heigh
         <button type="button" data-set-lang="zh" class="active" aria-pressed="true">中文</button>
         <button type="button" data-set-lang="en" aria-pressed="false">EN</button>
       </div>
-      <a class="header-cta" href="https://greasyfork.org/zh-CN/scripts/613776" data-header-cta><span data-cta-label>免费安装</span> <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a>
+      <a class="header-cta" href="#zh-install" data-header-cta><span data-cta-label>免费安装</span> <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a>
     </div>
   </div>
 </header>
@@ -450,9 +492,9 @@ html[lang="en"] .hero-copy h1{font-size:clamp(2.15rem,3.55vw,3.05rem);line-heigh
         <div class="eyebrow"><span class="eyebrow-dot"></span>页面健康体检 · 7 层 · 66 项检查</div>
         <h1>页面不收录、打开就白屏、投稿总被拒？<br><span class="mark">两分钟</span>查清原因，并告诉你怎么修。</h1>
         <p class="lead">IndexGuard 是给独立开发者、SEO / 增长和目录投稿人的页面体检工具。装一次油猴脚本，任意网页点一下：把会让搜索引擎不收录、用户流失、审核不过的 <strong>7 层 66 个具体问题</strong>逐条揪出来——每条都写明实测值、当前阈值、修复步骤和复测方法；照着改，改完再看一眼，确认真的修好。另附 <strong>G-DIR 10 项目录准入预检</strong>，投稿前先知道是 ADMIT、REVIEW 还是 REJECT。</p>
-        <div class="btns"><a class="btn primary" href="https://greasyfork.org/zh-CN/scripts/613776"><span>免费安装油猴脚本</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a><a class="btn secondary" href="https://indexguard-telemetry.yysam123456.workers.dev/">打开 Web 工作台（免安装）</a><a class="btn ghost" href="https://github.com/yysam123456-source/indexguard">查看源码</a></div>
+        <div class="btns"><a class="btn primary" href="https://greasyfork.org/zh-CN/scripts/613776"><span>GreasyFork 安装</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a><a class="btn secondary" href="https://openuserjs.org/scripts/IndexGuard/IndexGuard_Lite_·_页面索引体检"><span>OpenUserJS 安装</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a><a class="btn ghost" href="https://indexguard-telemetry.yysam123456.workers.dev/">打开 Web 工作台（免安装）</a></div>
+        <p class="install-name"><span>发布产品：</span><strong>IndexGuard Lite · 页面索引体检</strong><a href="#zh-install">查看两个平台详情 ↓</a></p>
         <div class="trust-row"><span><span class="tiny-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 6.5"/></svg></span>无需账号</span><span><span class="tiny-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 6.5"/></svg></span>浏览器内运行</span><span><span class="tiny-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 6.5"/></svg></span>MIT 开源</span><span><span class="tiny-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 6.5"/></svg></span>非入侵式体检</span></div>
-        <a class="alt-link" href="https://openuserjs.org/scripts/IndexGuard/IndexGuard_Lite_·_页面索引体检">OpenUserJS 备用镜像 →</a>
       </div>
       <div class="hero-visual">
   <div class="report-window">
@@ -468,6 +510,31 @@ html[lang="en"] .hero-copy h1{font-size:clamp(2.15rem,3.55vw,3.05rem);line-heigh
   <div class="float-card fc-a"><span class="fc-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 6.5"/></svg></span><div><b>46 项阈值</b><small>3 项已修</small></div></div>
   <div class="float-card fc-b"><span class="fc-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4.5 6v5.4c0 4.4 3 7.7 7.5 9.6 4.5-1.9 7.5-5.2 7.5-9.6V6L12 3Z"/><path d="m8.6 12 2.2 2.2 4.6-4.6"/></svg></span><div><b>66 条规则</b><small>7 layers · 10 G-DIR</small></div></div>
 </div>
+    </div>
+  </section>
+
+  <!-- ===== Official distribution platforms ===== -->
+  <section class="install-section" id="zh-install" aria-labelledby="zh-install-title">
+    <div class="wrap">
+      <div class="install-head">
+        <div><span class="kicker">官方发布平台</span><h2 id="zh-install-title">两个平台同步发布，认准产品名</h2></div>
+        <p>油猴版在 <strong>GreasyFork</strong> 主发布，并在 <strong>OpenUserJS</strong> 同步发布。安装前请同时核对平台名称与产品名：<strong>IndexGuard Lite · 页面索引体检</strong>。</p>
+      </div>
+      <div class="platform-grid">
+        <article class="platform-card gf">
+          <div class="platform-head"><span class="platform-mark">GF</span><div><h3>GreasyFork</h3><span class="platform-role">主发布平台</span></div></div>
+          <div class="platform-product"><small>产品名称</small><strong>IndexGuard Lite · 页面索引体检</strong></div>
+          <p class="platform-desc">版本更新优先在这里发布；脚本页可查看版本记录、安装量和用户反馈。</p>
+          <a class="btn primary" href="https://greasyfork.org/zh-CN/scripts/613776">在 GreasyFork 安装 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a>
+        </article>
+        <article class="platform-card ou">
+          <div class="platform-head"><span class="platform-mark">OU</span><div><h3>OpenUserJS</h3><span class="platform-role">同步发布平台</span></div></div>
+          <div class="platform-product"><small>产品名称</small><strong>IndexGuard Lite · 页面索引体检</strong></div>
+          <p class="platform-desc">作为备用镜像同步发布，方便在 GreasyFork 无法访问时安装；规则内容与主发布保持一致。</p>
+          <a class="btn secondary" href="https://openuserjs.org/scripts/IndexGuard/IndexGuard_Lite_·_页面索引体检">在 OpenUserJS 安装 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a>
+        </article>
+      </div>
+      <p class="install-note">两个平台都需要先安装 Tampermonkey 或 ScriptCat 等用户脚本管理器；安装后打开任意网页，点击右下角 IndexGuard 浮标即可体检。</p>
     </div>
   </section>
 
@@ -566,12 +633,12 @@ html[lang="en"] .hero-copy h1{font-size:clamp(2.15rem,3.55vw,3.05rem);line-heigh
     <div class="wrap">
       <div class="section-head"><div><span class="kicker">产品形态</span><h2>从单页体检到整站监控，按你的阶段来</h2></div><p>同一个检查核心，四种使用方式：先在浏览器里免费查一页，需要规模、自动化或协作时再升级。</p></div>
       <div class="product-grid"><article class="product-card live">
-          <div class="product-head"><span class="product-dot"></span><h3>Community · Userscript</h3></div>
+          <div class="product-head"><span class="product-dot"></span><h3>IndexGuard Lite · Userscript</h3></div>
           <span class="status-badge live">免费 · v1.8.12</span>
-          <p class="product-desc">免费轻量入口：单页 66 条规则、46 项阈值与 G-DIR；批量 ≤10、同源静态站点 ≤50 页、历史 30×10、浏览器内定时 ≤3、备份与打印 PDF。</p>
+          <p class="product-desc">发布名称：IndexGuard Lite · 页面索引体检。免费轻量入口：单页 66 条规则、46 项阈值与 G-DIR；批量 ≤10、同源静态站点 ≤50 页、历史 30×10、浏览器内定时 ≤3、备份与打印 PDF。</p>
           <div class="product-chips"><span class="product-chip"><small>批量 URL</small><b>≤10</b></span><span class="product-chip"><small>同源站点扫描</small><b>≤50 页</b></span><span class="product-chip"><small>浏览器内定时</small><b>≤3 个</b></span></div>
           <p class="product-extra">新增 3 步引导、真实 LCP/CLS/长任务指标、Web 工作台直达、安装认领、逐条反馈与 CSAT、分享摘要与离线队列退避；许可证入口保持隐藏，Pro / Team 能力由 Web 工作台承接。</p>
-          <a class="text-link" href="https://greasyfork.org/zh-CN/scripts/613776">免费安装 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a>
+          <div class="product-actions"><a class="text-link" href="https://greasyfork.org/zh-CN/scripts/613776">GreasyFork 安装 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a><a class="text-link" href="https://openuserjs.org/scripts/IndexGuard/IndexGuard_Lite_·_页面索引体检">OpenUserJS 安装 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a></div>
         </article><article class="product-card soon">
           <div class="product-head"><span class="product-dot"></span><h3>Pro · Chrome Extension</h3></div>
           <span class="status-badge soon">路线中</span>
@@ -639,7 +706,7 @@ html[lang="en"] .hero-copy h1{font-size:clamp(2.15rem,3.55vw,3.05rem);line-heigh
   <footer class="site-footer">
       <div class="wrap footer-top">
         <div class="footer-brand"><span class="brand-mark small"><span class="brand-rings"></span><span class="brand-dot"></span></span><div><b>IndexGuard</b><small>Page health audit · 7 layers · 66 rules</small></div></div>
-        <div class="footer-links"><a href="https://github.com/yysam123456-source/indexguard">GitHub</a><a href="https://github.com/yysam123456-source/indexguard/issues">Issues</a><a href="https://github.com/yysam123456-source/indexguard/blob/main/docs/commercialization-roadmap.md">Roadmap</a><a href="https://indexguard-telemetry.yysam123456.workers.dev/">Web 工作台</a></div>
+        <div class="footer-links"><a href="https://greasyfork.org/zh-CN/scripts/613776">GreasyFork</a><a href="https://openuserjs.org/scripts/IndexGuard/IndexGuard_Lite_·_页面索引体检">OpenUserJS</a><a href="https://github.com/yysam123456-source/indexguard">GitHub</a><a href="https://github.com/yysam123456-source/indexguard/issues">Issues</a><a href="https://github.com/yysam123456-source/indexguard/blob/main/docs/commercialization-roadmap.md">Roadmap</a><a href="https://indexguard-telemetry.yysam123456.workers.dev/">Web 工作台</a></div>
       </div>
       <div class="wrap footer-badges">
         <a href="https://fazier.com/" target="_blank" rel="noopener"><img src="https://fazier.com/api/v1//public/badges/launch_badges.svg?badge_type=launched&theme=light" alt="Launched on Fazier" width="105" height="32" loading="lazy"></a>
@@ -656,9 +723,9 @@ html[lang="en"] .hero-copy h1{font-size:clamp(2.15rem,3.55vw,3.05rem);line-heigh
         <div class="eyebrow"><span class="eyebrow-dot"></span>PAGE HEALTH AUDIT · 7 LAYERS · 66 CHECKS</div>
         <h1>Not indexed? Blank screen?<br>Rejected by directories?<br><span class="mark">Two minutes</span> to the real cause — and fix.</h1>
         <p class="lead">IndexGuard is a page health audit for indie developers, SEO/growth folks and directory submitters. Install the userscript once and click it on any page: it pinpoints the <strong>7 layers, 66 specific problems</strong> that keep pages out of search, drive users away or fail a review — and every finding shows the measured value, the threshold used, concrete fix steps and a re-test method. Fix it, scan again, confirm it is really fixed. It also runs <strong>10 G-DIR directory admission checks</strong> so you know ADMIT, REVIEW or REJECT before submitting.</p>
-        <div class="btns"><a class="btn primary" href="https://greasyfork.org/en/scripts/613776"><span>Install free userscript</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a><a class="btn secondary" href="https://indexguard-telemetry.yysam123456.workers.dev/">Open Web workbench (no install)</a><a class="btn ghost" href="https://github.com/yysam123456-source/indexguard">View source</a></div>
+        <div class="btns"><a class="btn primary" href="https://greasyfork.org/en/scripts/613776"><span>Install on GreasyFork</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a><a class="btn secondary" href="https://openuserjs.org/scripts/IndexGuard/IndexGuard_Lite_·_页面索引体检"><span>Install on OpenUserJS</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a><a class="btn ghost" href="https://indexguard-telemetry.yysam123456.workers.dev/">Open Web workbench (no install)</a></div>
+        <p class="install-name"><span>Published product:</span><strong>IndexGuard Lite · 页面索引体检</strong><a href="#en-install">See both platforms ↓</a></p>
         <div class="trust-row"><span><span class="tiny-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 6.5"/></svg></span>No account needed</span><span><span class="tiny-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 6.5"/></svg></span>Runs in your browser</span><span><span class="tiny-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 6.5"/></svg></span>MIT open source</span><span><span class="tiny-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 6.5"/></svg></span>Non-invasive audit</span></div>
-        <a class="alt-link" href="https://openuserjs.org/scripts/IndexGuard/IndexGuard_Lite_·_页面索引体检">OpenUserJS mirror →</a>
       </div>
       <div class="hero-visual">
   <div class="report-window">
@@ -674,6 +741,31 @@ html[lang="en"] .hero-copy h1{font-size:clamp(2.15rem,3.55vw,3.05rem);line-heigh
   <div class="float-card fc-a"><span class="fc-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 6.5"/></svg></span><div><b>46 thresholds</b><small>3 fixes applied</small></div></div>
   <div class="float-card fc-b"><span class="fc-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4.5 6v5.4c0 4.4 3 7.7 7.5 9.6 4.5-1.9 7.5-5.2 7.5-9.6V6L12 3Z"/><path d="m8.6 12 2.2 2.2 4.6-4.6"/></svg></span><div><b>66 rules</b><small>7 layers · 10 G-DIR</small></div></div>
 </div>
+    </div>
+  </section>
+
+  <!-- ===== Official distribution platforms ===== -->
+  <section class="install-section" id="en-install" aria-labelledby="en-install-title">
+    <div class="wrap">
+      <div class="install-head">
+        <div><span class="kicker">OFFICIAL DISTRIBUTION</span><h2 id="en-install-title">Two official platforms. One product name.</h2></div>
+        <p>The userscript is published on <strong>GreasyFork</strong> as the primary channel and mirrored on <strong>OpenUserJS</strong>. Before installing, confirm both the platform and the listed product name: <strong>IndexGuard Lite · 页面索引体检</strong>.</p>
+      </div>
+      <div class="platform-grid">
+        <article class="platform-card gf">
+          <div class="platform-head"><span class="platform-mark">GF</span><div><h3>GreasyFork</h3><span class="platform-role">Primary channel</span></div></div>
+          <div class="platform-product"><small>Listed product name</small><strong>IndexGuard Lite · 页面索引体检</strong></div>
+          <p class="platform-desc">Version updates land here first; the script page shows version history, installs and user feedback.</p>
+          <a class="btn primary" href="https://greasyfork.org/en/scripts/613776">Install on GreasyFork <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a>
+        </article>
+        <article class="platform-card ou">
+          <div class="platform-head"><span class="platform-mark">OU</span><div><h3>OpenUserJS</h3><span class="platform-role">Mirror channel</span></div></div>
+          <div class="platform-product"><small>Listed product name</small><strong>IndexGuard Lite · 页面索引体检</strong></div>
+          <p class="platform-desc">A mirrored listing for when GreasyFork is unavailable; rule content stays in sync with the primary release.</p>
+          <a class="btn secondary" href="https://openuserjs.org/scripts/IndexGuard/IndexGuard_Lite_·_页面索引体检">Install on OpenUserJS <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a>
+        </article>
+      </div>
+      <p class="install-note">Both platforms require a userscript manager such as Tampermonkey or ScriptCat. After installing, open any page and click the IndexGuard bubble in the bottom-right corner.</p>
     </div>
   </section>
 
@@ -772,12 +864,12 @@ html[lang="en"] .hero-copy h1{font-size:clamp(2.15rem,3.55vw,3.05rem);line-heigh
     <div class="wrap">
       <div class="section-head"><div><span class="kicker">PRODUCT FAMILY</span><h2>From one-page audit to site-wide monitoring</h2></div><p>One audit engine, four ways to use it: start free in your browser, then upgrade when you need scale, automation or collaboration.</p></div>
       <div class="product-grid"><article class="product-card live">
-          <div class="product-head"><span class="product-dot"></span><h3>Community · Userscript</h3></div>
+          <div class="product-head"><span class="product-dot"></span><h3>IndexGuard Lite · Userscript</h3></div>
           <span class="status-badge live">Free · v1.8.12</span>
-          <p class="product-desc">Free entry: full 66-rule audit, 46 thresholds, G-DIR, batch ≤10 URLs, 50-page same-origin scan, 30×10 history, up to 3 in-browser schedules, backup and print-to-PDF.</p>
+          <p class="product-desc">Listed as IndexGuard Lite · 页面索引体检. Free entry: full 66-rule audit, 46 thresholds, G-DIR, batch ≤10 URLs, 50-page same-origin scan, 30×10 history, up to 3 in-browser schedules, backup and print-to-PDF.</p>
           <div class="product-chips"><span class="product-chip"><small>Batch URLs</small><b>≤10</b></span><span class="product-chip"><small>Same-origin scan</small><b>≤50 pages</b></span><span class="product-chip"><small>In-browser schedules</small><b>≤3</b></span></div>
           <p class="product-extra">Adds 3-step onboarding, real LCP/CLS/long-task metrics, Web workbench links, installation claim, per-issue notes + CSAT, markdown share summary and offline queue backoff. License UI stays hidden; Pro/Team live in the Web workbench.</p>
-          <a class="text-link" href="https://greasyfork.org/en/scripts/613776">Install free <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a>
+          <div class="product-actions"><a class="text-link" href="https://greasyfork.org/en/scripts/613776">Install on GreasyFork <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a><a class="text-link" href="https://openuserjs.org/scripts/IndexGuard/IndexGuard_Lite_·_页面索引体检">Install on OpenUserJS <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a></div>
         </article><article class="product-card soon">
           <div class="product-head"><span class="product-dot"></span><h3>Pro · Chrome Extension</h3></div>
           <span class="status-badge soon">On the roadmap</span>
@@ -845,7 +937,7 @@ html[lang="en"] .hero-copy h1{font-size:clamp(2.15rem,3.55vw,3.05rem);line-heigh
   <footer class="site-footer">
       <div class="wrap footer-top">
         <div class="footer-brand"><span class="brand-mark small"><span class="brand-rings"></span><span class="brand-dot"></span></span><div><b>IndexGuard</b><small>Page health audit · 7 layers · 66 rules</small></div></div>
-        <div class="footer-links"><a href="https://github.com/yysam123456-source/indexguard">GitHub</a><a href="https://github.com/yysam123456-source/indexguard/issues">Issues</a><a href="https://github.com/yysam123456-source/indexguard/blob/main/docs/commercialization-roadmap.md">Roadmap</a><a href="https://indexguard-telemetry.yysam123456.workers.dev/">Web workbench</a></div>
+        <div class="footer-links"><a href="https://greasyfork.org/en/scripts/613776">GreasyFork</a><a href="https://openuserjs.org/scripts/IndexGuard/IndexGuard_Lite_·_页面索引体检">OpenUserJS</a><a href="https://github.com/yysam123456-source/indexguard">GitHub</a><a href="https://github.com/yysam123456-source/indexguard/issues">Issues</a><a href="https://github.com/yysam123456-source/indexguard/blob/main/docs/commercialization-roadmap.md">Roadmap</a><a href="https://indexguard-telemetry.yysam123456.workers.dev/">Web workbench</a></div>
       </div>
       <div class="wrap footer-badges">
         <a href="https://fazier.com/" target="_blank" rel="noopener"><img src="https://fazier.com/api/v1//public/badges/launch_badges.svg?badge_type=launched&theme=light" alt="Launched on Fazier" width="105" height="32" loading="lazy"></a>
@@ -866,14 +958,14 @@ document.documentElement.classList.add('js');
   var currentLang='zh';
   function normalizeLang(l){return l==='en'?'en':'zh';}
   try{var saved=localStorage.getItem('ig.lang'); if(saved) currentLang=normalizeLang(saved); else currentLang=(navigator.language||'').toLowerCase().indexOf('zh')===0?'zh':'en';}catch(e){currentLang=(navigator.language||'').toLowerCase().indexOf('zh')===0?'zh':'en';}
-  var navWords={zh:{features:'场景',inside:'能力',rules:'规则',products:'产品',pricing:'定价'},en:{features:'Use cases',inside:'What’s inside',rules:'Rules',products:'Products',pricing:'Pricing'}};
+  var navWords={zh:{install:'安装',features:'场景',inside:'能力',rules:'规则',products:'产品',pricing:'定价'},en:{install:'Install',features:'Use cases',inside:'What’s inside',rules:'Rules',products:'Products',pricing:'Pricing'}};
   var headerCta=document.querySelector('[data-header-cta]');
   var ctaLabel=document.querySelector('[data-cta-label]');
   var skipLink=document.querySelector('[data-skip-link]');
   function syncNav(){
     navLinks.forEach(function(a){var sec=a.getAttribute('data-scroll'); if(sec){a.setAttribute('href','#'+currentLang+'-'+sec); if(navWords[currentLang][sec]) a.textContent=navWords[currentLang][sec];}});
     if(ctaLabel) ctaLabel.textContent=currentLang==='zh'?'免费安装':'Install free';
-    if(headerCta) headerCta.setAttribute('href','https://greasyfork.org/'+(currentLang==='zh'?'zh-CN':'en')+'/scripts/613776');
+    if(headerCta) headerCta.setAttribute('href','#'+currentLang+'-install');
     if(skipLink) skipLink.textContent=currentLang==='zh'?'跳到主要内容':'Skip to content';
   }
   function setLang(lang,save){
