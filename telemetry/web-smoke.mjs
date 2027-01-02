@@ -1,19 +1,19 @@
 /**
  * End-to-end smoke test for the IndexGuard Web workbench + Worker backend.
  * Usage:
- *   BASE=http://127.0.0.1:8799 LICENSE_ADMIN_TOKEN=... STRIPE_WEBHOOK_SECRET=... node web-smoke.mjs
- *   BASE=https://indexguard-telemetry.yysam123456.workers.dev ADMIN_TOKEN=... LICENSE_ADMIN_TOKEN=... STRIPE_WEBHOOK_SECRET=... node web-smoke.mjs
+ *   BASE=http://127.0.0.1:8799 LICENSE_ADMIN_TOKEN=... CREEM_WEBHOOK_SECRET=... node web-smoke.mjs
+ *   BASE=https://indexguard-telemetry.yysam123456.workers.dev ADMIN_TOKEN=... LICENSE_ADMIN_TOKEN=... CREEM_WEBHOOK_SECRET=... node web-smoke.mjs
  *
  * Optional env:
  *   LICENSE_ADMIN_TOKEN  enables license issue + redeem + team plan checks
- *   STRIPE_WEBHOOK_SECRET enables signed webhook checks
+ *   CREEM_WEBHOOK_SECRET enables signed webhook checks
  */
 import crypto from 'node:crypto';
 
 const BASE = (process.env.BASE || 'http://127.0.0.1:8799').replace(/\/+$/, '');
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
 const LICENSE_ADMIN_TOKEN = process.env.LICENSE_ADMIN_TOKEN || '';
-const STRIPE_WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET || '';
+const CREEM_WEBHOOK_SECRET = process.env.CREEM_WEBHOOK_SECRET || '';
 const stamp = Date.now();
 
 let passed = 0;
@@ -57,10 +57,8 @@ async function waitSiteScan(token, id, maxSteps = 40) {
   return last;
 }
 
-function signStripe(payload, secret) {
-  const t = Math.floor(Date.now() / 1000);
-  const sig = crypto.createHmac('sha256', secret).update(`${t}.${payload}`).digest('hex');
-  return `t=${t},v1=${sig}`;
+function signCreem(payload, secret) {
+  return crypto.createHmac('sha256', secret).update(payload).digest('hex');
 }
 
 async function main() {
@@ -177,19 +175,30 @@ async function main() {
   r = await api('/v1/billing/redeem', { method: 'POST', token: owner.token, body: { licenseKey: 'bad-key' } });
   assert(r.res.status === 400 && r.data.error === 'invalid_license_key', 'invalid license key rejected');
 
-  // ---------- Signed Stripe webhook -> pro plan ----------
-  if (STRIPE_WEBHOOK_SECRET) {
-    const payload = JSON.stringify({ id: `evt_smoke_${stamp}`, type: 'checkout.session.completed', data: { object: { metadata: { user_id: owner.userId, plan: 'pro' }, amount_total: 900, currency: 'usd' } } });
-    const sig = signStripe(payload, STRIPE_WEBHOOK_SECRET);
-    r = await api('/v1/billing/webhook', { method: 'POST', body: payload, headers: { 'content-type': 'application/json', 'stripe-signature': sig } });
-    assert(r.data.ok && r.data.received === true, 'signed Stripe webhook accepted');
+  // ---------- Signed Creem webhook -> pro plan ----------
+  if (CREEM_WEBHOOK_SECRET) {
+    const nowIso = new Date().toISOString();
+    const futureIso = new Date(Date.now() + 30 * 86400 * 1000).toISOString();
+    const subId = `sub_smoke_${stamp}`;
+    const obj = {
+      id: `chk_smoke_${stamp}`, object: 'checkout', status: 'completed',
+      metadata: { user_id: owner.userId, plan: 'pro', cycle: 'monthly' },
+      customer: { id: `cust_smoke_${stamp}`, object: 'customer', email: owner.email },
+      product: { id: 'prod_smoke_pro_monthly' },
+      subscription: { id: subId, object: 'subscription', status: 'active', current_period_start_date: nowIso, current_period_end_date: futureIso, metadata: { user_id: owner.userId, plan: 'pro', cycle: 'monthly' } },
+      order: { id: `ord_smoke_${stamp}`, amount: 900, amount_paid: 900, currency: 'usd', status: 'paid' },
+    };
+    const payload = JSON.stringify({ id: `evt_smoke_${stamp}`, eventType: 'checkout.completed', created_at: Date.now(), object: obj });
+    const sig = signCreem(payload, CREEM_WEBHOOK_SECRET);
+    r = await api('/v1/billing/webhook', { method: 'POST', body: payload, headers: { 'content-type': 'application/json', 'creem-signature': sig } });
+    assert(r.data.ok && r.data.received === true, 'signed Creem webhook accepted');
     r = await api('/v1/billing/me', { token: owner.token });
-    assert(r.data.ok && r.data.plan === 'pro', 'Stripe checkout webhook upgrades user to pro');
-    const bad = JSON.stringify({ id: `evt_bad_${stamp}`, type: 'checkout.session.completed', data: { object: { metadata: { user_id: owner.userId, plan: 'team' } } } });
-    r = await api('/v1/billing/webhook', { method: 'POST', body: bad, headers: { 'content-type': 'application/json', 'stripe-signature': 't=1,v1=deadbeef' } });
-    assert(r.res.status === 400 && r.data.error === 'invalid_signature', 'bad Stripe signature rejected');
+    assert(r.data.ok && r.data.plan === 'pro', 'Creem checkout webhook upgrades user to pro');
+    const bad = JSON.stringify({ id: `evt_bad_${stamp}`, eventType: 'checkout.completed', object: { metadata: { user_id: owner.userId, plan: 'team' } } });
+    r = await api('/v1/billing/webhook', { method: 'POST', body: bad, headers: { 'content-type': 'application/json', 'creem-signature': 'deadbeef' } });
+    assert(r.res.status === 400 && r.data.error === 'invalid_signature', 'bad Creem signature rejected');
   } else {
-    console.log('- skipped signed webhook check (no STRIPE_WEBHOOK_SECRET)');
+    console.log('- skipped signed webhook check (no CREEM_WEBHOOK_SECRET)');
   }
 
   // ---------- License redeem -> team plan + team members ----------

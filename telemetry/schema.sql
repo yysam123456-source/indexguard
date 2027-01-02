@@ -460,7 +460,7 @@ CREATE INDEX IF NOT EXISTS idx_billing_events_user ON billing_events(user_id, cr
 -- ---------- payment chain: subscriptions, webhook idempotency, auth rate limits ----------
 CREATE TABLE IF NOT EXISTS billing_subscriptions (
   user_id TEXT PRIMARY KEY,
-  provider TEXT NOT NULL DEFAULT 'stripe',
+  provider TEXT NOT NULL DEFAULT 'creem',
   customer_id TEXT,
   subscription_id TEXT,
   plan TEXT NOT NULL DEFAULT 'free',

@@ -34,7 +34,7 @@
 - **整站扫描**：免费 50 页；Pro / Team / Enterprise 最高 50,000 页（默认 10,000），支持 `auto | sitemap | crawl`、深度、包含 / 排除通配、跳过参数、包含子域名；按批续跑 `step`，可取消、仅重试失败页、分享摘要；站点级规则与逐页明细入库。
 - **云端监控**：单页或整站、每 6 小时 / 每天 / 每周；失败与评分回退 webhook 告警、连续失败计数、运行历史；由 Worker 定时触发，不依赖浏览器打开。
 - **账号与数据**：邮箱注册登录；行为事件、扫描摘要、报告导出元数据、反馈默认上传；报告正文、页面 HTML / DOM / 截图、登录凭证不上传。服务端自生成的 Web 扫描结果可保存到账号供查看与分享。
-- **计费与团队**：`/v1/billing/plans|me|checkout|redeem|webhook`；未配置 Stripe 时支持早期授权码兑换；Team / Enterprise 支持项目成员（viewer / editor / admin）。
+- **计费与团队**：`/v1/billing/plans|me|checkout|redeem|webhook`；未配置 Creem 时支持早期授权码兑换；Team / Enterprise 支持项目成员（viewer / editor / admin）。
 - **公开基准与统计**：`/benchmarks` 展示近 30 天行业基准；`/v1/web/stats` 返回累计 Web 扫描 / 整站扫描 / 监控数。
 - **与油猴联动**：油猴报告可一键在 Web 打开复检、整站扫描或云端监控；设置页可复制安装认领链接，把已有匿名扫描摘要关联到 Web 账号。
 
