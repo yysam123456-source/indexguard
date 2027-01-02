@@ -62,6 +62,7 @@ Payment activation (Cloudflare Worker secrets — never commit):
 - D1 migrations: `wrangler d1 execute indexguard-telemetry --remote --file=migrations/0002_payment_chain.sql`, `--file=migrations/0003_creem_billing.sql`, `--file=migrations/0004_p0_free_tier.sql`, `--file=migrations/0005_p1_monitor_api.sql`
 
 Tests:
+- `node p1-prod-smoke.mjs` — production smoke on `https://indexguard.craftisle.com` (Chrome UA): API key, OpenAPI, monitor snapshot/diff/alert reasons, unsubscribe path (16 assertions, passed 2027-01-03)
 - `BASE=http://127.0.0.1:8799 node p1-monitor-api-smoke.mjs` — P1 WP8 monitor diff/alerts/unsubscribe + WP9 API key/OpenAPI (27 assertions)
 - `BASE=http://127.0.0.1:8799 node p1-cli-mcp-smoke.mjs` — P1 WP9 CLI + MCP stdio (8 assertions)
 - `BASE=http://127.0.0.1:8799 node p1-site-monitor-smoke.mjs` — P1 WP8 site monitor diff/new-P0 alert (7 assertions)

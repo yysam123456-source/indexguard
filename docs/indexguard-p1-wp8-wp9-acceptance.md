@@ -53,4 +53,9 @@
 - 10k 页压测与服务器端渲染仍按 P0 决策暂缓。
 
 ## 5. 生产部署记录
-（部署后补充：远程 D1 迁移、Worker 版本、生产冒烟结果、Pages 官网发布）
+- 远程 D1 迁移：2027-01-03 对 `indexguard-telemetry` 执行 `migrations/0005_p1_monitor_api.sql` 成功（30 张表）。
+- Worker 部署：`npx wrangler deploy` 成功，Version ID `800ba8aa-8fa6-4bf7-8c8a-fc7e3d02ea13`，自定义域 `https://indexguard.craftisle.com`，`*/5 * * * *` 与 `17 3 * * *` 两个定时触发器在线。
+- 生产冒烟 `telemetry/p1-prod-smoke.mjs`：**16/16 通过**（Chrome UA 经 curl 访问：`/health`、`/openapi.json`、`/v1/meta`；注册临时账号；创建 API key → 明文仅返回一次 → 列表不回显 → API key 发起扫描/读报告 → API key 调 `/v1/api-keys` 被 403 拦截 → 撤销后 401；创建单页监控并立即运行 → 运行记录含 snapshot + diff → `alertOn=off` → 重跑返回 alertReasons → 告警历史 200）。
+- GitHub：`8aa2bcf feat(p1): monitor 2.0 diff/alerts/unsubscribe and API keys + OpenAPI + CLI + MCP` 已推送 `main`。
+- 官网静态页 `docs/`：已发布 Cloudflare Pages，部署 `https://c938f91f.indexguard.pages.dev`（`indexguard` 项目生产分支 `main`）。
+- 已知：Cloudflare 边缘挑战仍会对纯非浏览器 UA（如默认 curl）返回 403；生产冒烟沿用 Chrome UA 通过，浏览器真实用户与油猴不受影响。
