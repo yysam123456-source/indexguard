@@ -2,6 +2,30 @@
 // Everything here runs on Cloudflare Workers + D1 without requiring any client download.
 import { RULES_DOC, THRESHOLDS_DOC, evaluate, RULES_VERSION, FIX_TEMPLATES } from './engine.mjs';
 import { probeUrl, discoverSiteUrls, isPublicUrl, normalizeHttpUrl, parseRobots, parseSitemap, isDisallowedByRobots, fetchDocument, extractHtml, countCjk } from './probe.mjs';
+import { buildDiagnosis } from './diagnosis.mjs';
+
+// 把浏览器运行期探测到的指标（runtime / perf / gdir 三个子对象）合进服务端静态 metrics。
+// 只认这三个子对象，避免调用方覆盖 http/content/seo 等服务端已实测的字段。
+function mergeRuntimeMetrics(base, patch) {
+  const out = JSON.parse(JSON.stringify(base || {}));
+  if (!patch || typeof patch !== 'object') return out;
+  let touched = 0;
+  for (const section of ['runtime', 'perf', 'gdir']) {
+    const src = patch[section];
+    if (!src || typeof src !== 'object' || Array.isArray(src)) continue;
+    out[section] = out[section] && typeof out[section] === 'object' ? out[section] : {};
+    for (const [k, v] of Object.entries(src)) {
+      if (v === undefined) continue;
+      if (['string', 'number', 'boolean'].includes(typeof v) || v === null) { out[section][k] = v; touched += 1; }
+    }
+  }
+  // 另外两个静态探针没采集、但浏览器侧能如实观测的标量字段（白名单）
+  if (patch.http && typeof patch.http.tlsExpiryDays === 'number') { out.http = out.http || {}; out.http.tlsExpiryDays = patch.http.tlsExpiryDays; touched += 1; }
+  if (patch.content && typeof patch.content.dynamicChunk404 === 'number') { out.content = out.content || {}; out.content.dynamicChunk404 = patch.content.dynamicChunk404; touched += 1; }
+  out.meta = out.meta || {};
+  out.meta.runtimeMerged = touched;
+  return out;
+}
 
 const PLAN_LIMITS = {
   free: { sitePages: 50, defaultSitePages: 50, monitors: 1, concurrentSite: 1, siteScansPerDay: 5, singlePerHour: 60, team: false, priceMonthly: 0, priceYearly: 0 },
@@ -563,15 +587,18 @@ export function createWeb(ctx) {
     if (!pub.ok) return json({ ok: false, error: pub.reason, message: 'Only public http(s) URLs can be scanned.' }, 400);
     const ip = request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
     const ipHash = (await sha256Hex(ip + '|indexguard-web-v1')).slice(0, 48);
+    const editorKey = request.headers.get('x-ig-editor-key') || '';
+    const isEditor = !!(env.IG_EDITOR_KEY && editorKey && timingSafeEqualStr(editorKey, env.IG_EDITOR_KEY));
     const oneHourAgo = new Date(Date.now() - 3600000).toISOString();
     const recent = userId
       ? await env.DB.prepare("SELECT COUNT(*) AS n FROM web_scans WHERE user_id = ? AND created_at > ?").bind(userId, oneHourAgo).first()
       : await env.DB.prepare('SELECT COUNT(*) AS n FROM web_scans WHERE user_id IS NULL AND ip_hash = ? AND created_at > ?').bind(ipHash, oneHourAgo).first();
     const limitPerHour = planLimits.singlePerHour;
-    if ((recent?.n || 0) >= limitPerHour) return json({ ok: false, error: 'rate_limited', limit: limitPerHour, window: '1h', retryAfterSec: 900 }, 429);
+    if (!isEditor && (recent?.n || 0) >= limitPerHour) return json({ ok: false, error: 'rate_limited', limit: limitPerHour, window: '1h', retryAfterSec: 900 }, 429);
 
     const pageType = ['website', 'landing', 'game', 'tool'].includes(data.pageType) ? data.pageType : 'website';
     const overrides = (data.overrides && typeof data.overrides === 'object' && !Array.isArray(data.overrides)) ? data.overrides : {};
+    const editorRuntime = isEditor && data.runtime && typeof data.runtime === 'object' ? data.runtime : null;
     // consecutive failures for stability rule: check last 2 scans of same URL
     let consecutiveFailures = 0;
     try {
@@ -610,12 +637,31 @@ export function createWeb(ctx) {
       return json({ ok: false, error: errCategory, message: result && result.message || 'Failed to fetch the URL', scanId: id, accessToken }, 200);
     }
 
-    const report = result.report;
+    let report = result.report;
+    let metrics = result.metrics;
+    let deviceTier = 'T0';
+    if (editorRuntime) {
+      metrics = mergeRuntimeMetrics(result.metrics, editorRuntime);
+      metrics.meta = metrics.meta || {};
+      metrics.meta.runtimeMergedFrom = 'browser';
+      report = evaluate(metrics, RULES_DOC, THRESHOLDS_DOC, { mode: 'single', deviceTier: 'T2', overrides });
+      deviceTier = 'T2';
+    }
+    // 诊断层：硬门槛结论 + 发现项清单 + 覆盖率；覆盖率不足 100% 不出分
+    const diagnosis = buildDiagnosis(report, RULES_DOC);
+    report.rawScore = report.score;
+    report.rawGrade = report.grade;
+    report.diagnosis = diagnosis;
+    report.score = diagnosis.score;
+    report.grade = diagnosis.score == null ? '' : report.grade;
     const diagnostics = {
       title: result.extra.title, headers: result.extra.headers, redirectHistory: result.extra.redirectHistory,
       sitemapUrl: result.extra.sitemapUrl, htmlBytes: result.extra.htmlBytes, internalLinkCount: (result.extra.internalLinks || []).length,
-      engine: 'server-static', rulesVersion: RULES_VERSION, deviceTier: 'T0', metrics: result.metrics,
-      limitations: ['Runtime-only signals (WebGPU/WebGL, FPS, first frame, console errors, long tasks, touch) are not measured by the server static probe.', 'TLS certificate expiry is not measured by the server probe.'],
+      engine: editorRuntime ? 'server-static+browser-runtime' : 'server-static', rulesVersion: RULES_VERSION, deviceTier, metrics,
+      limitations: [
+        'Runtime-only signals (WebGPU/WebGL, FPS, first frame, console errors, long tasks, touch) are not measured by the server static probe.',
+        'TLS certificate expiry is not measured by the server probe.',
+      ],
     };
     const severity = severityFromIssues(report.issues);
     const topRules = topRulesFromIssues(report.issues);
@@ -646,6 +692,12 @@ export function createWeb(ctx) {
         id, url: norm, finalUrl: result.finalUrl, host, pageType, score: report.score, grade: report.grade,
         verdict: report.admission?.verdict || '', issues: report.counts.failed, passed: report.counts.passed,
         notMeasured: report.counts.notMeasured, coveragePct: report.coveragePct, durationMs,
+        diagnosis: {
+          verdict: diagnosis.verdict, blockers: diagnosis.counts.blockers, risks: diagnosis.counts.risks,
+          advisories: diagnosis.counts.advisories, unmeasured: diagnosis.unmeasured.count,
+          needsBrowser: diagnosis.unmeasured.needsBrowser, coveragePct: diagnosis.coverage.pct,
+          full: diagnosis.coverage.full, score: diagnosis.score, reasons: diagnosis.reasons,
+        },
       },
     }, 201);
   }
