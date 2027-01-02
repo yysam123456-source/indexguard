@@ -1,6 +1,6 @@
 # IndexGuard Lite · Chrome / Edge 扩展形态
 
-这是 IndexGuard Lite 的 Chromium MV3 扩展外壳，复用与油猴版完全相同的本地规则引擎和界面：**56 条普适规则 / 43 项可调阈值 / 证据与修复建议 / G-DIR 准入预检 / HTML·Markdown·JSON 报告**。
+这是 IndexGuard Lite 的 Chromium MV3 扩展外壳，复用与油猴版完全相同的本地规则引擎和界面：**66 条普适规则 / 46 项可调阈值 / 证据与修复建议 / G-DIR 准入预检 / HTML·Markdown·JSON 报告**。
 
 ## 安装（开发者模式）
 

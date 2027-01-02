@@ -40,7 +40,7 @@ Cloudflare Worker + D1 backend for IndexGuard. It keeps legacy aggregate telemet
 ## Web workbench & billing (v1.6+)
 
 - `GET /` `/app` `/site` `/history` `/monitors` `/pricing` `/benchmarks` `/team` `/account` `/share/*` — bilingual SPA (EN / 中文 auto-detect, manual toggle)
-- `POST /v1/web/scan` — anonymous or signed-in server-side static audit (56 rules, runtime-only rules marked not_measured), SSRF guard; returns `scanId` + `accessToken`
+- `POST /v1/web/scan` — anonymous or signed-in server-side static audit (66 rules, runtime-only rules marked not_measured), SSRF guard; returns `scanId` + `accessToken`
 - `GET/DELETE /v1/web/scans/:id?key=`, `GET /v1/web/scans`, `POST/DELETE /v1/web/scans/:id/share`, `GET /v1/web/public/scan/:token`
 - `POST /v1/web/site-scans` — login required; 50 pages free, up to 50,000 (default 10,000) on Pro/Team/Enterprise; `auto|sitemap|crawl`, include/exclude, depth, skipQuery, includeSubdomains; resumable batches via `POST /v1/web/site-scans/:id/step`, plus `GET` status/pages/share, `cancel`, `retry-failed`, `DELETE`
 - `GET /v1/web/public/site/:token` — shared site scan summary + top pages

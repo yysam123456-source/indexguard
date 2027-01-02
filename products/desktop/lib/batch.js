@@ -415,7 +415,7 @@ ${brand.logoUrl ? `<div class="brandbar"><img src="${escapeHtml(brand.logoUrl)}"
 <h1>${escapeHtml(brand.reportTitle)}</h1>
 <p class="meta">生成时间 / Generated: ${escapeHtml(report.generatedAt)} · 来源 / Source: ${escapeHtml(report.source)} · 起始 URL: ${escapeHtml(report.startUrl || '—')}</p>
 <div class="cards"><div class="stat">页面 / Pages<b>${escapeHtml(s.ok)}/${escapeHtml(s.total)}</b></div><div class="stat">平均分 / Avg score<b>${escapeHtml(s.avgScore)}</b></div><div class="stat">问题 / Issues<b>${escapeHtml(s.totalIssues)}</b></div><div class="stat">修复 / 新增<b>${escapeHtml(s.fixed)} / ${escapeHtml(s.added)}</b></div></div>
-<p class="muted">规则引擎：IndexGuard Lite v1.7.0 · 56 条普适规则 · 本地运行 · 不上传页面内容</p>
+<p class="muted">规则引擎：IndexGuard Lite v1.7.0 · 66 条普适规则 · 本地运行 · 不上传页面内容</p>
 ${siteHtml}
 ${topHtml}
 <section class="card"><h2>页面总览 / Page overview</h2><table><thead><tr><th>URL</th><th>评分 / Score</th><th>问题 / Issues</th><th>G-DIR</th><th>对比上次 / Delta</th></tr></thead><tbody>${rows}</tbody></table></section>
