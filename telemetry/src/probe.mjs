@@ -478,6 +478,11 @@ export async function probeUrl(rawUrl, options = {}) {
   // Add non-rule summary info (not sent to rule engine)
   const extra = {
     title: htmlInfo.title,
+    description: htmlInfo.description,
+    robots: htmlInfo.robots || '',
+    noindex: /noindex/i.test(htmlInfo.robots || '') || /noindex/i.test(headers['x-robots-tag'] || ''),
+    lang: htmlInfo.langAttr || '',
+    h1Count: htmlInfo.h1Count,
     descriptionLen: htmlInfo.description.length,
     canonical: htmlInfo.canonical,
     sitemapUrl,

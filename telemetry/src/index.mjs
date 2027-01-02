@@ -38,6 +38,8 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const CLIENT_TYPES = new Set(['userscript', 'extension', 'desktop', 'web', 'api', 'unknown']);
 const SCAN_KINDS = new Set(['single', 'batch', 'site', 'full', 'page', 'api']);
 const REPORT_FORMATS = new Set(['html', 'md', 'json', 'pdf', 'txt']);
+const apiKeyRateBuckets = new Map(); // best-effort per-isolate API key rate limit (120 req/min)
+const API_KEY_SCOPES = new Set(['read', 'scan', 'site', 'monitor']);
 const JOB_STATUSES = new Set(['queued', 'running', 'done', 'partial', 'failed', 'cancelled']);
 
 // Retention is intentionally long by default ("retain as much as possible").
@@ -497,6 +499,27 @@ async function resolveAuth(request, env) {
   if (!token) return null;
   const hash = await sha256Hex(token);
 
+  if (token.startsWith('ig_')) {
+    const row = await env.DB.prepare(
+      `SELECT u.id, u.email, u.password_hash, u.name, u.plan, u.status, u.settings_json,
+              u.created_at, u.updated_at, u.last_login_at, k.id AS api_key_id, k.scopes AS api_key_scopes, k.revoked AS api_key_revoked
+       FROM api_keys k JOIN users u ON u.id = k.user_id
+       WHERE k.key_hash = ? LIMIT 1`
+    ).bind(hash).first();
+    if (!row || row.api_key_revoked) return null;
+    if (row.status && row.status !== 'active') return null;
+    let scopes = [];
+    try { scopes = JSON.parse(row.api_key_scopes || '[]'); } catch (e) { scopes = []; }
+    if (!Array.isArray(scopes)) scopes = [];
+    await env.DB.prepare('UPDATE api_keys SET last_used_at = ? WHERE id = ?').bind(nowIso(), row.api_key_id).run();
+    const nowMs = Date.now();
+    let bucket = apiKeyRateBuckets.get(row.api_key_id);
+    if (!bucket || nowMs - bucket.start > 60000) { bucket = { start: nowMs, count: 0 }; apiKeyRateBuckets.set(row.api_key_id, bucket); }
+    bucket.count += 1;
+    if (apiKeyRateBuckets.size > 5000) apiKeyRateBuckets.clear();
+    const user = { id: row.id, email: row.email, password_hash: row.password_hash, name: row.name, plan: row.plan, status: row.status, settings_json: row.settings_json, created_at: row.created_at, updated_at: row.updated_at, last_login_at: row.last_login_at };
+    return { type: 'user', apiKey: { id: row.api_key_id, scopes, rateLimited: bucket.count > 120 }, user };
+  }
   if (token.startsWith('igs_')) {
     const row = await env.DB.prepare(
       `SELECT u.id, u.email, u.password_hash, u.name, u.plan, u.status, u.settings_json,
@@ -541,6 +564,7 @@ async function requireUserAuth(request, env) {
   const auth = await resolveAuth(request, env);
   if (!auth) return { error: json({ ok: false, error: 'auth_required' }, 401) };
   if (auth.type !== 'user') return { error: json({ ok: false, error: 'user_auth_required' }, 401) };
+  if (auth.apiKey && auth.apiKey.rateLimited) return { error: json({ ok: false, error: 'rate_limit_exceeded' }, 429) };
   return { auth };
 }
 
@@ -633,12 +657,17 @@ async function handleMeta(env) {
       feedback: '/v1/feedback',
       heartbeat: '/v1/installations/heartbeat',
     },
-    auth: { user: 'Bearer igs_...', installation: 'Bearer igi_...', worker: 'Bearer igw_...' },
+    auth: { user: 'Bearer igs_...', apiKey: 'Bearer ig_...', installation: 'Bearer igi_...', worker: 'Bearer igw_...' },
+    openapi: '/openapi.json',
+    apiKeys: { manage: 'GET/POST /v1/api-keys (session auth); DELETE /v1/api-keys/:id', scopes: ['read', 'scan', 'site', 'monitor'], rateLimitPerMinute: 120 },
     web: {
       app: '/app',
       scan: 'POST /v1/web/scan',
       scans: 'GET /v1/web/scans',
       siteScans: 'POST /v1/web/site-scans',
+      monitors: 'GET/POST /v1/web/monitors',
+      alerts: 'GET /v1/web/alerts',
+      monitorUnsubscribe: 'GET /v1/monitor-unsubscribe?token=...',
       monitors: '/v1/web/monitors',
       publicScan: '/v1/web/public/scan/:shareToken',
       publicSite: '/v1/web/public/site/:shareToken',
@@ -1909,6 +1938,87 @@ async function cleanupExpired(env) {
   ], 20);
 }
 
+// ---------- API keys (P1 WP9) ----------
+function publicApiKey(row) {
+  if (!row) return null;
+  let scopes = [];
+  try { scopes = JSON.parse(row.scopes || '[]'); } catch (e) { scopes = []; }
+  return {
+    id: row.id, name: row.name || '', keyPrefix: row.key_prefix || '', scopes: Array.isArray(scopes) ? scopes : [],
+    revoked: !!row.revoked, lastUsedAt: row.last_used_at || null, createdAt: row.created_at,
+  };
+}
+async function handleApiKeys(request, env, method) {
+  const { auth, error } = await requireUserAuth(request, env);
+  if (error) return error;
+  if (auth.apiKey) return json({ ok: false, error: 'session_auth_required' }, 403);
+  if (method === 'GET') {
+    const rows = await env.DB.prepare('SELECT * FROM api_keys WHERE user_id = ? ORDER BY created_at DESC LIMIT 100').bind(auth.user.id).all();
+    return json({ ok: true, keys: (rows.results || []).map(publicApiKey) });
+  }
+  if (method === 'POST') {
+    const { data, error: bodyErr } = await readJsonBody(request, 8192);
+    if (bodyErr) return bodyErr;
+    const active = await env.DB.prepare('SELECT COUNT(*) AS n FROM api_keys WHERE user_id = ? AND revoked = 0').bind(auth.user.id).first();
+    if ((active && active.n || 0) >= 10) return json({ ok: false, error: 'api_key_limit', limit: 10 }, 403);
+    let scopes = Array.isArray(data.scopes) && data.scopes.length ? data.scopes.map((x) => String(x).trim()).filter(Boolean) : ['read', 'scan', 'site', 'monitor'];
+    scopes = [...new Set(scopes)];
+    if (!scopes.length || scopes.some((x) => !API_KEY_SCOPES.has(x))) return json({ ok: false, error: 'invalid_scopes', allowed: [...API_KEY_SCOPES] }, 400);
+    const key = `ig_${randomHex(24)}`;
+    const hash = await sha256Hex(key);
+    const now = nowIso();
+    const id = `key_${crypto.randomUUID()}`;
+    const name = cleanText(data.name || 'API key', 80) || 'API key';
+    await env.DB.prepare(
+      'INSERT INTO api_keys(id, user_id, name, key_prefix, key_hash, scopes, revoked, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?)'
+    ).bind(id, auth.user.id, name, key.slice(0, 10), hash, JSON.stringify(scopes), 0, now, now).run();
+    const row = await env.DB.prepare('SELECT * FROM api_keys WHERE id = ?').bind(id).first();
+    return json({ ok: true, key, apiKey: publicApiKey(row), notice: 'Store this key now; it will not be shown again.' }, 201);
+  }
+  return json({ ok: false, error: 'method_not_allowed' }, 405);
+}
+async function handleApiKeyItem(request, env, id, method) {
+  const { auth, error } = await requireUserAuth(request, env);
+  if (error) return error;
+  if (auth.apiKey) return json({ ok: false, error: 'session_auth_required' }, 403);
+  const row = await env.DB.prepare('SELECT * FROM api_keys WHERE id = ? AND user_id = ? LIMIT 1').bind(id, auth.user.id).first();
+  if (!row) return json({ ok: false, error: 'api_key_not_found' }, 404);
+  if (method === 'GET') return json({ ok: true, apiKey: publicApiKey(row) });
+  if (method === 'DELETE' || method === 'POST') {
+    await env.DB.prepare('UPDATE api_keys SET revoked = 1, updated_at = ? WHERE id = ?').bind(nowIso(), id).run();
+    const updated = await env.DB.prepare('SELECT * FROM api_keys WHERE id = ?').bind(id).first();
+    return json({ ok: true, revoked: true, apiKey: publicApiKey(updated) });
+  }
+  return json({ ok: false, error: 'method_not_allowed' }, 405);
+}
+function openApiDocument() {
+  const ok = { description: 'OK', content: { 'application/json': { schema: { type: 'object' } } } };
+  const idParam = (name) => ({ name, in: 'path', required: true, schema: { type: 'string' } });
+  const bodyOf = (props, required = ['url']) => ({ required: true, content: { 'application/json': { schema: { type: 'object', required, properties: props } } } });
+  return {
+    openapi: '3.1.0',
+    info: { title: 'IndexGuard API', version: '1.9.1', description: 'Authenticate with an API key: Authorization: Bearer ig_... (create via session auth at POST /v1/api-keys).' },
+    servers: [{ url: 'https://indexguard.craftisle.com' }],
+    components: { securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer' } } },
+    security: [{ bearerAuth: [] }],
+    paths: {
+      '/v1/web/scan': { post: { summary: 'Run a single-page audit', requestBody: bodyOf({ url: { type: 'string' }, pageType: { type: 'string' } }), responses: { 200: ok, 401: { description: 'Unauthorized' }, 403: { description: 'Scope denied or rate limit' } } } },
+      '/v1/web/scans': { get: { summary: 'List page audits', responses: { 200: ok } } },
+      '/v1/web/scans/{id}': { get: { summary: 'Get page audit report', parameters: [idParam('id')], responses: { 200: ok } }, delete: { summary: 'Delete page audit', parameters: [idParam('id')], responses: { 200: ok } } },
+      '/v1/web/site-scans/preflight': { post: { summary: 'Preflight site scan page count and quota', requestBody: bodyOf({ url: { type: 'string' } }), responses: { 200: ok } } },
+      '/v1/web/site-scans': { post: { summary: 'Create a queued site scan (500 page cap)', requestBody: bodyOf({ url: { type: 'string' } }), responses: { 201: ok, 403: { description: 'Limit or free quota pause' } } }, get: { summary: 'List site scans', responses: { 200: ok } } },
+      '/v1/web/site-scans/{id}': { get: { summary: 'Get site scan status and report', parameters: [idParam('id')], responses: { 200: ok } } },
+      '/v1/web/monitors': { get: { summary: 'List monitors and recent runs', responses: { 200: ok } }, post: { summary: 'Create page or site monitor', responses: { 201: ok } } },
+      '/v1/web/monitors/{id}/run': { post: { summary: 'Run monitor now', parameters: [idParam('id')], responses: { 200: ok } } },
+      '/v1/web/monitors/{id}/runs': { get: { summary: 'List monitor runs with field-level diff', parameters: [idParam('id')], responses: { 200: ok } } },
+      '/v1/web/alerts': { get: { summary: 'List alert history', responses: { 200: ok } } },
+      '/v1/monitor-unsubscribe': { get: { summary: 'Unsubscribe monitor alerts via token', parameters: [{ name: 'token', in: 'query', required: true, schema: { type: 'string' } }], responses: { 200: ok } } },
+      '/v1/api-keys': { get: { summary: 'List API keys (session only)', responses: { 200: ok } }, post: { summary: 'Create API key (session only)', responses: { 201: ok } } },
+      '/v1/api-keys/{id}': { delete: { summary: 'Revoke API key (session only)', parameters: [idParam('id')], responses: { 200: ok } } },
+    },
+  };
+}
+
 // ---------- web workbench module ----------
 const web = createWeb({
   json, readJsonBody, resolveAuth, requireUserAuth, authUserId, authInstallationId, getUserPlan, LICENSE_PLANS,
@@ -1960,6 +2070,11 @@ async function handleRequest(request, env, ctx) {
   if (path === '/v1/me' && method === 'PATCH') return handleUpdateMe(request, env);
   if (path === '/v1/me/overview' && method === 'GET') return handleMeOverview(request, env);
   if (path === '/v1/me/claim-installation' && method === 'POST') return handleClaimInstallation(request, env);
+  // v1 api keys / openapi
+  if (path === '/v1/api-keys' && (method === 'GET' || method === 'POST')) return handleApiKeys(request, env, method);
+  let m = path.match(/^\/v1\/api-keys\/([^/]+)$/);
+  if (m) return handleApiKeyItem(request, env, decodeURIComponent(m[1]), method);
+  if (path === '/openapi.json' && method === 'GET') return json(openApiDocument());
 
   // v1 ingestion
   if (path === '/v1/ingest/scan' && method === 'POST') return handleIngestScan(request, env);
@@ -1970,7 +2085,7 @@ async function handleRequest(request, env, ctx) {
 
   // v1 scans
   if (path === '/v1/scans' && method === 'GET') return handleListScans(request, env, url);
-  let m = path.match(/^\/v1\/scans\/([^/]+)$/);
+  m = path.match(/^\/v1\/scans\/([^/]+)$/);
   if (m) {
     const id = decodeURIComponent(m[1]);
     if (method === 'GET') return handleGetScan(request, env, id);

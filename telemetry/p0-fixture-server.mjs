@@ -3,6 +3,7 @@
 import http from 'node:http';
 const BASE = 'http://lvh.me:8797';
 const webhooks = [];
+let dynamicTitle = null; let dynamicNoindex = false; let dynamicStatus = 200;
 const gscCalls = { token: 0, sites: 0, inspect: [] };
 function page(title, desc, extra = '') {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title><meta name="description" content="${desc}"><link rel="canonical" href="${BASE}/"></head><body><h1>${title}</h1><p>${'Useful content for acceptance fixture. '.repeat(20)}</p>${extra}</body></html>`;
@@ -16,7 +17,8 @@ const fixture = http.createServer((req, res) => {
     return;
   }
   if (p === '/__webhook') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(webhooks)); return; }
-  if (p === '/__reset') { webhooks.length = 0; res.writeHead(200); res.end('ok'); return; }
+  if (p === '/__reset') { webhooks.length = 0; dynamicTitle = null; dynamicNoindex = false; dynamicStatus = 200; res.writeHead(200); res.end('ok'); return; }
+  if (p === '/__set-title') { dynamicTitle = u.searchParams.get('t') || null; dynamicNoindex = u.searchParams.get('noindex') === '1'; dynamicStatus = Number(u.searchParams.get('status') || 200); res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ title: dynamicTitle, noindex: dynamicNoindex, status: dynamicStatus })); return; }
   if (p === '/robots.txt') { res.writeHead(200, { 'content-type': 'text/plain' }); res.end(`User-agent: *\nDisallow: /private\nSitemap: ${BASE}/sitemap.xml\n`); return; }
   if (p === '/sitemap.xml') {
     const urls = ['/', '/a', '/b', '/c', '/spa', '/private/blocked', '/image.png', '/a'];
@@ -27,8 +29,10 @@ const fixture = http.createServer((req, res) => {
   if (p === '/spa-shell' || p === '/spa' || p === '/spa-hydration-fail' || p === '/spa-csr') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(spaShell(p === '/spa-hydration-fail' ? 'Hydration Fail SPA' : 'CSR App')); return; }
   if (p === '/assets/app.js') { res.writeHead(200, { 'content-type': 'application/javascript' }); res.end('window.__APP__=1;'); return; }
   if (p === '/a' || p === '/b' || p === '/c' || p === '/' || p === '/private/blocked') {
-    const extra = p === '/' ? '<a href="/a">A</a> <a href="/b">B</a>' : '';
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(page('Fixture ' + p, 'Acceptance fixture page', extra)); return;
+    const extra = (p === '/' ? '<a href="/a">A</a> <a href="/b">B</a>' : '') + (p === '/a' && dynamicNoindex ? '<meta name="robots" content="noindex">' : '');
+    const title = p === '/a' && dynamicTitle ? dynamicTitle : ('Fixture ' + p);
+    const st = p === '/a' && dynamicStatus !== 200 ? dynamicStatus : 200;
+    res.writeHead(st, { 'content-type': 'text/html; charset=utf-8' }); res.end(page(title, 'Acceptance fixture page', extra)); return;
   }
   res.writeHead(404, { 'content-type': 'text/html' }); res.end('<title>404</title>not found');
 });

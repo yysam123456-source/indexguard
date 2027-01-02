@@ -1,0 +1,26 @@
+# Copy to .github/workflows/indexguard-scan.yml in your own site repo.
+# Add repository secret INDEXGUARD_API_KEY (create at https://indexguard.craftisle.com/account).
+name: IndexGuard audit
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fetch IndexGuard CLI
+        run: curl -fsSL https://raw.githubusercontent.com/yysam123456-source/indexguard/main/scripts/indexguard.mjs -o indexguard.mjs
+      - name: Run site audit
+        env:
+          INDEXGUARD_API_KEY: ${{ secrets.INDEXGUARD_API_KEY }}
+          SITE_URL: ${{ vars.SITE_URL || 'https://example.com/' }}
+        run: node indexguard.mjs site "$SITE_URL" --wait --json > indexguard-report.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: indexguard-report
+          path: indexguard-report.json

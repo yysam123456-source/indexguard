@@ -549,14 +549,28 @@ async function renderMonitors(){
   const list = monitors.length ? monitors.map(m => '<div class="issue"><div class="issue-head"><div><b>'+esc(m.name || m.host)+'</b> <span class="tag">'+esc(m.kind === 'site' ? t('monitorSite') : t('monitorSingle'))+'</span> <span class="tag">'+esc(locLabel(FREQ_LABELS, m.frequency))+'</span> '+(m.enabled?'<span class="tag ok">'+esc(t('enabled'))+'</span>':'<span class="tag">'+esc(t('paused'))+'</span>')+'<div class="small muted mt8">'+esc(m.url)+'</div></div><div class="row"><button class="btn sm alt" data-action="monitor-run" data-id="'+esc(m.id)+'">'+esc(t('runNow'))+'</button><button class="btn sm alt" data-action="monitor-toggle" data-id="'+esc(m.id)+'" data-enabled="'+(m.enabled?'0':'1')+'">'+(m.enabled?esc(t('paused')):esc(t('enabled')))+'</button><button class="btn sm danger" data-action="monitor-delete" data-id="'+esc(m.id)+'">'+esc(t('remove'))+'</button></div></div>'
     + '<div class="kpis mt12"><div class="kpi"><b>'+esc(m.lastStatus || '—')+'</b><span>'+esc(t('lastStatus'))+'</span></div><div class="kpi"><b>'+esc(m.lastScore == null ? '—' : m.lastScore)+'</b><span>'+esc(t('lastScore'))+'</span></div><div class="kpi"><b>'+esc(m.consecutiveFailures || 0)+'</b><span>'+esc(t('failed'))+'</span></div><div class="kpi"><b>'+esc(fmtDate(m.nextRunAt))+'</b><span>'+esc(t('nextRun'))+'</span></div></div>'
     + (m.webhookUrl ? '<div class="small muted mt8">Webhook: '+esc(m.webhookUrl)+'</div>' : '') + '</div>').join('') : '<div class="empty">'+esc(t('noMonitors'))+'</div>';
-  const runRows = runs.slice(0,30).map(r => '<tr><td>'+esc(fmtDate(r.created_at))+'</td><td>'+statusTag(r.status)+'</td><td>'+esc(r.score == null ? '—' : r.score)+'</td><td>'+esc(r.grade || '—')+'</td><td>'+esc(r.issues_count || 0)+'</td><td>'+esc(r.alert_sent ? (state.lang==='zh'?'是':'yes') : (state.lang==='zh'?'否':'no'))+'</td></tr>').join('');
+  const shortVal = (v) => { const x = Array.isArray(v) ? v.join(',') : (v == null ? '—' : String(v)); return x.length > 42 ? x.slice(0, 39) + '…' : x; };
+  const descParts = (r) => {
+    const parts = [];
+    const reasons = r.alertReason || [];
+    if (reasons.length) parts.push((state.lang==='zh'?'告警：':'Alerts: ') + reasons.join(', '));
+    const d = r.diff || {};
+    for (const f of (d.fields || [])) parts.push(f.label + ': ' + shortVal(f.before) + ' → ' + shortVal(f.after));
+    if ((d.addedP0 || []).length) parts.push((state.lang==='zh'?'新增 P0：':'New P0: ') + d.addedP0.join(', '));
+    if ((d.resolvedP0 || []).length) parts.push((state.lang==='zh'?'已消除 P0：':'Resolved P0: ') + d.resolvedP0.join(', '));
+    return parts.join(' · ');
+  };
+  const runRows = runs.slice(0,30).map(r => {
+    const detail = descParts(r);
+    return '<tr><td>'+esc(fmtDate(r.createdAt || r.created_at))+'</td><td>'+statusTag(r.status)+'</td><td>'+esc(r.score == null ? '—' : r.score)+'</td><td>'+esc(r.grade || '—')+'</td><td>'+esc(r.issuesCount == null ? (r.issues_count || 0) : r.issuesCount)+'</td><td>'+esc(r.alertSent || r.alert_sent ? (state.lang==='zh'?'已发送':'sent') : (state.lang==='zh'?'否':'no'))+'</td><td class="small muted">'+(detail ? esc(detail) : '—')+'</td></tr>';
+  }).join('');
   return '<section class="card"><h2>'+esc(t('monitorsTitle'))+'</h2><p class="sub">'+esc(t('monitorsSub'))+'</p>'
     + '<form data-form="monitor"><div class="grid2"><div class="field"><label>'+esc(t('monitorName'))+'</label><input class="input" name="name" placeholder="My homepage"></div><div class="field"><label>'+esc(t('monitorUrl'))+'</label><input class="input" name="url" type="url" required placeholder="https://example.com" value="'+esc(monUrl)+'"></div>'
     + '<div class="field"><label>'+esc(t('monitorKind'))+'</label><select name="kind"><option value="single">'+esc(t('monitorSingle'))+'</option><option value="site">'+esc(t('monitorSite'))+'</option></select></div><div class="field"><label>'+esc(t('freq'))+'</label><select name="frequency"><option value="6h">'+esc(t('freq6h'))+'</option><option value="daily" selected>'+esc(t('freqDaily'))+'</option><option value="weekly">'+esc(t('freqWeekly'))+'</option></select></div>'
     + '<div class="field"><label>'+esc(t('webhookUrl'))+'</label><input class="input" name="webhookUrl" type="url" placeholder="https://hooks.example.com/..."></div><div class="field"><label>'+esc(t('maxPages'))+' (site)</label><input class="input" name="maxPages" type="number" min="1" value="50"></div></div>'
     + '<div class="row mt12"><label class="row small"><input type="checkbox" name="runNow" checked> '+esc(t('runNow'))+'</label></div><p class="small muted mt8">'+esc(t('webhookHint'))+'</p><div class="mt12"><button class="btn" type="submit">'+esc(t('createMonitor'))+'</button></div></form>'
     + '<h3 class="mt24">'+esc(t('runs'))+'</h3>' + list
-    + (runRows ? '<h3 class="mt24">'+esc(t('runs'))+'</h3><div class="table-wrap"><table><thead><tr><th>'+esc(t('date'))+'</th><th>'+esc(t('statusCol'))+'</th><th>'+esc(t('scoreCol'))+'</th><th>'+esc(t('grade'))+'</th><th>'+esc(t('issuesCol'))+'</th><th>'+(state.lang==='zh'?'是否告警':'Alert')+'</th></tr></thead><tbody>'+runRows+'</tbody></table></div>' : '')
+    + (runRows ? '<h3 class="mt24">'+esc(t('runs'))+'</h3><div class="table-wrap"><table><thead><tr><th>'+esc(t('date'))+'</th><th>'+esc(t('statusCol'))+'</th><th>'+esc(t('scoreCol'))+'</th><th>'+esc(t('grade'))+'</th><th>'+esc(t('issuesCol'))+'</th><th>'+(state.lang==='zh'?'是否告警':'Alert')+'</th><th>'+(state.lang==='zh'?'变化 / 告警原因':'Diff / alert reason')+'</th></tr></thead><tbody>'+runRows+'</tbody></table></div>' : '')
     + '</section>';
 }
 
@@ -670,6 +684,15 @@ async function renderAccount(){
   const historyHtml = events.length
     ? '<div class="table-wrap"><table><thead><tr><th>'+esc(t('eventCol'))+'</th><th>'+esc(t('planCol'))+'</th><th>'+esc(t('amountCol'))+'</th><th>'+esc(t('dateCol'))+'</th></tr></thead><tbody>'+eventRows+'</tbody></table></div>'
     : '<div class="empty">'+esc(t('billingEventsEmpty'))+'</div>';
+  let apiKeys = [];
+  try { const kr = await api('/v1/api-keys'); if(kr && kr.ok) apiKeys = kr.keys || []; } catch(e) {}
+  const zh = state.lang === 'zh';
+  const apiKeyRows = apiKeys.map(k => '<tr><td>'+esc(k.name || '—')+'</td><td><code>'+esc(k.keyPrefix || '')+'…</code></td><td>'+esc((k.scopes || []).join(', '))+'</td><td class="nowrap">'+esc(k.lastUsedAt ? fmtDate(k.lastUsedAt) : '—')+'</td><td>'+(k.revoked ? '<span class="tag">'+(zh?'已撤销':'revoked')+'</span>' : '<button class="btn sm danger" data-action="revoke-api-key" data-id="'+esc(k.id)+'">'+(zh?'撤销':'Revoke')+'</button>')+'</td></tr>').join('');
+  const apiKeysCard = '<div class="card mt16"><h3 style="margin-top:0">'+(zh?'API 密钥':'API keys')+'</h3><p class="small muted">'+(zh?'用于 CLI、MCP、GitHub Action 和自建脚本；请求头 Authorization: Bearer ig_...。密钥只在创建时显示一次。':'Use with the CLI, MCP server, GitHub Action and scripts: Authorization: Bearer ig_.... The secret is shown only once at creation.')+'</p>'
+    + '<div class="row mt8" style="flex-wrap:wrap;gap:8px"><input class="input" id="apiKeyName" placeholder="'+(zh?'密钥名称（如 CI）':'Key name (e.g. CI)')+'" style="flex:1;min-width:220px"><button class="btn alt" data-action="create-api-key">'+(zh?'创建密钥':'Create key')+'</button></div>'
+    + (state.newApiKey ? '<div class="notice mt12"><b>'+(zh?'请立即保存（只显示一次）：':'Copy now (shown once):')+'</b><div class="row mt8" style="gap:8px;flex-wrap:wrap"><input class="input" id="newApiKey" readonly value="'+esc(state.newApiKey)+'" style="flex:1;min-width:260px"><button class="btn sm" data-action="copy-api-key">'+(zh?'复制':'Copy')+'</button></div></div>' : '')
+    + (apiKeys.length ? '<div class="table-wrap mt12"><table><thead><tr><th>'+esc(t('authName')||'Name')+'</th><th>Prefix</th><th>Scopes</th><th>'+(zh?'最近使用':'Last used')+'</th><th></th></tr></thead><tbody>'+apiKeyRows+'</tbody></table></div>' : '<div class="empty mt12">'+(zh?'还没有 API 密钥。':'No API keys yet.')+'</div>')
+    + '<p class="small muted mt8">OpenAPI: <a href="/openapi.json" target="_blank" rel="noopener">/openapi.json</a></p></div>';
   return '<section><div class="row between" style="align-items:center;gap:12px;flex-wrap:wrap"><h2 style="margin:0">'+esc(t('account'))+'</h2><div class="row">'+(PRICING_HIDDEN ? '' : '<button class="btn alt sm" data-nav="/pricing">'+esc(t('navPricing'))+'</button>')+'<button class="btn danger sm" data-action="logout">'+esc(t('logout'))+'</button></div></div>'
     + (banners.length ? '<div class="mt16">'+banners.join('')+'</div>' : '')
     + '<div class="account-grid mt16">'
@@ -682,7 +705,8 @@ async function renderAccount(){
       + '<h3 class="mt24">'+esc(t('billingHistory'))+'</h3><div class="mt8">'+historyHtml+'</div></div>')
     + '</div>'
     + '<div class="card mt16"><h3 style="margin-top:0">'+esc(t('claimTitle'))+'</h3><p class="small muted">'+esc(t('claimSub'))+'</p><div class="row mt8"><input class="input" id="claimToken" placeholder="'+esc(t('claimToken'))+'" style="flex:1;min-width:260px" value="'+esc(state.claimToken || '')+'"><button class="btn alt" data-action="claim-install">'+esc(t('claimBtn'))+'</button></div>'
-    + (state.claimMsg ? '<div class="notice '+(state.claimOk?'':'warn')+' mt12">'+esc(state.claimMsg)+'</div>' : '') + '</div></section>';
+    + (state.claimMsg ? '<div class="notice '+(state.claimOk?'':'warn')+' mt12">'+esc(state.claimMsg)+'</div>' : '') + '</div>'
+    + apiKeysCard + '</section>';
 }
 
 function maybeAutoScan(){
@@ -832,6 +856,9 @@ document.addEventListener('click', async (e) => {
   if(a === 'monitor-run'){ const id = act.getAttribute('data-id'); act.disabled = true; const res = await api('/v1/web/monitors/'+encodeURIComponent(id)+'/run', {method:'POST'}); toast(res.ok ? (state.lang==='zh'?'已运行':'Run completed') : t('actionFailed')); render(); return; }
   if(a === 'monitor-toggle'){ const id = act.getAttribute('data-id'); await api('/v1/web/monitors/'+encodeURIComponent(id), {method:'PATCH', body:{ enabled: act.getAttribute('data-enabled') === '1' }}); render(); return; }
   if(a === 'monitor-delete'){ if(!confirm(t('deleteConfirm'))) return; await api('/v1/web/monitors/'+encodeURIComponent(act.getAttribute('data-id')), {method:'DELETE'}); render(); return; }
+  if(a === 'create-api-key'){ const inp = $('#apiKeyName'); const res = await api('/v1/api-keys', { method:'POST', body:{ name: inp ? inp.value.trim() : '' } }); if(res && res.ok){ state.newApiKey = res.key; toast(state.lang==='zh'?'API 密钥已创建，请立即保存':'API key created — copy it now'); render(); } else { toast((res && (res.message || res.error)) || t('actionFailed')); } return; }
+  if(a === 'copy-api-key'){ const inp = $('#newApiKey'); try { await navigator.clipboard.writeText(inp ? inp.value : state.newApiKey); toast(t('copied')); } catch(e){ if(inp){ inp.select(); document.execCommand('copy'); } toast(t('copied')); } return; }
+  if(a === 'revoke-api-key'){ if(!confirm(state.lang==='zh'?'撤销后使用该密钥的脚本会立即收到 401，确认撤销？':'Revoke this key? Scripts using it will get 401 immediately.')) return; await api('/v1/api-keys/'+encodeURIComponent(act.getAttribute('data-id')), {method:'DELETE'}); render(); return; }
   if(a === 'upgrade'){ if(PRICING_HIDDEN) return; upgrade(act.getAttribute('data-plan'), act.getAttribute('data-cycle')); return; }
   if(a === 'billing-cycle'){ state.billingCycle = act.getAttribute('data-cycle') === 'yearly' ? 'yearly' : 'monthly'; state.billingNotice = ''; render(); return; }
   if(a === 'manage-billing'){ manageBilling(); return; }

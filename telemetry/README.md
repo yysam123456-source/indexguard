@@ -22,6 +22,7 @@ Cloudflare Worker + D1 backend for IndexGuard. It keeps legacy aggregate telemet
 ## Auth model
 
 - User session: `Authorization: Bearer igs_...` (returned by `/v1/auth/register` and `/v1/auth/login`)
+- API key: `Authorization: Bearer ig_...` (created via session-auth `POST /v1/api-keys`, scopes `read|scan|site|monitor`, hashed at rest, revocable with `DELETE /v1/api-keys/:id`, 120 req/min best-effort limit)
 - Installation (default anonymous upload identity): `Authorization: Bearer igi_...` (returned by `/v1/installations/register`)
 - Worker: `Authorization: Bearer igw_...` (returned by `/v1/workers/register`)
 - Admin: `Authorization: Bearer <STATS_TOKEN>` for `/stats`, `/admin/overview`, `/admin/users`, `/admin/scans`, `/admin/benchmarks/rebuild`
@@ -44,7 +45,9 @@ Cloudflare Worker + D1 backend for IndexGuard. It keeps legacy aggregate telemet
 - `GET/DELETE /v1/web/scans/:id?key=`, `GET /v1/web/scans`, `POST/DELETE /v1/web/scans/:id/share`, `GET /v1/web/public/scan/:token`
 - `POST /v1/web/site-scans` — login required; 50 pages free, up to 50,000 (default 10,000) on Pro/Team/Enterprise; `auto|sitemap|crawl`, include/exclude, depth, skipQuery, includeSubdomains; resumable batches via `POST /v1/web/site-scans/:id/step`, plus `GET` status/pages/share, `cancel`, `retry-failed`, `DELETE`
 - `GET /v1/web/public/site/:token` — shared site scan summary + top pages
-- `/v1/web/monitors` CRUD, `POST /:id/run`, `GET /:id/runs` — single-page and site monitors (6h / daily / weekly), webhook alerts, cron runner
+- `/v1/web/monitors` CRUD, `POST /:id/run`, `GET /:id/runs` — single-page and site monitors (6h / daily / weekly), webhook alerts with page field-level diff / new-P0 / score-drop / failed-page reasons, cron runner
+- `GET /v1/web/alerts` — alert history with diff + reasons; `GET/POST /v1/monitor-unsubscribe?token=...` — one-click unsubscribe link carried in webhook payloads
+- `GET/POST /v1/api-keys`, `DELETE /v1/api-keys/:id`, `GET /openapi.json` — API key management + OpenAPI 3.1; CLI `scripts/indexguard.mjs`; MCP stdio server `scripts/indexguard-mcp.mjs`; Action example `docs/examples/indexguard-scan.yml`
 - `/v1/web/team` — Team/Enterprise project members (viewer / editor / admin)
 - `GET /v1/web/overview`, `GET /v1/web/stats` — account overview and public aggregate counters
 - `GET /v1/billing/plans|me?checkout_id=`, `POST /v1/billing/checkout|redeem|webhook|portal|cancel|resume` — plan display with monthly/yearly prices, Creem Checkout (product IDs per plan/cycle; metadata carries user/plan/cycle), return-from-checkout confirmation, HMAC-SHA256 signed + idempotent Creem webhook (checkout / subscription lifecycle / refund / dispute events), Creem Customer Portal, cancel-at-period-end / resume, billing history, early-access license redeem
@@ -56,9 +59,12 @@ Payment activation (Cloudflare Worker secrets — never commit):
 - `CREEM_API_KEY` — enables self-serve checkout (without it checkout returns 503 `billing_not_configured`, account/license flows still work)
 - `CREEM_WEBHOOK_SECRET` — verifies `creem-signature` (HMAC-SHA256 hex over the raw body); endpoint `POST https://<worker>/v1/billing/webhook`, subscribe to `checkout.completed`, `subscription.active|paid|trialing|update|past_due|scheduled_cancel|canceled|expired|unpaid|paused`, `refund.created`, `dispute.created`
 - Product IDs: `CREEM_PRODUCT_PRO_MONTHLY`, `CREEM_PRODUCT_PRO_YEARLY`, `CREEM_PRODUCT_TEAM_MONTHLY`, `CREEM_PRODUCT_TEAM_YEARLY` (all four required for `checkoutAvailable:true`); optional `CREEM_API_BASE` for a mock Creem API in tests
-- D1 migrations: `wrangler d1 execute indexguard-telemetry --remote --file=migrations/0002_payment_chain.sql` and `--file=migrations/0003_creem_billing.sql`
+- D1 migrations: `wrangler d1 execute indexguard-telemetry --remote --file=migrations/0002_payment_chain.sql`, `--file=migrations/0003_creem_billing.sql`, `--file=migrations/0004_p0_free_tier.sql`, `--file=migrations/0005_p1_monitor_api.sql`
 
 Tests:
+- `BASE=http://127.0.0.1:8799 node p1-monitor-api-smoke.mjs` — P1 WP8 monitor diff/alerts/unsubscribe + WP9 API key/OpenAPI (27 assertions)
+- `BASE=http://127.0.0.1:8799 node p1-cli-mcp-smoke.mjs` — P1 WP9 CLI + MCP stdio (8 assertions)
+- `BASE=http://127.0.0.1:8799 node p1-site-monitor-smoke.mjs` — P1 WP8 site monitor diff/new-P0 alert (7 assertions)
 - `BASE=http://127.0.0.1:8799 node smoke.mjs` — legacy v2 API (62 assertions)
 - `BASE=http://127.0.0.1:8799 LICENSE_ADMIN_TOKEN=... CREEM_WEBHOOK_SECRET=... node web-smoke.mjs` — Web workbench + billing + teams + monitors + claim (Creem signed webhook when secret set)
 - `BASE=http://127.0.0.1:8799 CREEM_WEBHOOK_SECRET=whsec_test node payment-smoke.mjs` — full payment chain against the in-script mock Creem API (register/login/change-password, monthly+yearly checkout, pending vs completed return sync, signed webhooks, idempotency, portal/cancel/resume, refund/dispute, history, rate limit); start local worker with `--var CREEM_API_KEY:creem_test_mock --var CREEM_WEBHOOK_SECRET:whsec_test --var CREEM_API_BASE:http://127.0.0.1:8798 --var CREEM_PRODUCT_PRO_MONTHLY:prod_pro_monthly --var CREEM_PRODUCT_PRO_YEARLY:prod_pro_yearly --var CREEM_PRODUCT_TEAM_MONTHLY:prod_team_monthly --var CREEM_PRODUCT_TEAM_YEARLY:prod_team_yearly`

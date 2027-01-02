@@ -67,6 +67,13 @@ export function createWeb(ctx) {
   } = ctx;
 
   async function optionalAuth(request, env) { try { return await resolveAuth(request, env); } catch (e) { return null; } }
+  function apiScopeError(auth, scope) {
+    if (!auth || !auth.apiKey) return null;
+    if (auth.apiKey.rateLimited) return json({ ok: false, error: 'rate_limit_exceeded' }, 429);
+    const scopes = Array.isArray(auth.apiKey.scopes) ? auth.apiKey.scopes : [];
+    if (!scope || scopes.includes('*') || scopes.includes(scope)) return null;
+    return json({ ok: false, error: 'api_key_scope_denied', requiredScope: scope }, 403);
+  }
   function limitsForPlan(planId) { return PLAN_LIMITS[planId] || PLAN_LIMITS.free; }
   async function siteLimitError(env, userId, host, limits) {
     const existing = await env.DB.prepare('SELECT id FROM sites WHERE user_id = ? AND host = ? LIMIT 1').bind(userId, host).first();
@@ -595,6 +602,7 @@ export function createWeb(ctx) {
   // ---------- single page web scan ----------
   async function handleWebScan(request, env, url) {
     const auth = await optionalAuth(request, env);
+    const scopeErr = apiScopeError(auth, 'scan'); if (scopeErr) return scopeErr;
     const userId = authUserId(auth);
     const installationId = authInstallationId(auth);
     const plan = userId ? await getUserPlan(env, userId) : 'free';
@@ -827,6 +835,7 @@ export function createWeb(ctx) {
 
   async function handleListWebScans(request, env, url) {
     const auth = await optionalAuth(request, env);
+    const scopeErr = apiScopeError(auth, 'read'); if (scopeErr) return scopeErr;
     const uid = authUserId(auth);
     if (!uid) return json({ ok: false, error: 'auth_required' }, 401);
     const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 50, 1), 200);
@@ -843,6 +852,7 @@ export function createWeb(ctx) {
     const loaded = await loadWebScan(request, env, id, url);
     if (loaded.error) return loaded.error;
     const { row, auth } = loaded;
+    const scopeErr = apiScopeError(auth, method === 'GET' ? 'read' : 'scan'); if (scopeErr) return scopeErr;
     if (method === 'GET') {
       const scan = publicWebScan(row, true);
       if (row.user_id) scan.gsc = await gscSummaryForSingle(env, row);
@@ -1283,24 +1293,58 @@ export function createWeb(ctx) {
     if (scan.monitor_id) {
       try {
         const monitor = await env.DB.prepare('SELECT * FROM monitors WHERE id = ? LIMIT 1').bind(scan.monitor_id).first();
-        const prevScore = monitor && monitor.last_score != null ? Number(monitor.last_score) : null;
+        const p0Set = new Set(topActions.filter((a) => String(a.severity || '').toUpperCase() === 'P0').map((a) => a.ruleId).filter(Boolean));
+        const pageIssueRows = await env.DB.prepare("SELECT top_issues_json FROM site_scan_pages WHERE scan_id = ? AND status = 'done'").bind(scan.id).all();
+        for (const pr of pageIssueRows.results || []) {
+          for (const it of safeJson(pr.top_issues_json, []) || []) {
+            if (it && it.ruleId && String(it.severity || '').toUpperCase() === 'P0') p0Set.add(it.ruleId);
+          }
+        }
+        const p0Rules = [...p0Set];
+        const snapshot = {
+          kind: 'site', score: avg, grade, verdict, status, pages: total, pagesOk: ok, pagesFailed: failed,
+          issuesCount: totalIssues, p0Rules, ruleIds: topActions.map((a) => a.ruleId).filter(Boolean),
+        };
+        const prevSnap = monitor ? await previousMonitorSnapshot(env, monitor.id) : null;
+        const prevScore = prevSnap && prevSnap.score != null ? Number(prevSnap.score) : (monitor && monitor.last_score != null ? Number(monitor.last_score) : null);
         const drop = prevScore != null && avg != null ? prevScore - avg : 0;
         const thresholdDrop = Number(safeJson(monitor && monitor.config_json, {}).regressionDrop ?? 5);
-        const alert = failed > 0 || status !== 'done' || verdict !== 'ADMIT' || drop >= thresholdDrop;
+        const prevP0 = new Set((prevSnap && prevSnap.p0Rules) || []);
+        const addedP0 = prevSnap ? p0Rules.filter((r) => !prevP0.has(r)) : [];
+        const diff = {
+          fields: prevSnap ? [
+            ...(prevSnap.score !== avg ? [{ field: 'score', label: 'score', before: prevSnap.score, after: avg }] : []),
+            ...(prevSnap.grade !== grade ? [{ field: 'grade', label: 'grade', before: prevSnap.grade, after: grade }] : []),
+            ...(prevSnap.verdict !== verdict ? [{ field: 'verdict', label: 'verdict', before: prevSnap.verdict, after: verdict }] : []),
+            ...(prevSnap.pagesFailed !== failed ? [{ field: 'pagesFailed', label: 'failed pages', before: prevSnap.pagesFailed || 0, after: failed }] : []),
+          ] : [],
+          addedP0, resolvedP0: prevSnap ? [...prevP0].filter((r) => !p0Rules.includes(r)) : [],
+        };
+        const alertReasons = [];
+        if (failed > 0) alertReasons.push('failed_pages');
+        if (status !== 'done') alertReasons.push('site_not_done');
+        if (verdict !== 'ADMIT') alertReasons.push('verdict_review');
+        if (drop >= thresholdDrop && drop > 0) alertReasons.push('score_drop');
+        if (addedP0.length > 0) alertReasons.push('new_p0');
+        const shouldNotify = alertReasons.length > 0 && monitor && monitor.alert_on !== 'off';
         let alertSent = false;
-        if (monitor && alert) {
+        if (shouldNotify) {
+          await ensureUnsubscribeToken(env, monitor);
           alertSent = await sendWebhook(monitor, {
             event: 'monitor.alert', kind: 'site', monitorId: monitor.id, name: monitor.name, url: scan.url, siteScanId: scan.id,
             status, verdict, score: avg, grade, previousScore: prevScore, drop, issuesCount: totalIssues,
-            pages: total, pagesFailed: failed, checkedAt: finished,
+            pages: total, pagesFailed: failed, checkedAt: finished, alertReasons, diff,
+            snapshot: { score: avg, grade, verdict, pages: total, pagesFailed: failed, p0Rules },
+            unsubscribeUrl: unsubscribeUrl(env, monitor),
           });
         }
         await env.DB.prepare(
-          "UPDATE monitors SET last_run_at = ?, last_status = ?, last_score = ?, last_grade = ?, last_site_scan_id = ?, updated_at = ? WHERE id = ?"
-        ).bind(finished, status === 'done' ? 'ok' : 'partial', avg, grade, scan.id, finished, scan.monitor_id).run();
+          "UPDATE monitors SET last_run_at = ?, last_status = ?, last_score = ?, last_grade = ?, last_site_scan_id = ?, last_alert_at = COALESCE(?, last_alert_at), updated_at = ? WHERE id = ?"
+        ).bind(finished, status === 'done' ? 'ok' : 'partial', avg, grade, scan.id, alertSent ? finished : null, finished, scan.monitor_id).run();
         await env.DB.prepare(
-          "UPDATE monitor_runs SET status = ?, score = ?, grade = ?, issues_count = ?, alert_sent = ?, created_at = COALESCE(created_at, ?) WHERE site_scan_id = ?"
-        ).bind(status === 'done' ? 'ok' : 'partial', avg, grade, totalIssues, alertSent ? 1 : 0, finished, scan.id).run();
+          "UPDATE monitor_runs SET status = ?, score = ?, grade = ?, issues_count = ?, alert_sent = ?, alert_reason = ?, diff_json = ?, snapshot_json = ?, created_at = COALESCE(created_at, ?) WHERE site_scan_id = ?"
+        ).bind(status === 'done' ? 'ok' : 'partial', avg, grade, totalIssues, alertSent ? 1 : 0,
+          alertReasons.length ? jsonText(alertReasons, 2000) : null, jsonText(diff, 12000), jsonText(snapshot, 12000), finished, scan.id).run();
       } catch (e) {}
     }
   }
@@ -1494,6 +1538,7 @@ export function createWeb(ctx) {
   async function handleCreateSiteScan(request, env, waitUntil) {
     const { auth, error } = await requireUserAuth(request, env);
     if (error) return error;
+    const scopeErr = apiScopeError(auth, 'site'); if (scopeErr) return scopeErr;
     const { data, error: bodyErr } = await readJsonBody(request, 64 * 1024);
     if (bodyErr) return bodyErr;
     const created = await createSiteScanForUser(env, auth.user.id, data, waitUntil, null);
@@ -1504,6 +1549,7 @@ export function createWeb(ctx) {
   async function handleListSiteScans(request, env, url) {
     const { auth, error } = await requireUserAuth(request, env);
     if (error) return error;
+    const scopeErr = apiScopeError(auth, 'read'); if (scopeErr) return scopeErr;
     const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 50, 1), 200);
     const rows = await env.DB.prepare('SELECT * FROM site_scans WHERE user_id = ? ORDER BY created_at DESC LIMIT ?').bind(auth.user.id, limit).all();
     return json({ ok: true, siteScans: (rows.results || []).map((r) => publicSiteScan(r, false)) });
@@ -1520,6 +1566,7 @@ export function createWeb(ctx) {
   async function handleSiteScanItem(request, env, id, method, url, waitUntil, action = '') {
     const own = await ownSiteScan(request, env, id);
     if (own.error) return own.error;
+    const scopeErr = apiScopeError(own.auth, method === 'GET' ? 'read' : 'site'); if (scopeErr) return scopeErr;
     let row = own.row;
     if (action === 'step' && method === 'POST') {
       row = await processSiteScan(env, id, { timeBudgetMs: 7000, maxSubrequests: 12 });
@@ -1615,6 +1662,81 @@ export function createWeb(ctx) {
   }
 
   // ---------- monitors ----------
+  function pageSnapshotFromResult(result) {
+    const report = (result && result.report) || {};
+    const extra = (result && result.extra) || {};
+    const issues = Array.isArray(report.issues) ? report.issues : [];
+    const ruleIds = [...new Set(issues.map((i) => i && (i.ruleId || i.id)).filter(Boolean))].sort();
+    const p0 = [...new Set(issues.filter((i) => i && String(i.severity || '').toUpperCase() === 'P0').map((i) => i.ruleId || i.id).filter(Boolean))].sort();
+    return {
+      title: String(extra.title || ''),
+      description: String(extra.description || ''),
+      canonical: String(extra.canonical || ''),
+      robots: String(extra.robots || ''),
+      noindex: !!extra.noindex,
+      lang: String(extra.lang || ''),
+      h1Count: Number.isFinite(Number(extra.h1Count)) ? Number(extra.h1Count) : null,
+      httpStatus: result && result.status != null ? Number(result.status) : null,
+      score: report.score != null ? Number(report.score) : null,
+      grade: report.grade || '',
+      p0,
+      ruleIds,
+    };
+  }
+  function diffSnapshots(prev, curr) {
+    if (!prev || !curr) return { fields: [], addedP0: [], resolvedP0: [], addedRules: [], resolvedRules: [] };
+    const labels = { title: 'title', description: 'meta description', canonical: 'canonical', robots: 'meta robots', noindex: 'noindex', lang: 'html lang', h1Count: 'H1 count', httpStatus: 'HTTP status', score: 'score', grade: 'grade' };
+    const fields = [];
+    for (const k of Object.keys(labels)) {
+      const a = prev[k] == null ? '' : prev[k]; const b = curr[k] == null ? '' : curr[k];
+      if (JSON.stringify(a) !== JSON.stringify(b)) fields.push({ field: k, label: labels[k], before: prev[k] == null ? '' : prev[k], after: curr[k] == null ? '' : curr[k] });
+    }
+    const p = new Set(prev.p0 || []); const c = new Set(curr.p0 || []);
+    const rp = new Set(prev.ruleIds || []); const rc = new Set(curr.ruleIds || []);
+    return {
+      fields,
+      addedP0: [...c].filter((x) => !p.has(x)),
+      resolvedP0: [...p].filter((x) => !c.has(x)),
+      addedRules: [...rc].filter((x) => !rp.has(x)),
+      resolvedRules: [...rp].filter((x) => !rc.has(x)),
+    };
+  }
+  function publicMonitorRun(row) {
+    if (!row) return null;
+    return {
+      id: row.id, monitorId: row.monitor_id, status: row.status, score: row.score, grade: row.grade || '',
+      issuesCount: row.issues_count || 0, scanId: row.scan_id || null, siteScanId: row.site_scan_id || null,
+      alertSent: !!row.alert_sent, alertReason: safeJson(row.alert_reason, []),
+      diff: safeJson(row.diff_json, null), snapshot: safeJson(row.snapshot_json, null),
+      error: row.error || null, durationMs: row.duration_ms || null, createdAt: row.created_at,
+    };
+  }
+  function unsubscribeTokenFor(monitor) {
+    if (monitor && monitor.unsubscribe_token) return monitor.unsubscribe_token;
+    return `unsub_${randomHex(12)}`;
+  }
+  async function ensureUnsubscribeToken(env, monitor) {
+    if (monitor.unsubscribe_token) return monitor.unsubscribe_token;
+    const t = unsubscribeTokenFor(monitor);
+    await env.DB.prepare('UPDATE monitors SET unsubscribe_token = ?, updated_at = ? WHERE id = ?').bind(t, nowIso(), monitor.id).run();
+    monitor.unsubscribe_token = t;
+    return t;
+  }
+  function unsubscribeUrl(env, monitor) {
+    const base = (env && env.PUBLIC_BASE_URL) || 'https://indexguard.craftisle.com';
+    return `${base}/v1/monitor-unsubscribe?token=${encodeURIComponent(unsubscribeTokenFor(monitor))}`;
+  }
+  async function previousMonitorSnapshot(env, monitorId, excludeRunId = null) {
+    const row = await env.DB.prepare(
+      `SELECT snapshot_json FROM monitor_runs WHERE monitor_id = ? AND snapshot_json IS NOT NULL AND id != ? ORDER BY created_at DESC LIMIT 1`
+    ).bind(monitorId, excludeRunId || '').first();
+    return row ? safeJson(row.snapshot_json, null) : null;
+  }
+  async function buildAlertContext(env, monitor, curr, excludeRunId = null) {
+    const prev = await previousMonitorSnapshot(env, monitor.id, excludeRunId);
+    const diff = diffSnapshots(prev, curr);
+    return { prev, diff };
+  }
   function publicMonitor(row) {
     if (!row) return null;
     return {
@@ -1623,7 +1745,7 @@ export function createWeb(ctx) {
       config: safeJson(row.config_json, {}), webhookUrl: row.webhook_url || null, alertOn: row.alert_on,
       nextRunAt: row.next_run_at || null, lastRunAt: row.last_run_at || null, lastStatus: row.last_status || null,
       lastScore: row.last_score, lastGrade: row.last_grade || '', lastScanId: row.last_scan_id || null, lastSiteScanId: row.last_site_scan_id || null,
-      consecutiveFailures: row.consecutive_failures || 0, createdAt: row.created_at, updatedAt: row.updated_at,
+      lastAlertAt: row.last_alert_at || null, consecutiveFailures: row.consecutive_failures || 0, createdAt: row.created_at, updatedAt: row.updated_at,
     };
   }
   async function sendWebhook(monitor, payload) {
@@ -1677,28 +1799,48 @@ export function createWeb(ctx) {
          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
       ).bind(id, monitor.user_id, monitor.url, host, 'website', 'failed', jsonText({ error: err }, 2000), jsonText({ error: err }, 2000), durationMs, 'monitor', err, finished, expiresAt, finished).run();
     }
-    const prevScore = monitor.last_score == null ? null : Number(monitor.last_score);
-    const drop = prevScore != null && score != null ? prevScore - score : 0;
-    const thresholdDrop = Number(safeJson(monitor.config_json, {}).regressionDrop ?? 5);
-    const alert = status === 'failed' || status === 'alert' || drop >= thresholdDrop || nextConsecutive >= 2;
+    let snapshot = null, diff = null, alertReasons = [];
+    if (result && result.ok) {
+      snapshot = pageSnapshotFromResult(result);
+      const ctxDiff = await buildAlertContext(env, monitor, snapshot);
+      diff = ctxDiff.diff;
+      const prevScore = ctxDiff.prev ? Number(ctxDiff.prev.score) : (monitor.last_score == null ? null : Number(monitor.last_score));
+      const drop = prevScore != null && score != null ? prevScore - score : 0;
+      const thresholdDrop = Number(safeJson(monitor.config_json, {}).regressionDrop ?? 5);
+      if (status === 'alert') alertReasons.push('grade_d');
+      if (drop >= thresholdDrop && drop > 0) alertReasons.push('score_drop');
+      if (ctxDiff.prev && diff.addedP0.length > 0) alertReasons.push('new_p0');
+      if (nextConsecutive >= 2) alertReasons.push('consecutive_failures');
+      var prevScoreForPayload = prevScore; var dropForPayload = drop;
+    } else {
+      alertReasons.push('probe_failed');
+      var prevScoreForPayload = monitor.last_score == null ? null : Number(monitor.last_score); var dropForPayload = 0;
+    }
+    if (status === 'failed' && nextConsecutive >= 2) alertReasons.push('consecutive_failures');
+    const shouldNotify = alertReasons.length > 0 && monitor.alert_on !== 'off';
     let alertSent = false;
-    if (alert) {
+    if (shouldNotify) {
+      await ensureUnsubscribeToken(env, monitor);
       alertSent = await sendWebhook(monitor, {
-        event: 'monitor.alert', monitorId: monitor.id, name: monitor.name, url: monitor.url, status, score, grade,
-        previousScore: prevScore, drop, issuesCount: issues, consecutiveFailures: nextConsecutive, scanId, checkedAt: finished,
+        event: 'monitor.alert', kind: 'single', monitorId: monitor.id, name: monitor.name, url: monitor.url, status, score, grade,
+        previousScore: prevScoreForPayload, drop: dropForPayload, issuesCount: issues, consecutiveFailures: nextConsecutive, scanId, checkedAt: finished,
+        alertReasons, diff, snapshot: snapshot ? { title: snapshot.title, noindex: snapshot.noindex, canonical: snapshot.canonical, httpStatus: snapshot.httpStatus, h1Count: snapshot.h1Count, p0: snapshot.p0 } : null,
+        unsubscribeUrl: unsubscribeUrl(env, monitor),
       });
     }
     const runId = `mrun_${crypto.randomUUID()}`;
     await env.DB.batch([
       env.DB.prepare(
-        `INSERT INTO monitor_runs(id, monitor_id, user_id, status, score, grade, issues_count, scan_id, alert_sent, error, duration_ms, created_at)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`
-      ).bind(runId, monitor.id, monitor.user_id, status, score, grade, issues, scanId, alertSent ? 1 : 0, status === 'failed' ? 'probe_failed' : null, durationMs, finished),
+        `INSERT INTO monitor_runs(id, monitor_id, user_id, status, score, grade, issues_count, scan_id, alert_sent, alert_reason, diff_json, snapshot_json, error, duration_ms, created_at)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+      ).bind(runId, monitor.id, monitor.user_id, status, score, grade, issues, scanId, alertSent ? 1 : 0,
+        alertReasons.length ? jsonText(alertReasons, 2000) : null, diff ? jsonText(diff, 12000) : null, snapshot ? jsonText(snapshot, 12000) : null,
+        status === 'failed' ? 'probe_failed' : null, durationMs, finished),
       env.DB.prepare(
-        `UPDATE monitors SET last_run_at = ?, last_status = ?, last_score = ?, last_grade = ?, last_scan_id = ?, consecutive_failures = ?, updated_at = ? WHERE id = ?`
-      ).bind(finished, status, score, grade, scanId, nextConsecutive, finished, monitor.id),
+        `UPDATE monitors SET last_run_at = ?, last_status = ?, last_score = ?, last_grade = ?, last_scan_id = ?, consecutive_failures = ?, last_alert_at = COALESCE(?, last_alert_at), updated_at = ? WHERE id = ?`
+      ).bind(finished, status, score, grade, scanId, nextConsecutive, alertSent ? finished : null, finished, monitor.id),
     ]);
-    return { status, score, grade, issues, scanId, alertSent, consecutiveFailures: nextConsecutive };
+    return { status, score, grade, issues, scanId, alertSent, alertReasons, diff, consecutiveFailures: nextConsecutive };
   }
   async function runMonitor(env, monitor, waitUntil) {
     if (monitor.kind === 'site') {
@@ -1725,6 +1867,7 @@ export function createWeb(ctx) {
   async function handleCreateMonitor(request, env, waitUntil) {
     const { auth, error } = await requireUserAuth(request, env);
     if (error) return error;
+    const scopeErr = apiScopeError(auth, 'monitor'); if (scopeErr) return scopeErr;
     const { data, error: bodyErr } = await readJsonBody(request, 32 * 1024);
     if (bodyErr) return bodyErr;
     const plan = await getUserPlan(env, auth.user.id); const limits = limitsForPlan(plan);
@@ -1750,10 +1893,10 @@ export function createWeb(ctx) {
     const id = `mon_${crypto.randomUUID()}`;
     const name = cleanText(data.name || host, 160) || host;
     await env.DB.prepare(
-      `INSERT INTO monitors(id, user_id, project_id, site_id, name, url, host, kind, frequency, enabled, config_json, webhook_url, alert_on, next_run_at, created_at, updated_at)
-       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+      `INSERT INTO monitors(id, user_id, project_id, site_id, name, url, host, kind, frequency, enabled, config_json, webhook_url, alert_on, next_run_at, unsubscribe_token, created_at, updated_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
     ).bind(id, auth.user.id, site ? site.project_id : null, site ? site.id : null, name, norm, host, kind, frequency, 1,
-      jsonText(config, 12000), webhookUrl || null, 'regression_or_failure', nextRunAt, now, now).run();
+      jsonText(config, 12000), webhookUrl || null, 'regression_or_failure', nextRunAt, unsubscribeTokenFor(null), now, now).run();
     await insertEvent(env, auth.user.id, 'web.monitor.created', { monitorId: id, kind, frequency, host }, null, { plan });
     let run = null;
     if (data.runNow === true) {
@@ -1766,11 +1909,12 @@ export function createWeb(ctx) {
   async function handleListMonitors(request, env) {
     const { auth, error } = await requireUserAuth(request, env);
     if (error) return error;
+    const scopeErr = apiScopeError(auth, 'read'); if (scopeErr) return scopeErr;
     const rows = await env.DB.prepare('SELECT * FROM monitors WHERE user_id = ? ORDER BY created_at DESC LIMIT 200').bind(auth.user.id).all();
     const runs = await env.DB.prepare(
       `SELECT r.* FROM monitor_runs r JOIN monitors m ON m.id = r.monitor_id WHERE m.user_id = ? ORDER BY r.created_at DESC LIMIT 100`
     ).bind(auth.user.id).all();
-    return json({ ok: true, monitors: (rows.results || []).map(publicMonitor), runs: runs.results || [] });
+    return json({ ok: true, monitors: (rows.results || []).map(publicMonitor), runs: (runs.results || []).map(publicMonitorRun) });
   }
   async function ownMonitor(request, env, id) {
     const { auth, error } = await requireUserAuth(request, env);
@@ -1782,6 +1926,7 @@ export function createWeb(ctx) {
   async function handleMonitorItem(request, env, id, method, waitUntil, action = '') {
     const own = await ownMonitor(request, env, id);
     if (own.error) return own.error;
+    const scopeErr = apiScopeError(own.auth, method === 'GET' ? 'read' : 'monitor'); if (scopeErr) return scopeErr;
     const row = own.row;
     if (action === 'run' && method === 'POST') {
       const run = await runMonitor(env, row, waitUntil);
@@ -1790,7 +1935,7 @@ export function createWeb(ctx) {
     }
     if (action === 'runs' && method === 'GET') {
       const runs = await env.DB.prepare('SELECT * FROM monitor_runs WHERE monitor_id = ? ORDER BY created_at DESC LIMIT 100').bind(id).all();
-      return json({ ok: true, runs: runs.results || [] });
+      return json({ ok: true, runs: (runs.results || []).map(publicMonitorRun) });
     }
     if (method === 'GET') return json({ ok: true, monitor: publicMonitor(row) });
     if (method === 'PATCH' || method === 'POST') {
@@ -1804,6 +1949,10 @@ export function createWeb(ctx) {
       if (typeof data.webhookUrl === 'string') {
         if (!data.webhookUrl.trim()) patch.webhook_url = null;
         else { const w = normalizeHttpUrl(data.webhookUrl); if (!w || !isPublicUrl(w).ok) return json({ ok: false, error: 'invalid_webhook_url' }, 400); patch.webhook_url = w; }
+      }
+      if (typeof data.alertOn === 'string') {
+        if (!['regression_or_failure', 'off'].includes(data.alertOn)) return json({ ok: false, error: 'invalid_alert_on' }, 400);
+        patch.alert_on = data.alertOn;
       }
       if (data.config && typeof data.config === 'object') patch.config_json = jsonText(data.config, 12000);
       if (data.frequency && FREQ_MS[data.frequency]) patch.next_run_at = new Date(Date.now() + FREQ_MS[data.frequency]).toISOString();
@@ -1822,7 +1971,35 @@ export function createWeb(ctx) {
     }
     return json({ ok: false, error: 'method_not_allowed' }, 405);
   }
-
+  async function handleAlerts(request, env, url) {
+    const { auth, error } = await requireUserAuth(request, env);
+    if (error) return error;
+    const scopeErr = apiScopeError(auth, 'read'); if (scopeErr) return scopeErr;
+    const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 50, 1), 200);
+    const rows = await env.DB.prepare(
+      `SELECT r.*, m.name AS monitor_name, m.kind AS monitor_kind, m.url AS monitor_url
+       FROM monitor_runs r JOIN monitors m ON m.id = r.monitor_id
+       WHERE m.user_id = ? AND r.alert_reason IS NOT NULL AND r.alert_reason != ''
+       ORDER BY r.created_at DESC LIMIT ?`
+    ).bind(auth.user.id, limit).all();
+    return json({ ok: true, alerts: (rows.results || []).map((r) => ({ ...publicMonitorRun(r), monitorName: r.monitor_name || '', monitorKind: r.monitor_kind || '', monitorUrl: r.monitor_url || '' })) });
+  }
+  async function handleMonitorUnsubscribe(request, env, url, method) {
+    if (!['GET', 'POST'].includes(method)) return json({ ok: false, error: 'method_not_allowed' }, 405);
+    let token = url.searchParams.get('token') || '';
+    if (!token && method === 'POST') {
+      const body = await readJsonBody(request, 4096); if (!body.error && body.data && body.data.token) token = String(body.data.token);
+    }
+    if (!token) return json({ ok: false, error: 'token_required' }, 400);
+    const row = await env.DB.prepare('SELECT id, name FROM monitors WHERE unsubscribe_token = ? LIMIT 1').bind(token).first();
+    if (!row) return json({ ok: false, error: 'unsubscribe_token_not_found' }, 404);
+    await env.DB.prepare("UPDATE monitors SET alert_on = 'off', updated_at = ? WHERE id = ?").bind(nowIso(), row.id).run();
+    const accept = request.headers.get('accept') || '';
+    if (accept.includes('text/html')) {
+      return new Response('<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>已退订 IndexGuard 监控告警</title></head><body style="font-family:system-ui;padding:40px;max-width:560px;margin:auto"><h1>已退订</h1><p>监控「' + String(row.name || row.id).replace(/[&<>]/g, '') + '」的告警邮件/Webhook 已关闭。</p></body></html>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+    }
+    return json({ ok: true, unsubscribed: true, monitorId: row.id, alertOn: 'off' });
+  }
   async function runDueMonitors(env, waitUntil) {
     const now = nowIso();
     const due = await env.DB.prepare("SELECT * FROM monitors WHERE enabled = 1 AND next_run_at IS NOT NULL AND next_run_at <= ? ORDER BY next_run_at ASC LIMIT 20").bind(now).all();
@@ -2362,6 +2539,8 @@ export function createWeb(ctx) {
     if (m) return await handleMonitorItem(request, env, decodeURIComponent(m[1]), method, waitUntil, '');
     m = path.match(/^\/v1\/web\/monitors\/([^/]+)\/(run|runs)$/);
     if (m) return await handleMonitorItem(request, env, decodeURIComponent(m[1]), method, waitUntil, m[2]);
+    if (path === '/v1/web/alerts' && method === 'GET') return await handleAlerts(request, env, url);
+    if (path === '/v1/monitor-unsubscribe' && (method === 'GET' || method === 'POST')) return await handleMonitorUnsubscribe(request, env, url, method);
     // team
     if (path === '/v1/web/team') return await handleTeam(request, env, url, method);
     // overview / stats
@@ -2381,7 +2560,7 @@ export function createWeb(ctx) {
 
   return {
     handle, processSiteScan, runDueMonitors, runMonitor, onScheduled, cleanupExpiredWeb, handleQueueBatch,
-    handlePublicScan, handlePublicSiteScan, publicPlanInfo,
+    handlePublicScan, handlePublicSiteScan, publicPlanInfo, handleAlerts, handleMonitorUnsubscribe,
   };
 }
 
