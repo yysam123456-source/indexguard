@@ -2,7 +2,7 @@
 
 - 日期：2027-01-02
 - 规格来源：`.scratch/indexguard-rebaseline/spec.md` v2（用户确认的 P0 规格）
-- 版本：Worker 生产版本 `410ddb27-d7b7-49bc-a326-45b14d31d8a1`；油猴 `1.9.1`；Web 构建 `web-app.mjs` 随 Worker 发布
+- 版本：Worker 生产版本 `410ddb27-d7b7-49bc-a326-45b14d31d8a1`；GitHub `main@0c15f27`；油猴 `1.9.1`；Web 构建 `web-app.mjs` 随 Worker 发布
 - 外部依赖原则：只用免费额度（Cloudflare Workers / D1 / Queues Free、Google Search Console URL Inspection 免费配额），不启用 Workers AI / 服务器端浏览器渲染 / 付费探测 / 付费代理；P0 隐藏定价入口，不售卖 Pro/Team/Enterprise。
 
 ## 一、功能清单与验收标准（P0）
@@ -61,5 +61,5 @@
 2. **10k 压测**仅保留为候选，**50k 整站**按 P0 规格暂缓；本次最大实测为 500 页。
 3. **服务器端渲染** `RENDER_SERVER_ENABLED=false`，SPA 不做服务器端渲染；只做静态识别与 unrendered 标注，运行时由油猴当前页通过签名回调补全。
 4. **Cloudflare WAF 精确跳过规则**未改（当前 wrangler OAuth 令牌无 zone WAF 权限）；实测浏览器 UA 正常通过，非浏览器 UA 可能命中托管挑战；油猴已加 workers.dev 回退。后续若要支持非浏览器 API 客户端，需要具备 WAF 写权限的账号为 `/v1/*` 配 skip 规则或关闭 Bot Fight。
-5. **油猴 1.9.1 平台发布**：GitHub 仓库已提交/推送后，需确认 GreasyFork/OpenUserJS 是否自动从 GitHub 同步到 1.9.1；若平台未自动同步，需要在已登录的浏览器中发布 1.9.1 并核对版本号。
+5. **油猴 1.9.1 平台发布**：GitHub `main@0c15f27` 已推送，raw 文件 @version=1.9.1；OpenUserJS 页面已自动同步显示 1.9.1；GreasyFork 受本机网络 TLS 拦截影响未能直接抓取核验，按同一 GitHub 源自动同步，需在浏览器中确认展示版本。
 6. **生产烟测遗留**：`p0-prod-smoke.mjs` 每次会在生产注册一个 `p0-prod-*@example.com` 测试账号（站点扫描已删除）；属测试数据，可按需清理。
