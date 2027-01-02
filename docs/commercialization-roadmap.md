@@ -5,7 +5,7 @@
 ## 1. 当前基线
 
 - 核心：`indexguard-lite.user.js` v1.8.12，单文件、本地优先、无账号；单页 56 规则 + 免费轻量工作台（批量 ≤10、同源静态站点 ≤50 页、历史 30×10、浏览器内定时 ≤3、备份、打印 PDF）。
-- 规则：56 条普适规则、43 项可调阈值、G-DIR 准入预检、A–D 评分、HTML/Markdown/JSON 报告。
+- 规则：66 条普适规则、46 项可调阈值、G-DIR 准入预检、A–D 评分、HTML/Markdown/JSON 报告。
 - 油猴版商业化状态：许可证、套餐与授权校验代码保留在核心中，但通过 `LITE_COMMERCIAL_UI = false` **隐藏许可证卡片、套餐标签与升级入口**，当前对外保持纯免费工具形态。
 - 当前线上：GitHub Release / GreasyFork / GitHub Pages 已发 v1.4.0；v1.6.0（隐藏商业化 UI + 核心 API）曾本地就绪待发布；v1.8.12（免费轻量工作台）已本地全量验收通过（`npm run accept:lite` 12/12）；OpenUserJS 仍为 v1.2.0，等 429 限流解除。
 - 桌面端：`products/desktop` v0.2.0，M3 功能已完成并本地验收通过；**无在线自助结账、无云端工作台**。
@@ -60,7 +60,7 @@
 - [x] 历史快照对比（`history.json` 生成 delta：fixed / added / score 变化）
 - [x] 定时巡检（5–10080 分钟间隔，本地应用内常驻调度，立即运行、自动 tick、任务删除、重启恢复；支持批量 URL、标准站点与全站全量三种任务）
 - [x] HTML / Markdown / JSON / PDF 报告导出（默认目录 `userData/reports`，可用 `INDEXGUARD_REPORT_DIR` 覆盖）
-- [x] 页面级 43 项阈值接入批量 / 站点 / 定时任务（界面手填、留空默认、本地持久化、非法值报错）
+- [x] 页面级 46 项阈值接入批量 / 站点 / 定时任务（界面手填、留空默认、本地持久化、非法值报错）
 - [x] 批量重试（0–3 次，进度提示）与取消当前扫描（保留已完成页面报告）
 - [x] 多快照历史（每个 URL 最多 20 条，delta 带 snapshotCount 与近 5 次趋势）
 - [x] robots.txt Disallow/Allow/通配过滤（sitemap 与 BFS 都跳过）；SPA 无静态链接时渲染回退发现
@@ -95,7 +95,7 @@
 - `products/chrome-extension/`：MV3 基础壳，`npm run build:products` 从核心同步 `content.js` 与版本号（当前 1.7.0）。
 - `docs/index.html`：落地页已补产品矩阵、中英双语定价区，文案已同步油猴商业化入口隐藏与桌面端 M3 状态。
 - 本轮增量（2026-12-31，v1.8.12 免费轻量工作台）：油猴脚本补齐与桌面付费版有清晰差异的基础能力——问题搜索/排序、批量 URL（≤10）、同源静态站点扫描（≤50 页、不执行 JS、5 条站点级规则）、多快照历史（30 URL×10，含趋势与 fixed/added）、浏览器内定时复检（≤3 任务/最短 60 分钟）、配置与历史备份导入导出、浏览器打印 PDF；桌面端保留渲染级万页全站、后台常驻/全站定时、登录窗口、子域名、增量、断点续扫、品牌模板与直接 PDF。新增 `products/desktop/lite-acceptance.js`（`npm run accept:lite`）12 项端到端验收全部通过。
-- 本轮增量（2026-12-31）：桌面端补齐页面级 43 项阈值透传、批量重试/取消、多快照历史、robots Disallow 过滤、SPA 渲染链接回退、定时任务 partial/error/启停/改间隔、托盘常驻与通知、报告自动清理、品牌报告模板、桌面授权 UI（默认不强制）、macOS 本地打包脚本与 Chrome 扩展 zip 打包脚本；新增 `extra-acceptance.js` 11 项端到端验收。2026-12-31 UX 全量优化后新增 `ux-acceptance.js` 12 项端到端验收；随后新增 `full-scan-acceptance.js` 13 项全站全量扫描验收（sitemapindex 展开/过滤/截断、路径/参数/lastmod 过滤与筛选全空、同站链接深度模式、GET 表单入口不提交 POST、URL 清单模式、Pro 门禁、54 页跨暂停续扫与明细 JSONL、汇总报告导出、参数归一化/子域名判断、登录态会话复用、增量变化/历史问题筛选、全站失败重试合并、全站定时任务创建/编辑/立即执行）与 `layout-acceptance.js` 3 项版式验收（隐藏空条/标签截断/按钮换行/块间距/横向溢出/来源切换/900px 窄窗/新增选项不溢出），并新增 `stress-acceptance.js` 3 项万页级压力验收；累计 66/66 通过。
+- 本轮增量（2026-12-31）：桌面端补齐页面级 46 项阈值透传、批量重试/取消、多快照历史、robots Disallow 过滤、SPA 渲染链接回退、定时任务 partial/error/启停/改间隔、托盘常驻与通知、报告自动清理、品牌报告模板、桌面授权 UI（默认不强制）、macOS 本地打包脚本与 Chrome 扩展 zip 打包脚本；新增 `extra-acceptance.js` 11 项端到端验收。2026-12-31 UX 全量优化后新增 `ux-acceptance.js` 12 项端到端验收；随后新增 `full-scan-acceptance.js` 13 项全站全量扫描验收（sitemapindex 展开/过滤/截断、路径/参数/lastmod 过滤与筛选全空、同站链接深度模式、GET 表单入口不提交 POST、URL 清单模式、Pro 门禁、54 页跨暂停续扫与明细 JSONL、汇总报告导出、参数归一化/子域名判断、登录态会话复用、增量变化/历史问题筛选、全站失败重试合并、全站定时任务创建/编辑/立即执行）与 `layout-acceptance.js` 3 项版式验收（隐藏空条/标签截断/按钮换行/块间距/横向溢出/来源切换/900px 窄窗/新增选项不溢出），并新增 `stress-acceptance.js` 3 项万页级压力验收；累计 66/66 通过。
 - 下一步优先级：**v1.8.12 发布与 OpenUserJS 补发 → Chrome 扩展商店提交（账号与费用就绪后）→ Apple 正式签名/公证（证书就绪后）→ 真实用户付费验证与支付接入**。
 
 ## 6. 边界

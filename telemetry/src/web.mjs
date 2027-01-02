@@ -120,7 +120,7 @@ export function createWeb(ctx) {
     }
     return [...map.values()].sort((a, b) => b.count - a.count);
   }
-  function gradeFromScore(score) { return score >= 80 ? 'A' : score >= 65 ? 'B' : score >= 50 ? 'C' : 'D'; }
+  function gradeFromScore(score) { return score >= 90 ? 'A' : score >= 75 ? 'B' : score >= 60 ? 'C' : 'D'; }
   function publicWebScan(row, withReport = true) {
     if (!row) return null;
     const out = {

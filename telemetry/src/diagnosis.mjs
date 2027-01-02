@@ -4,7 +4,9 @@
 //   - 主输出：硬门槛结论（PASS / REVIEW / REJECT）+ 分层发现项（P0 阻断 / P1-P2 风险 / P3 建议）+ 覆盖率
 //   - 每条发现项都带「实测证据 + 阈值 + 修复步骤 + 复测口径」
 //   - 覆盖率 = 已测规则 / 适用规则（总规则去掉 pageType 不适用的规则）
-//   - 只有覆盖率 100% 才给分；否则 score = null，并说明还差哪些未测项
+//   - 分数按已测规则加权给出参考分（覆盖率不足 100% 时在 scoreNote 里说明还差哪些未测项），
+//     服务端静态档只有 43/66 条 T0 规则可测，不能因此对所有站点都不出分
+//   - 硬门槛结论只看已测到的 P0/P1/P2，未测项不改变 verdict
 // 不修改 engine.evaluate() 的原始结果，只在其上派生一份 diagnosis，保持向后兼容。
 
 const TIER_NEED_LABEL = { T1: '浏览器运行期（T1）', T2: '真机/降级档运行期（T2）', batch: '整站批量（batch）' };
@@ -108,7 +110,10 @@ export function buildDiagnosis(report, rulesDoc, ctx) {
   const needsBrowser = unmeasuredItems.filter((u) => u.needs === 'T1' || u.needs === 'T2').length;
 
   const fullCoverage = pct === 100 && unmeasuredItems.length === 0;
-  const verdict = blockers.length ? 'REJECT' : (risks.length || !fullCoverage ? 'REVIEW' : 'PASS');
+  // 2027-01-02 修正：服务端静态档永远测不到 T1/T2 运行期规则（覆盖不可能到 100%），
+  // 原逻辑导致 Web 工作台「所有站点都不出分、一律 REVIEW」。改为：硬门槛结论只看已测到的
+  // P0/P1/P2；分数按已测规则加权给出参考分，未测项单列说明（用浏览器全档复测可补齐）。
+  const verdict = blockers.length ? 'REJECT' : (risks.length ? 'REVIEW' : 'PASS');
 
   const reasons = [];
   if (blockers.length) {
@@ -119,15 +124,15 @@ export function buildDiagnosis(report, rulesDoc, ctx) {
   }
   if (!fullCoverage) {
     reasons.push({
-      code: 'UNMEASURED',
+      code: 'PARTIAL_COVERAGE',
       text: `还有 ${applicable - evaluated} 条适用规则未测（其中 ${needsBrowser} 条需要真实浏览器运行期）` + (report.meta && report.meta.deviceTier ? `；当前为 ${report.meta.deviceTier} 档` : ''),
     });
   }
 
-  const score = fullCoverage ? report.score : null;
+  const score = report.score;
   const scoreNote = fullCoverage
     ? '覆盖率 100%，给出参考分（诊断结论以上方硬门槛为准）'
-    : `覆盖率 ${pct}%（已测 ${evaluated}/${applicable} 适用规则），按口径不出分`;
+    : `参考分：按已测 ${evaluated}/${applicable} 条适用规则加权（覆盖率 ${pct}%；另有 ${Math.max(0, applicable - evaluated)} 条运行期/未测指标未计分，浏览器全档复测可补齐）`;
 
   // 下一步动作：阻断项 → 风险项 → 未测项，最多 5 条，每条都可执行
   const nextActions = [];
@@ -157,7 +162,7 @@ export function buildDiagnosis(report, rulesDoc, ctx) {
     unmeasured: { count: unmeasuredItems.length, needsBrowser, items: unmeasuredItems },
     coverage: { evaluated, applicable, totalRules, notApplicable, pct, full: fullCoverage },
     score,
-    scoreWithheld: !fullCoverage,
+    scoreWithheld: false,
     scoreNote,
     nextActions,
     tierNote: needsBrowser ? '匿名服务端扫描只能做静态档；运行期指标需浏览器（编辑器侧用无头浏览器跑全档）' : '',

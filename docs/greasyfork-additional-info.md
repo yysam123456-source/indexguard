@@ -9,9 +9,9 @@
 - **投目录 / 导航站总被拒？** 10 项 G-DIR 目录准入预检，投稿前先知道 ADMIT / REVIEW / REJECT。
 - **改完怎么确认？** 历史快照前后对比；Web 工作台可云端定时复扫，失败、D 级或评分回退通过 Webhook 告警。
 
-## 它具体检查什么：7 层 56 条规则 + 10 项 G-DIR 准入
+## 它具体检查什么：7 层 66 条规则 + 10 项 G-DIR 准入
 
-56 条 = 51 条单页规则 + 5 条站点级规则，规则不绑定特定网站，带规则库版本号：
+66 条 = 61 条单页规则 + 5 条站点级规则，规则不绑定特定网站，带规则库版本号：
 
 - **L1 访问与部署（7）**：HTTP 非 2xx、软 404、重定向超上限、TTFB 超阈、单文件过大、零素材工具页外部请求、TLS 证书到期不足。
 - **L2 页面运行与稳定性（8）**：JS 未捕获错误、控制台错误、首帧空白/过慢、页面崩溃无响应、canvas 缺失、WebGPU 无 WebGL2 回退。
@@ -25,7 +25,7 @@
 ## 为什么比只看分数更有用
 
 - **照着修**：每条问题都有实测值、判定条件、当前阈值、修复建议、复测方法；通过项与未测项也完整保留。
-- **43 项阈值可调**：全部给默认值，可手填、搜索、单项/全部恢复默认、导入导出；修改后就地重算，不用重扫。
+- **46 项阈值可调**：全部给默认值，可手填、搜索、单项/全部恢复默认、导入导出；修改后就地重算，不用重扫。
 - **四类页面自适应**：网站 / 落地页 / 游戏 / 工具页（H1 对 game/tool 豁免；零素材工具页查外部请求、WebGPU/WebGL 回退、触屏与横竖屏等）。
 - **免费轻量工作台**：单页体检、批量 URL（≤10）、同源静态站点扫描（≤50 页，含 5 条站点级规则）、历史 30 URL × 10 快照对比、浏览器内定时复检（≤3 任务，最短 60 分钟）、备份导入导出、HTML / Markdown / JSON 报告与打印 PDF。
 - **需要整站或云端**：打开零下载 Web 工作台 https://indexguard-telemetry.yysam123456.workers.dev/ —— 整站扫描最高 50,000 页（免费 50 页；支持 sitemap/同站链接、路径通配、子域名、失败页重试、分享）、云端监控（每 6 小时/每天/每周 + Webhook 告警）、云端历史、团队角色、公开基准。无需安装桌面客户端。
@@ -52,7 +52,7 @@
 
 ## 源码与反馈
 
-- 完整 56 条规则说明：https://yysam123456-source.github.io/indexguard/#rules-zh
+- 完整 66 条规则说明：https://yysam123456-source.github.io/indexguard/#rules-zh
 - Web 工作台（免安装）：https://indexguard-telemetry.yysam123456.workers.dev/
 - GitHub（MIT）：https://github.com/yysam123456-source/indexguard
 - 问题反馈：https://github.com/yysam123456-source/indexguard/issues
@@ -71,9 +71,9 @@ Install the userscript once and click it on any page. It pinpoints the problems 
 - **Directory keeps rejecting your site?** 10 G-DIR directory admission checks tell you ADMIT / REVIEW / REJECT before you submit.
 - **How do you know the fix worked?** Snapshot history compares before/after; the Web workbench re-scans on a cloud schedule with webhook alerts on failure, grade D or regression.
 
-## What it checks: 7 layers, 56 rules + 10 G-DIR checks
+## What it checks: 7 layers, 66 rules + 10 G-DIR checks
 
-56 rules = 51 single-page rules + 5 site-level rules, not tied to any specific website and versioned:
+66 rules = 61 single-page rules + 5 site-level rules, not tied to any specific website and versioned:
 
 - **L1 Access & delivery (7)**: HTTP non-2xx, soft 404, redirect chains, TTFB, single-file size, external requests on zero-asset tool pages, TLS expiry.
 - **L2 Runtime & stability (8)**: uncaught JS errors, console errors, blank/slow first frame, crash or unresponsive page, missing canvas, no WebGL2 fallback for WebGPU.
@@ -87,7 +87,7 @@ Install the userscript once and click it on any page. It pinpoints the problems 
 ## Why it beats a bare score
 
 - **Fix-oriented**: every issue includes measured value, rule condition, current threshold, concrete fix steps and a re-test method; passed and not-measured checks stay visible.
-- **43 editable thresholds**: all ship with defaults; edit, search, reset one/all, import/export, and recalculate in place without rescanning.
+- **46 editable thresholds**: all ship with defaults; edit, search, reset one/all, import/export, and recalculate in place without rescanning.
 - **Tailored page types**: website / landing / game / tool (H1 waived for game/tool; zero-asset tool pages checked for external requests, WebGPU/WebGL fallback, touch and orientation).
 - **Free lite workbench**: single-page audit, batch up to 10 URLs, same-origin static site scan up to 50 pages (with 5 site-level rules), 30 URLs × 10 snapshots history, up to 3 in-browser schedules (min 60 min), backup import/export, HTML / Markdown / JSON reports and print-to-PDF.
 - **Need full-site or cloud?** Open the zero-download Web workbench at https://indexguard-telemetry.yysam123456.workers.dev/ — site scans up to 50,000 pages (free 50 pages; sitemap/link discovery, path wildcards, subdomains, retry-failed, sharing), cloud monitors (every 6h/daily/weekly + webhook alerts), cloud history, team roles and public benchmarks. No desktop client required.
@@ -114,7 +114,7 @@ Scans and reports run locally in the browser. Anonymous behavior events (panel o
 
 ## Source & feedback
 
-- Full 56-rule list: https://yysam123456-source.github.io/indexguard/#rules-en
+- Full 66-rule list: https://yysam123456-source.github.io/indexguard/#rules-en
 - Web workbench (no install): https://indexguard-telemetry.yysam123456.workers.dev/
 - GitHub (MIT): https://github.com/yysam123456-source/indexguard
 - Issues: https://github.com/yysam123456-source/indexguard/issues

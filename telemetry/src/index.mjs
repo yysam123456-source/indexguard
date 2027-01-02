@@ -18,6 +18,7 @@
  */
 
 import { createWeb } from './web.mjs';
+import { RULES_VERSION } from './engine.mjs';
 
 const SERVICE = 'indexguard-api';
 const SCHEMA_VERSION = 'indexguard.api.v2';
@@ -644,7 +645,7 @@ async function handleMeta(env) {
       overview: '/v1/web/overview',
       team: '/v1/web/team',
       billing: { plans: '/v1/billing/plans', checkout: '/v1/billing/checkout', redeem: '/v1/billing/redeem', webhook: '/v1/billing/webhook', me: '/v1/billing/me', portal: '/v1/billing/portal', cancel: '/v1/billing/cancel', resume: '/v1/billing/resume' },
-      engine: 'server-static (rules ' + '1.1.0' + ')',
+      engine: 'server-static (rules ' + RULES_VERSION + ')',
       runtimeLimits: ['no headless browser eval', 'static server probe measures HTTP/HTML/SEO signals; runtime-only rules are not_measured'],
     },
     endpoints: {

@@ -1,12 +1,12 @@
 # IndexGuard Lite · 页面索引体检 / On-page index audit
 
-> **页面不收录、打开就白屏、投稿总被拒？两分钟查出真正原因，并告诉你怎么修。** 任意网页一键体检：7 层 56 个具体问题（访问部署 · 运行稳定性 · 性能体验 · 兼容降级 · 索引内容 · 站点内链 · 安全）+ G-DIR 10 项目录准入，每条给实测值、当前阈值、修复步骤与复测方法；43 项阈值可调。免费油猴单页全开，零下载 **Web 工作台**负责最高 50,000 页整站扫描、云端监控、团队与公开基准：https://indexguard-telemetry.yysam123456.workers.dev/ 。默认上传匿名行为事件与扫描摘要（无开关），不上传报告正文、页面 HTML / DOM / 截图或 URL 参数。
+> **页面不收录、打开就白屏、投稿总被拒？两分钟查出真正原因，并告诉你怎么修。** 任意网页一键体检：7 层 66 个具体问题（访问部署 · 运行稳定性 · 性能体验 · 兼容降级 · 索引内容 · 站点内链 · 安全）+ G-DIR 10 项目录准入，每条给实测值、当前阈值、修复步骤与复测方法；46 项阈值可调。免费油猴单页全开，零下载 **Web 工作台**负责最高 50,000 页整站扫描、云端监控、团队与公开基准：https://indexguard-telemetry.yysam123456.workers.dev/ 。默认上传匿名行为事件与扫描摘要（无开关），不上传报告正文、页面 HTML / DOM / 截图或 URL 参数。
 >
 > **Page not indexed, blank on some devices, or rejected by directories? Find out why in two minutes — and exactly how to fix it.** One-click page health audit: 7 layers, 66 specific checks (access/deployment · runtime stability · performance/UX · compatibility/fallback · indexing/content · site quality/link graph · security) + 10 G-DIR directory admission checks, with measured value, threshold, fix steps and a re-test method for every finding; 46 editable thresholds. Free userscript with all single-page checks; zero-download **Web workbench** for site scans up to 50,000 pages, cloud monitors, teams and public benchmarks: https://indexguard-telemetry.yysam123456.workers.dev/ . Anonymous behavior events and scan summaries upload by default (no toggle); report content, page HTML / DOM / screenshots and URL query params are never uploaded.
 
 [![GreasyFork](https://img.shields.io/badge/GreasyFork-IndexGuard%20Lite-ff6b35)](https://greasyfork.org/en/scripts/613776)
 [![OpenUserJS](https://img.shields.io/badge/OpenUserJS-IndexGuard%20Lite-1f6feb)](https://openuserjs.org/scripts/IndexGuard/IndexGuard_Lite_·_页面索引体检)
-[![Version](https://img.shields.io/badge/version-1.8.12-blue)](https://github.com/yysam123456-source/indexguard)
+[![Version](https://img.shields.io/badge/version-1.9.0-blue)](https://github.com/yysam123456-source/indexguard)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/yysam123456-source/indexguard)
 [![Userscript](https://img.shields.io/badge/userscript-Tampermonkey%20%2F%20ScriptCat-orange)](https://greasyfork.org/en/scripts/613776)
 [![Launched on Fazier](https://fazier.com/api/v1//public/badges/launch_badges.svg?badge_type=launched&theme=light)](https://fazier.com/)
@@ -30,7 +30,7 @@
 ## Web 工作台（零下载，主形态）/ Web workbench (zero-download, primary surface)
 
 - **地址**：https://indexguard-telemetry.yysam123456.workers.dev/ （中文 / English 自动切换，右上角可手动切换）
-- **单页体检**：匿名或登录直接扫描；服务端生成完整 56 规则报告、证据与修复步骤，可分享只读链接（不暴露访问令牌）、复制 JSON、打印 / PDF；登录后保存历史与反馈。
+- **单页体检**：匿名或登录直接扫描；服务端生成完整 66 规则报告、证据与修复步骤，可分享只读链接（不暴露访问令牌）、复制 JSON、打印 / PDF；登录后保存历史与反馈。
 - **整站扫描**：免费 50 页；Pro / Team / Enterprise 最高 50,000 页（默认 10,000），支持 `auto | sitemap | crawl`、深度、包含 / 排除通配、跳过参数、包含子域名；按批续跑 `step`，可取消、仅重试失败页、分享摘要；站点级规则与逐页明细入库。
 - **云端监控**：单页或整站、每 6 小时 / 每天 / 每周；失败与评分回退 webhook 告警、连续失败计数、运行历史；由 Worker 定时触发，不依赖浏览器打开。
 - **账号与数据**：邮箱注册登录；行为事件、扫描摘要、报告导出元数据、反馈默认上传；报告正文、页面 HTML / DOM / 截图、登录凭证不上传。服务端自生成的 Web 扫描结果可保存到账号供查看与分享。
@@ -42,7 +42,7 @@
 
 - **Community Userscript**：`indexguard-lite.user.js` v1.8.12，免费轻量入口：单页体检 + 批量 URL（单次 ≤10）+ 同源静态站点扫描（≤50 页，含 5 条站点级规则）+ 多快照历史（30 URL × 10 快照）+ 浏览器内定时复检（≤3 个、最短 60 分钟）+ 配置/历史/定时备份 + HTML/Markdown/JSON/打印 PDF；v1.8.12 新增 3 步新手引导、LCP/CLS/长任务/console 与页面错误真实指标采集、Web 工作台直达、安装认领链接、逐条反馈说明与 CSAT、云端监控迁移入口、Markdown 分享摘要、离线队列指数退避、规则库更新提示、窄屏/键盘可访问性，并保持许可证入口隐藏。
 - **Pro Chrome Extension**：`products/chrome-extension/`，MV3 基础壳，复用同一核心；`npm run build:products` 同步脚本。
-- **Studio Desktop**：`products/desktop/`，Electron 桌面端（付费高阶版，与油猴轻量版形成规模/自动化/交付差异）：除单页审计外已支持批量 URL 扫描、站点 sitemap / robots / 静态+渲染链接发现、站点级规则聚合、多快照历史趋势对比、定时巡检（部分失败标记、启停、改间隔、重启恢复）、失败重试与取消，以及 HTML / Markdown / JSON / PDF 报告导出；站点级 5 项与页面级 43 项阈值均可在界面手填覆盖或恢复默认；支持报告品牌模板（品牌名/标题/Logo/主题色/页脚）、报告自动清理、托盘常驻与系统通知、可选 Pro 授权激活（默认不锁功能，`INDEXGUARD_ENFORCE_PRO=1` 开启门禁）（UX 优化后新增单页自动注入并自动扫描、进度条/ETA/取消与失败页重试、结果搜索/筛选/排序/展开与跨页高频问题排行、页面阈值分组搜索与自动保存、模式页签、批量输入实时校验与 txt/csv 导入、站点发现可视化、定时任务卡片倒计时/运行历史/编辑、导出格式勾选与可点开报告、品牌实时预览/重置、首次引导、备份导出/导入与快捷键；全量验收 66/66 通过（功能/界面 63 项 + 万页级压力 3 项），v0.2.0）。macOS 本地打包产出 `dist/IndexGuard Studio.app`、`.zip`、`.dmg`；Chrome 扩展包产出 `dist/indexguard-chrome-v1.7.0.zip`。
+- **Studio Desktop**：`products/desktop/`，Electron 桌面端（付费高阶版，与油猴轻量版形成规模/自动化/交付差异）：除单页审计外已支持批量 URL 扫描、站点 sitemap / robots / 静态+渲染链接发现、站点级规则聚合、多快照历史趋势对比、定时巡检（部分失败标记、启停、改间隔、重启恢复）、失败重试与取消，以及 HTML / Markdown / JSON / PDF 报告导出；站点级 5 项与页面级 46 项阈值均可在界面手填覆盖或恢复默认；支持报告品牌模板（品牌名/标题/Logo/主题色/页脚）、报告自动清理、托盘常驻与系统通知、可选 Pro 授权激活（默认不锁功能，`INDEXGUARD_ENFORCE_PRO=1` 开启门禁）（UX 优化后新增单页自动注入并自动扫描、进度条/ETA/取消与失败页重试、结果搜索/筛选/排序/展开与跨页高频问题排行、页面阈值分组搜索与自动保存、模式页签、批量输入实时校验与 txt/csv 导入、站点发现可视化、定时任务卡片倒计时/运行历史/编辑、导出格式勾选与可点开报告、品牌实时预览/重置、首次引导、备份导出/导入与快捷键；全量验收 66/66 通过（功能/界面 63 项 + 万页级压力 3 项），v0.2.0）。macOS 本地打包产出 `dist/IndexGuard Studio.app`、`.zip`、`.dmg`；Chrome 扩展包产出 `dist/indexguard-chrome-v1.7.0.zip`。
 
 ### 整站扫描：标准模式 vs 全站全量扫描（Pro）
 
@@ -80,7 +80,7 @@
 - **SEO / 增长**：把「感觉有问题」变成有规则编号、有严重级别、有证据的问题列表。
 - **目录站 / 聚合站审核员**：投稿收录前做一次快速体检（G-DIR 三态：ADMIT / REVIEW / REJECT）。
 
-## 能查出什么（56 条普适规则）
+## 能查出什么（66 条普适规则）
 
 - **索引基础**：HTTP 状态与跳转、canonical 是否自指、robots meta、标题与描述长度（按语言阈值）、H1、图片 alt
 - **站点级**：robots.txt 是否 Disallow 全站、是否挡住 sitemap 里的 URL、sitemap 跨站 / 3xx / 死链 / lastmod、robots 与 sitemap 状态
@@ -93,9 +93,9 @@
 
 每条问题都包含：**实测值、判定条件、当前阈值、修复建议、复测方法**；面板分为「问题 / 通过 / 未测 / 阈值 / 报告 / 设置」六页，G-DIR 准入逐项可见。支持导出 HTML、Markdown、JSON 报告，并对同一 URL 做前后两次扫描对比。
 
-> Lite 口径：免费轻量工作台，本地运行。单页 56 条规则完整（含 G-DIR）；批量最多 10 个 URL；站点扫描仅当前同源、静态抓取不执行 JS、最多 50 页并含 5 条站点级规则；历史保留 30 URL × 10 次快照；定时最多 3 个单页任务、最短 60 分钟且仅浏览器打开时生效；PDF 通过浏览器打印/另存。桌面端保留渲染级大规模全站扫描（默认 10,000 / 最高 50,000 URL）、批量 50、常驻后台/托盘、全站定时、登录窗口、子域名、增量模式、断点续扫与失败重试合并、跨站/URL 清单、品牌报告模板与直接 PDF 导出等高阶能力。
+> Lite 口径：免费轻量工作台，本地运行。单页 66 条规则完整（含 G-DIR）；批量最多 10 个 URL；站点扫描仅当前同源、静态抓取不执行 JS、最多 50 页并含 5 条站点级规则；历史保留 30 URL × 10 次快照；定时最多 3 个单页任务、最短 60 分钟且仅浏览器打开时生效；PDF 通过浏览器打印/另存。桌面端保留渲染级大规模全站扫描（默认 10,000 / 最高 50,000 URL）、批量 50、常驻后台/托盘、全站定时、登录窗口、子域名、增量模式、断点续扫与失败重试合并、跨站/URL 清单、品牌报告模板与直接 PDF 导出等高阶能力。
 
-## 43 项阈值可调
+## 46 项阈值可调
 
 所有阈值默认给出值，也可以在面板里手填覆盖、单项或全部恢复默认、导入导出配置。改完阈值会按新口径**就地重算**，不需要重新扫描；配置仅保存在本机浏览器。有公开标准的项会标明 `grade=standard`，经验值标明可调。
 
@@ -114,9 +114,9 @@ IndexGuard 是一套「网站上架前体检 / 普适性索引监控」规则引
 
 ## English
 
-**IndexGuard Lite** is a userscript that runs a **56-rule, local-only** on-page index & technical SEO audit on any web page. Click the IndexGuard bubble in the bottom-right corner and get an **A–D score**, a **G-DIR** directory-admission verdict (**ADMIT / REVIEW / REJECT**), and an evidence-backed report.
+**IndexGuard Lite** is a userscript that runs a **66-rule, local-only** on-page index & technical SEO audit on any web page. Click the IndexGuard bubble in the bottom-right corner and get an **A–D score**, a **G-DIR** directory-admission verdict (**ADMIT / REVIEW / REJECT**), and an evidence-backed report.
 
-### What it checks (56 universal rules)
+### What it checks (66 universal rules)
 
 - **Indexability**: HTTP status, redirect hops, canonical self-reference, robots meta / noindex, title & description length (language-aware thresholds), H1, image alt coverage, thin pages
 - **Site-level**: robots.txt full-site disallow, whether robots blocks sitemap URLs, sitemap cross-host URLs / 3xx redirects / sampled dead links / lastmod

@@ -13,9 +13,9 @@ I built **IndexGuard Lite** to turn that vague "why isn't my page working?" into
 - **Directory or navigation-site submission keeps getting rejected?** 10 G-DIR admission checks return ADMIT / REVIEW / REJECT before you submit.
 - **Did the fix actually work?** Snapshot history compares before and after. The Web workbench can also re-scan on a cloud schedule and send a webhook alert on failure, grade D, or score regression.
 
-## What it checks: 7 layers, 56 rules + 10 G-DIR checks
+## What it checks: 7 layers, 66 rules + 10 G-DIR checks
 
-56 rules = 51 single-page rules + 5 site-level rules. They are not tied to any specific website and carry a ruleset version.
+66 rules = 61 single-page rules + 5 site-level rules. They are not tied to any specific website and carry a ruleset version.
 
 - **L1 Access & delivery (7):** HTTP non-2xx, soft 404, redirect chains, TTFB, single-file size, external requests on zero-asset tool pages, TLS expiry.
 - **L2 Runtime & stability (8):** uncaught JS errors, console errors, blank or slow first frame, crash/unresponsive page, missing canvas, no WebGL2 fallback for WebGPU.
@@ -30,7 +30,7 @@ I built **IndexGuard Lite** to turn that vague "why isn't my page working?" into
 
 Every issue shows the measured value, rule condition, current threshold, fix steps, and re-test method. Passed checks and not-measured checks stay visible too, with the reason an item could not be measured.
 
-There are **43 editable thresholds** — title length, TTFB line, thin-content word count, sitemap dead-link tolerance, cache lifetime, and more. All ship with defaults, can be searched, reset one/all, and imported/exported. Change a threshold and results recalculate in place; no rescan needed.
+There are **46 editable thresholds** — title length, TTFB line, thin-content word count, sitemap dead-link tolerance, cache lifetime, and more. All ship with defaults, can be searched, reset one/all, and imported/exported. Change a threshold and results recalculate in place; no rescan needed.
 
 The audit adapts to **four page types**: website, landing, game, and tool. H1 is waived for game/tool pages, while zero-asset tool pages are checked for external requests, WebGPU/WebGL fallback, touch, and orientation.
 
@@ -64,7 +64,7 @@ Scans and reports run locally in the browser. By default it uploads anonymous be
 
 ## Try it
 
-- **Full 56-rule list:** https://yysam123456-source.github.io/indexguard/#rules-en
+- **Full 66-rule list:** https://yysam123456-source.github.io/indexguard/#rules-en
 - **Web workbench (no install):** https://indexguard-telemetry.yysam123456.workers.dev/
 - **GreasyFork:** https://greasyfork.org/en/scripts/613776
 - **OpenUserJS:** https://openuserjs.org/scripts/IndexGuard/IndexGuard_Lite_%C2%B7_%E9%A1%B5%E9%9D%A2%E7%B4%A2%E5%BC%95%E4%BD%93

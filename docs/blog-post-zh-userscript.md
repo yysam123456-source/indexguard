@@ -13,9 +13,9 @@
 - **投目录 / 导航站总被拒？** 10 项 G-DIR 目录准入预检，投稿前先知道 ADMIT / REVIEW / REJECT。
 - **改完到底有没生效？** 历史快照前后对比；Web 工作台还能云端定时复扫，失败、D 级或评分回退时发 Webhook 告警。
 
-## 它检查什么：7 层 56 条规则 + 10 项 G-DIR 准入
+## 它检查什么：7 层 66 条规则 + 10 项 G-DIR 准入
 
-56 条 = 51 条单页规则 + 5 条站点级规则，不绑定特定网站，并带规则库版本号。
+66 条 = 61 条单页规则 + 5 条站点级规则，不绑定特定网站，并带规则库版本号。
 
 - **L1 访问与部署（7）**：HTTP 非 2xx、软 404、重定向超上限、TTFB 超阈、单文件过大、零素材工具页外部请求、TLS 证书到期不足。
 - **L2 页面运行与稳定性（8）**：JS 未捕获错误、控制台错误、首帧空白或过慢、页面崩溃无响应、canvas 缺失、WebGPU 不可用且无 WebGL2 回退。
@@ -30,7 +30,7 @@
 
 每条问题都有实测值、判定条件、当前阈值、修复建议、复测方法；通过的项和没测到的项也完整保留，没测到的会说明原因。
 
-**43 项阈值可调**：标题长度、TTFB 判定线、薄页字数、sitemap 死链容忍、缓存时长等，全部给默认值，可搜索、单项/全部恢复默认、导入导出。修改后就地重算，不用重扫。
+**46 项阈值可调**：标题长度、TTFB 判定线、薄页字数、sitemap 死链容忍、缓存时长等，全部给默认值，可搜索、单项/全部恢复默认、导入导出。修改后就地重算，不用重扫。
 
 检查会自动适配**四类页面**：网站 / 落地页 / 游戏 / 工具页。H1 对 game/tool 豁免；零素材工具页会额外查外部请求、WebGPU/WebGL 回退、触屏与横竖屏。
 
@@ -64,7 +64,7 @@
 
 ## 立即体验
 
-- **完整 56 条规则说明：** https://yysam123456-source.github.io/indexguard/#rules-zh
+- **完整 66 条规则说明：** https://yysam123456-source.github.io/indexguard/#rules-zh
 - **Web 工作台（免安装）：** https://indexguard-telemetry.yysam123456.workers.dev/
 - **GreasyFork：** https://greasyfork.org/zh-CN/scripts/613776
 - **OpenUserJS：** https://openuserjs.org/scripts/IndexGuard/IndexGuard_Lite_%C2%B7_%E9%A1%B5%E9%9D%A2%E7%B4%A2%E5%BC%95%E4%BD%93
