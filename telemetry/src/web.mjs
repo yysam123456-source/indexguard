@@ -1609,6 +1609,16 @@ export function createWeb(ctx) {
 
   // ---------- router ----------
   async function handle(request, env, url, path, method, waitUntil) {
+    // 自有域名的 SEO 入口文件（此前 sitemap.xml 404，被 IndexGuard 自己判 R-SEO-006）
+    if (method === 'GET' && path === '/robots.txt') {
+      return new Response('User-agent: *\nAllow: /\nSitemap: https://indexguard.craftisle.com/sitemap.xml\n', { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=3600' } });
+    }
+    if (method === 'GET' && path === '/sitemap.xml') {
+      const origin = 'https://indexguard.craftisle.com';
+      const urls = ['/', '/scan', '/site', '/monitors', '/history', '/pricing', '/benchmarks', '/team', '/account'];
+      const body = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + urls.map((u) => '  <url><loc>' + origin + u + '</loc></url>').join('\n') + '\n</urlset>\n';
+      return new Response(body, { headers: { 'content-type': 'application/xml; charset=utf-8', 'cache-control': 'public, max-age=3600' } });
+    }
     // static app shell
     const appPaths = ['/', '/app', '/scan', '/site', '/monitors', '/history', '/pricing', '/benchmarks', '/team', '/account'];
     const isShare = path.startsWith('/share/');
