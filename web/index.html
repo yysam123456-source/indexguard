@@ -422,7 +422,7 @@ function renderHome(){
   + '<div class="card scan-card"><h2>'+esc(t('navScan'))+'</h2><p class="sub">'+esc(t('privacyShort'))+'</p><form data-form="scan"><div class="field"><label>'+esc(t('pageUrl'))+'</label><input class="input" id="scanUrl" name="url" type="url" required placeholder="'+esc(t('scanPlaceholder'))+'" value="'+esc(prefill)+'"></div><div class="row mt12"><div class="field" style="flex:0 0 150px"><label>'+esc(t('pageType'))+'</label><select id="scanPageType" name="pageType">'+Object.keys(PAGE_TYPE_KEYS).map(k => '<option value="'+k+'">'+esc(t(PAGE_TYPE_KEYS[k]))+'</option>').join('')+'</select></div><div class="field" style="flex:1;justify-content:flex-end"><button class="btn" id="scanBtn" type="submit">'+esc(t('scanBtn'))+'</button></div></div></form><div id="scanResult" class="mt16"></div></div></section>'
   + scenarioCardsHtml()
   + ruleCatalogHtml()
-  + '<div class="notice mt20">'+esc(t('footer'))+'</div>';
+  + '<div class="notice mt20">'+esc(t('footer'))+' \xB7 <a href="https://craftisle.com/?utm_source=indexguard&utm_medium=footer">More free tools on Craftisle</a></div>';
 }
 function renderScanPage(){
   const url = new URLSearchParams(location.search).get('url') || '';
