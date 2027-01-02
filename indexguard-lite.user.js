@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         IndexGuard Lite · 页面索引体检
 // @namespace    https://indexguard.app/
-// @version      1.9.0
-// @description  页面不收录、打开白屏、投稿总被拒？两分钟查清原因并告诉你怎么修：7 层 66 条页面质量规则 + 10 项 G-DIR 目录准入，逐条给实测值、阈值、修复步骤与复测方法；免费单页全开，另含批量/站点/历史/定时/报告。 | Page not indexed, blank or rejected? Find out why in 2 minutes and how to fix it: 7 layers, 56 checks + 10 G-DIR admission checks with evidence, thresholds, fixes and re-tests.
+// @version      1.9.1
+// @description  页面不收录、打开白屏、投稿总被拒？两分钟查清原因并告诉你怎么修：7 层 66 条页面质量规则 + 10 项 G-DIR 目录准入，逐条给实测值、阈值、修复步骤与复测方法；免费单页全开，另含批量/站点/历史/定时/报告。 | Page not indexed, blank or rejected? Find out why in 2 minutes and how to fix it: 7 layers, 66 checks + 10 G-DIR admission checks with evidence, thresholds, fixes and re-tests.
 // @author       IndexGuard
 // @match        *://*/*
 // @grant        GM_getValue
@@ -1104,9 +1104,11 @@ async function liteScan(pageType, scanUrl) {
 }
 
 // ---------- Lite 报告层（v1.3） ----------
-const LITE_VERSION = '1.8.12';
+const LITE_VERSION = '1.9.1';
 const LITE_COMMERCIAL_UI = false; // 油猴版暂不展示商业化授权入口，保留能力供桌面/扩展启用
-const LITE_API_BASE = 'https://indexguard-telemetry.yysam123456.workers.dev';
+const LITE_API_BASE = 'https://indexguard.craftisle.com';
+const LITE_API_FALLBACK = 'https://indexguard-telemetry.yysam123456.workers.dev';
+let liteFallbackNotified = false;
 const LITE_TELEMETRY_ENDPOINT = LITE_API_BASE + '/v1/ingest/events';
 const LITE_LICENSE_VERIFY_ENDPOINT = LITE_API_BASE + '/license/verify';
 const LITE_PRICING_URL = LITE_API_BASE + '/pricing';
@@ -2231,20 +2233,34 @@ function liteQueuePush(item) {
 }
 
 async function liteApiRequest(path, body, token, method) {
-  try {
-    const headers = { 'content-type': 'application/json' };
-    if (token) headers.authorization = 'Bearer ' + token;
-    const resp = await fetch(LITE_API_BASE + path, {
-      method: method || 'POST',
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-      credentials: 'omit',
-      keepalive: true,
-    });
-    let data = {};
-    try { data = await resp.json(); } catch (e) {}
-    return { status: resp.status, ok: resp.ok, data };
-  } catch (e) { return null; }
+  const headers = { 'content-type': 'application/json' };
+  if (token) headers.authorization = 'Bearer ' + token;
+  const targets = [LITE_API_BASE, LITE_API_FALLBACK];
+  for (let i = 0; i < targets.length; i += 1) {
+    try {
+      const resp = await fetch(targets[i] + path, {
+        method: method || 'POST',
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        credentials: 'omit',
+        keepalive: true,
+      });
+      const ct = String(resp.headers && resp.headers.get ? (resp.headers.get('content-type') || '') : '');
+      // Primary blocked by network/5xx/WAF challenge (non-JSON 403): retry once on the workers.dev fallback.
+      if (i === 0 && (resp.status >= 500 || (resp.status === 403 && !ct.includes('json')))) continue;
+      let data = {};
+      try { data = await resp.json(); } catch (e) {}
+      if (i > 0 && !liteFallbackNotified) {
+        liteFallbackNotified = true;
+        try { liteTrackEvent('endpoint_fallback', { from: 'primary', to: targets[i] }); } catch (e) {}
+      }
+      return { status: resp.status, ok: resp.ok, data };
+    } catch (e) {
+      if (i === 0) continue;
+      return null;
+    }
+  }
+  return null;
 }
 
 function liteClearInstallation() {

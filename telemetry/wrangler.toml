@@ -14,5 +14,15 @@ binding = "DB"
 database_name = "indexguard-telemetry"
 database_id = "ac456ae0-a204-49c3-9a65-d8ee7e61b48f"
 
+[[queues.producers]]
+queue = "indexguard-site-scans"
+binding = "SITE_SCAN_QUEUE"
+
+[[queues.consumers]]
+queue = "indexguard-site-scans"
+max_batch_size = 5
+max_batch_timeout = 5
+max_retries = 3
+
 [triggers]
-crons = ["17 3 * * *"]
+crons = ["*/5 * * * *", "17 3 * * *"]

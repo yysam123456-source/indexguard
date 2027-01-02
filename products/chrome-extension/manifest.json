@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "IndexGuard Lite · 页面索引体检",
   "short_name": "IndexGuard Lite",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "description": "66-rule local index & technical SEO audit on any page, plus a free lite workbench (batch 10, same-origin static site 50, history, in-browser schedule). 66 条普适规则页面索引体检 + 免费轻量工作台。",
   "author": "IndexGuard",
   "homepage_url": "https://github.com/yysam123456-source/indexguard",

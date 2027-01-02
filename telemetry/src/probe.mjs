@@ -230,6 +230,26 @@ export function extractHtml(html, finalUrl) {
   // hydration shell heuristic: empty root node + very little text + script present
   const hasAppRoot = /<div[^>]+id\s*=\s*["'](?:root|app|__next|__nuxt)["'][^>]*>\s*<\/div>/i.test(s);
   const hydrationShell = hasAppRoot && stripped.length < 120 && /<script\b/i.test(s);
+  // SPA / client-rendered shell detection (static only; never claims rendered).
+  const mountRoot = /<(?:div|main|section)[^>]+id\s*=\s*["'](?:root|app|__next|__nuxt|svelte)["']/i.test(s);
+  const scriptTags = s.match(/<script\b[^>]*>/gi) || [];
+  const moduleScripts = scriptTags.filter((t) => /\btype\s*=\s*["']module["']/i.test(t)).length;
+  const nextData = /__NEXT_DATA__|__NUXT__|__SVELTEKIT|data-reactroot/i.test(s);
+  let spaScore = 0;
+  if (mountRoot) spaScore += 0.35;
+  if (scriptTags.length > 0) spaScore += 0.25;
+  if (moduleScripts > 0) spaScore += 0.1;
+  if (nextData) spaScore += 0.1;
+  if (stripped.length < 120) spaScore += 0.25;
+  else if (stripped.length < 300) spaScore += 0.15;
+  else if (stripped.length < 600) spaScore += 0.05;
+  if (h1Count === 0 && mountRoot) spaScore += 0.05;
+  const spaConfidence = Math.min(0.99, Math.round(spaScore * 100) / 100);
+  const spa = {
+    likely: spaConfidence >= 0.55,
+    confidence: spaConfidence,
+    signals: { mountRoot, scriptCount: scriptTags.length, moduleScripts, nextData, staticTextLen: stripped.length, h1Count },
+  };
   const soft404 = /^\s*(404|not found|page not found|页面不存在|找不到页面|404\s*错误)/i.test(title + ' ' + stripped.slice(0, 160)) || (title.length === 0 && /404|not found/i.test(stripped.slice(0, 200)) && stripped.length < 500);
   const canonicalAbs = canonical ? (() => { try { return new URL(canonical, finalUrl).href; } catch (e) { return canonical; } })() : '';
   const canonicalSelf = canonicalAbs ? canonicalAbs.replace(/\/$/, '') === String(finalUrl).split('#')[0].replace(/\/$/, '') : false;
@@ -284,7 +304,7 @@ export function extractHtml(html, finalUrl) {
     title, description, robots, viewport, canonical: canonicalAbs, canonicalSelf, canonicalSameOrigin,
     h1Count, imagesTotal, imagesMissingAlt, jsonLdCount: jsonLdBlocks.length, jsonLdParseErrors,
     mixedContent, externalRequests, wordsCjk, wordsLatin, langAttr, hydrationShell, soft404,
-    stripped, internalLinks: [...internalLinks], hasAppRoot,
+    stripped, internalLinks: [...internalLinks], hasAppRoot, spa,
   };
 }
 
@@ -423,7 +443,7 @@ export async function probeUrl(rawUrl, options = {}) {
   const englishCopy = /[A-Za-z]/.test(htmlInfo.stripped.slice(0, 5000));
 
   const metrics = {
-    meta: { url: normalizeHttpUrl(rawUrl), finalUrl, pageType, lang, scannedAt: new Date().toISOString(), tier: 'T0', engine: 'server-static' },
+    meta: { url: normalizeHttpUrl(rawUrl), finalUrl, pageType, lang, scannedAt: new Date().toISOString(), tier: 'T0', engine: 'server-static', renderMode: htmlInfo.spa.likely ? 'unrendered' : 'static', spa: htmlInfo.spa },
     http: {
       status: doc.status, redirectHops: doc.redirectHops, ttfbMs: doc.ttfbMs,
       singleFileMaxMB, externalRequests: htmlInfo.externalRequests,
@@ -468,6 +488,11 @@ export async function probeUrl(rawUrl, options = {}) {
     initialHost: doc.initialHost,
     redirectHistory: doc.redirectHistory,
     headers: { 'content-type': doc.contentType, 'content-encoding': headers['content-encoding'] || '', 'cache-control': headers['cache-control'] || '', 'x-frame-options': headers['x-frame-options'] || '' },
+    render: {
+      mode: htmlInfo.spa.likely ? 'unrendered' : 'static',
+      spa: htmlInfo.spa,
+      note: htmlInfo.spa.likely ? '疑似 SPA/客户端渲染空壳：本次只做静态检查，未执行 JS，不代表页面最终渲染结果。' : '本次只做静态检查，未执行 JS。',
+    },
   };
   return { ok: true, url: metrics.meta.url, finalUrl, status: doc.status, metrics, report, extra };
 }

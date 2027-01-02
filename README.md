@@ -1,12 +1,12 @@
 # IndexGuard Lite · 页面索引体检 / On-page index audit
 
-> **页面不收录、打开就白屏、投稿总被拒？两分钟查出真正原因，并告诉你怎么修。** 任意网页一键体检：7 层 66 个具体问题（访问部署 · 运行稳定性 · 性能体验 · 兼容降级 · 索引内容 · 站点内链 · 安全）+ G-DIR 10 项目录准入，每条给实测值、当前阈值、修复步骤与复测方法；46 项阈值可调。免费油猴单页全开，零下载 **Web 工作台**负责最高 50,000 页整站扫描、云端监控、团队与公开基准：https://indexguard-telemetry.yysam123456.workers.dev/ 。默认上传匿名行为事件与扫描摘要（无开关），不上传报告正文、页面 HTML / DOM / 截图或 URL 参数。
+> **页面不收录、打开就白屏、投稿总被拒？两分钟查出真正原因，并告诉你怎么修。** 任意网页一键体检：7 层 66 个具体问题（访问部署 · 运行稳定性 · 性能体验 · 兼容降级 · 索引内容 · 站点内链 · 安全）+ G-DIR 10 项目录准入，每条给实测值、当前阈值、修复步骤与复测方法；46 项阈值可调。免费油猴单页全开（66 条规则 + G-DIR），零下载 **Web 工作台**负责最高 500 页整站扫描（云端队列，关掉标签页也会继续）、GSC 实际收录抽样、云端监控与公开基准：https://indexguard.craftisle.com/ 。默认上传匿名行为事件与扫描摘要（无开关），不上传报告正文、页面 HTML / DOM / 截图或 URL 参数。
 >
-> **Page not indexed, blank on some devices, or rejected by directories? Find out why in two minutes — and exactly how to fix it.** One-click page health audit: 7 layers, 66 specific checks (access/deployment · runtime stability · performance/UX · compatibility/fallback · indexing/content · site quality/link graph · security) + 10 G-DIR directory admission checks, with measured value, threshold, fix steps and a re-test method for every finding; 46 editable thresholds. Free userscript with all single-page checks; zero-download **Web workbench** for site scans up to 50,000 pages, cloud monitors, teams and public benchmarks: https://indexguard-telemetry.yysam123456.workers.dev/ . Anonymous behavior events and scan summaries upload by default (no toggle); report content, page HTML / DOM / screenshots and URL query params are never uploaded.
+> **Page not indexed, blank on some devices, or rejected by directories? Find out why in two minutes — and exactly how to fix it.** One-click page health audit: 7 layers, 66 specific checks (access/deployment · runtime stability · performance/UX · compatibility/fallback · indexing/content · site quality/link graph · security) + 10 G-DIR directory admission checks, with measured value, threshold, fix steps and a re-test method for every finding; 46 editable thresholds. Free userscript with all single-page checks; zero-download **Web workbench** for site scans up to 500 pages (cloud-queued, keeps running after you close the tab), GSC verified-index sampling, cloud monitors and public benchmarks: https://indexguard.craftisle.com/ . Anonymous behavior events and scan summaries upload by default (no toggle); report content, page HTML / DOM / screenshots and URL query params are never uploaded.
 
 [![GreasyFork](https://img.shields.io/badge/GreasyFork-IndexGuard%20Lite-ff6b35)](https://greasyfork.org/en/scripts/613776)
 [![OpenUserJS](https://img.shields.io/badge/OpenUserJS-IndexGuard%20Lite-1f6feb)](https://openuserjs.org/scripts/IndexGuard/IndexGuard_Lite_·_页面索引体检)
-[![Version](https://img.shields.io/badge/version-1.9.0-blue)](https://github.com/yysam123456-source/indexguard)
+[![Version](https://img.shields.io/badge/version-1.9.1-blue)](https://github.com/yysam123456-source/indexguard)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/yysam123456-source/indexguard)
 [![Userscript](https://img.shields.io/badge/userscript-Tampermonkey%20%2F%20ScriptCat-orange)](https://greasyfork.org/en/scripts/613776)
 [![Launched on Fazier](https://fazier.com/api/v1//public/badges/launch_badges.svg?badge_type=launched&theme=light)](https://fazier.com/)
@@ -29,18 +29,19 @@
 
 ## Web 工作台（零下载，主形态）/ Web workbench (zero-download, primary surface)
 
-- **地址**：https://indexguard-telemetry.yysam123456.workers.dev/ （中文 / English 自动切换，右上角可手动切换）
+- **地址**：https://indexguard.craftisle.com/ （中文 / English 自动切换，右上角可手动切换）
 - **单页体检**：匿名或登录直接扫描；服务端生成完整 66 规则报告、证据与修复步骤，可分享只读链接（不暴露访问令牌）、复制 JSON、打印 / PDF；登录后保存历史与反馈。
-- **整站扫描**：免费 50 页；Pro / Team / Enterprise 最高 50,000 页（默认 10,000），支持 `auto | sitemap | crawl`、深度、包含 / 排除通配、跳过参数、包含子域名；按批续跑 `step`，可取消、仅重试失败页、分享摘要；站点级规则与逐页明细入库。
-- **云端监控**：单页或整站、每 6 小时 / 每天 / 每周；失败与评分回退 webhook 告警、连续失败计数、运行历史；由 Worker 定时触发，不依赖浏览器打开。
+- **整站扫描（P0 免费）**：每次最多 500 页，支持 `auto | sitemap | crawl`、包含 / 排除、跳过参数、包含子域名；创建后进云端队列（Cloudflare Queues Free + 租约恢复），关掉标签页/浏览器仍会完成；提供覆盖漏斗（发现/可扫/已扫/跳过/未渲染）、站点级 Top3 修复（含预期收益）、模板分组、取消/继续、仅重试失败页、打印与分享。10k 压测候选、50k 与服务器端渲染暂缓，不售卖、不引导升级。
+- **云端监控**：单页或整站、每 6 小时 / 每天 / 每周；失败与评分回退 webhook 告警、连续失败计数、运行历史；由 Worker 定时触发（每 5 分钟调度 + 租约恢复），不依赖浏览器打开。
+- **GSC 实际收录（免费只读）**：OAuth Web Flow，只读 Search Console；URL Inspection 按站点 2,000 次/天配额抽样，单次最多 50 页，24 小时缓存，配额耗尽自动降级并标未检查；无连接时只显示“未验证”，不伪装已收录。
 - **账号与数据**：邮箱注册登录；行为事件、扫描摘要、报告导出元数据、反馈默认上传；报告正文、页面 HTML / DOM / 截图、登录凭证不上传。服务端自生成的 Web 扫描结果可保存到账号供查看与分享。
-- **计费与团队**：`/v1/billing/plans|me|checkout|redeem|webhook`；未配置 Creem 时支持早期授权码兑换；Team / Enterprise 支持项目成员（viewer / editor / admin）。
+- **计费与团队**：支付链路代码保留（Creem），但 P0 期间隐藏定价入口（`PRICING_HIDDEN=true`），Pro/Team/Enterprise 不售卖；早期授权码兑换与 Team 成员接口仍在。
 - **公开基准与统计**：`/benchmarks` 展示近 30 天行业基准；`/v1/web/stats` 返回累计 Web 扫描 / 整站扫描 / 监控数。
 - **与油猴联动**：油猴报告可一键在 Web 打开复检、整站扫描或云端监控；设置页可复制安装认领链接，把已有匿名扫描摘要关联到 Web 账号。
 
 ## 产品形态 / Product forms
 
-- **Community Userscript**：`indexguard-lite.user.js` v1.8.12，免费轻量入口：单页体检 + 批量 URL（单次 ≤10）+ 同源静态站点扫描（≤50 页，含 5 条站点级规则）+ 多快照历史（30 URL × 10 快照）+ 浏览器内定时复检（≤3 个、最短 60 分钟）+ 配置/历史/定时备份 + HTML/Markdown/JSON/打印 PDF；v1.8.12 新增 3 步新手引导、LCP/CLS/长任务/console 与页面错误真实指标采集、Web 工作台直达、安装认领链接、逐条反馈说明与 CSAT、云端监控迁移入口、Markdown 分享摘要、离线队列指数退避、规则库更新提示、窄屏/键盘可访问性，并保持许可证入口隐藏。
+- **Community Userscript**：`indexguard-lite.user.js` v1.9.1，免费轻量入口：单页体检 + 批量 URL（单次 ≤10）+ 同源静态站点扫描（≤50 页，含 5 条站点级规则）+ 多快照历史（30 URL × 10 快照）+ 浏览器内定时复检（≤3 个、最短 60 分钟）+ 配置/历史/定时备份 + HTML/Markdown/JSON/打印 PDF；v1.8.12 新增 3 步新手引导、LCP/CLS/长任务/console 与页面错误真实指标采集、Web 工作台直达、安装认领链接、逐条反馈说明与 CSAT、云端监控迁移入口、Markdown 分享摘要、离线队列指数退避、规则库更新提示、窄屏/键盘可访问性，并保持许可证入口隐藏。
 - **Pro Chrome Extension**：`products/chrome-extension/`，MV3 基础壳，复用同一核心；`npm run build:products` 同步脚本。
 - **Studio Desktop**：`products/desktop/`，Electron 桌面端（付费高阶版，与油猴轻量版形成规模/自动化/交付差异）：除单页审计外已支持批量 URL 扫描、站点 sitemap / robots / 静态+渲染链接发现、站点级规则聚合、多快照历史趋势对比、定时巡检（部分失败标记、启停、改间隔、重启恢复）、失败重试与取消，以及 HTML / Markdown / JSON / PDF 报告导出；站点级 5 项与页面级 46 项阈值均可在界面手填覆盖或恢复默认；支持报告品牌模板（品牌名/标题/Logo/主题色/页脚）、报告自动清理、托盘常驻与系统通知、可选 Pro 授权激活（默认不锁功能，`INDEXGUARD_ENFORCE_PRO=1` 开启门禁）（UX 优化后新增单页自动注入并自动扫描、进度条/ETA/取消与失败页重试、结果搜索/筛选/排序/展开与跨页高频问题排行、页面阈值分组搜索与自动保存、模式页签、批量输入实时校验与 txt/csv 导入、站点发现可视化、定时任务卡片倒计时/运行历史/编辑、导出格式勾选与可点开报告、品牌实时预览/重置、首次引导、备份导出/导入与快捷键；全量验收 66/66 通过（功能/界面 63 项 + 万页级压力 3 项），v0.2.0）。macOS 本地打包产出 `dist/IndexGuard Studio.app`、`.zip`、`.dmg`；Chrome 扩展包产出 `dist/indexguard-chrome-v1.7.0.zip`。
 
@@ -69,8 +70,8 @@
 **付费点与门禁现状**：全站全量扫描属于 Pro 能力，主进程入口统一走 `assertPro('全站全量扫描 / Full-site scan')`。与桌面端其他 Pro 能力一致，默认不强制（`INDEXGUARD_ENFORCE_PRO` 不为 `1` 时免费用户也能用）；设置 `INDEXGUARD_ENFORCE_PRO=1` 后，未激活 Pro 授权会被拒绝并提示升级。授权码需管理员手工签发，自助结账尚未开放。
 
 **English**: Standard site scan is capped at 50 pages (sitemap up to 3 files / sitemapindex depth 2, or same-host BFS depth 6). **Full-site scan (Pro)** supports four sources: auto (sitemap first, links fallback), sitemap-only (up to 200 sitemap files, depth 3), same-host links (for no-sitemap / SPA sites, rendered links and GET form actions expanded to a configurable depth 0–10; POST forms are never submitted automatically), and imported URL lists (paste or import txt/csv/sitemap XML, up to 50,000 URLs, no link expansion, cross-domain allowed). It supports include/exclude path wildcards, skipping query-string URLs, query canonicalization (drops utm_*/gclid/fbclid and sorts remaining params), sitemap `lastmod` filter, incremental modes (content changes via ETag/Last-Modified HEAD comparison, or previously problematic pages only), shared login window session (cookies reused by scans), optional subdomain scope, per-page delay 0–10,000ms, pause/resume across restarts, up to 50,000 URLs (default 10,000), retry-failed-only for full jobs (failed URLs rescanned and merged into the original detail JSONL and report), per-page details in `full-scan-results.jsonl`, scheduled full-site jobs, a compact HTML/MD/JSON summary, and a 66/66 local acceptance suite (63 functional/UI + 3 stress checks: 10,000-URL discovery/queue and a 120-page real-render throughput benchmark). To scan a 10k+ page site: Site mode → choose source → set start URL or URL list → set max URLs → Start; expect hours for 10k pages, tray is fine. If filters match nothing the app reports “no URLs left after filters” instead of silently scanning the homepage. Pro gating follows the same switch as other desktop Pro features (`INDEXGUARD_ENFORCE_PRO=1` enforces; default is not enforced). Self-serve checkout is not open yet; license keys are issued manually.
-- **Team / Enterprise**：规划中，路线见 [docs/commercialization-roadmap.md](docs/commercialization-roadmap.md)。
-- **授权与商业化（v1.8.12）**：油猴版保持免费，`LITE_COMMERCIAL_UI = false` 隐藏许可证卡片；仅在设置页提供「查看 Web 版 Pro / Team」与「登录 Web 保存历史」入口，由 Web 工作台承接付费能力（整站万页、云端监控、团队）。套餐接口 `https://indexguard-telemetry.yysam123456.workers.dev/v1/billing/plans`，说明页 `https://indexguard-telemetry.yysam123456.workers.dev/pricing`。
+- **Team / Enterprise**：P0 期间不售卖，规划见 [docs/commercialization-roadmap.md](docs/commercialization-roadmap.md)。
+- **授权与商业化（v1.9.1，P0 free-first）**：油猴版保持免费，`LITE_COMMERCIAL_UI = false` 隐藏许可证卡片；油猴默认把目标指向 `https://indexguard.craftisle.com`（网络失败自动回退 workers.dev），仅提供「登录 Web 保存历史 / 打开 Web 工作台」。P0 期间不售卖 Pro/Team，整站单次上限统一 500 页；套餐接口 `https://indexguard.craftisle.com/v1/billing/plans`。
 
 ## 给谁用
 

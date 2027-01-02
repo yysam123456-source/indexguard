@@ -45,25 +45,25 @@ const LICENSE_PLANS = {
   free: {
     id: 'free',
     name: 'Community',
-    features: ['single_page_scan', 'rules_56', 'thresholds_43', 'gdir', 'report_html', 'report_md', 'report_json', 'behavior_analytics', 'cloud_history'],
+    features: ['single_page_scan', 'rules_66', 'thresholds_46', 'gdir', 'report_html', 'report_md', 'report_json', 'behavior_analytics', 'cloud_history'],
     limits: { batchUrls: 1, sites: 1, retentionDays: 3650, teamMembers: 1 },
   },
   pro: {
     id: 'pro',
     name: 'Pro',
-    features: ['single_page_scan', 'rules_56', 'thresholds_43', 'gdir', 'report_html', 'report_md', 'report_json', 'behavior_analytics', 'cloud_history', 'batch_scan', 'site_crawl', 'scheduled_scan', 'pdf_report', 'unlimited_history', 'priority_support'],
+    features: ['single_page_scan', 'rules_66', 'thresholds_46', 'gdir', 'report_html', 'report_md', 'report_json', 'behavior_analytics', 'cloud_history', 'batch_scan', 'site_crawl', 'scheduled_scan', 'pdf_report', 'unlimited_history', 'priority_support'],
     limits: { batchUrls: 100, sites: 5, retentionDays: 36500, teamMembers: 1 },
   },
   team: {
     id: 'team',
     name: 'Team',
-    features: ['single_page_scan', 'rules_56', 'thresholds_43', 'gdir', 'report_html', 'report_md', 'report_json', 'behavior_analytics', 'cloud_history', 'batch_scan', 'site_crawl', 'scheduled_scan', 'pdf_report', 'unlimited_history', 'priority_support', 'projects', 'team_members', 'shared_reports', 'alerts', 'api_access'],
+    features: ['single_page_scan', 'rules_66', 'thresholds_46', 'gdir', 'report_html', 'report_md', 'report_json', 'behavior_analytics', 'cloud_history', 'batch_scan', 'site_crawl', 'scheduled_scan', 'pdf_report', 'unlimited_history', 'priority_support', 'projects', 'team_members', 'shared_reports', 'alerts', 'api_access'],
     limits: { batchUrls: 1000, sites: 50, retentionDays: 36500, teamMembers: 10 },
   },
   enterprise: {
     id: 'enterprise',
     name: 'Enterprise',
-    features: ['single_page_scan', 'rules_56', 'thresholds_43', 'gdir', 'report_html', 'report_md', 'report_json', 'behavior_analytics', 'cloud_history', 'batch_scan', 'site_crawl', 'scheduled_scan', 'pdf_report', 'unlimited_history', 'priority_support', 'projects', 'team_members', 'shared_reports', 'alerts', 'api_access', 'private_deploy', 'sso', 'audit_log', 'custom_rules', 'sla'],
+    features: ['single_page_scan', 'rules_66', 'thresholds_46', 'gdir', 'report_html', 'report_md', 'report_json', 'behavior_analytics', 'cloud_history', 'batch_scan', 'site_crawl', 'scheduled_scan', 'pdf_report', 'unlimited_history', 'priority_support', 'projects', 'team_members', 'shared_reports', 'alerts', 'api_access', 'private_deploy', 'sso', 'audit_log', 'custom_rules', 'sla'],
     limits: { batchUrls: 10000, sites: 1000, retentionDays: 36500, teamMembers: 1000 },
   },
 };
@@ -1289,6 +1289,32 @@ async function rebuildDailyBenchmarks(env, dayInput) {
   ).bind(like).all();
   for (const r of fb.results || []) add('feedback', `${r.rule_id}:${r.verdict}`, 'count', r.n, r.n);
 
+  // P0 site-scan dimensions: render_mode (static/unrendered), coverage_band, GSC index_status, gsc_connected.
+  try {
+    const siteRender = await env.DB.prepare(
+      "SELECT COALESCE(render_mode, 'static') AS bucket, COUNT(*) AS n, AVG(avg_score) AS avg_score, AVG(CAST(json_extract(coverage_json, '$.coveragePct') AS REAL)) AS avg_cov FROM site_scans WHERE created_at LIKE ? GROUP BY COALESCE(render_mode, 'static')"
+    ).bind(like).all().catch(async () => env.DB.prepare(
+      "SELECT COALESCE(render_mode, 'static') AS bucket, COUNT(*) AS n, AVG(avg_score) AS avg_score, 0 AS avg_cov FROM site_scans WHERE created_at LIKE ? GROUP BY COALESCE(render_mode, 'static')"
+    ).bind(like).all());
+    for (const r of siteRender.results || []) {
+      const n = Number(r.n) || 0;
+      add('render_mode', r.bucket, 'site_scans', n, n);
+      add('render_mode', r.bucket, 'avg_score', r.avg_score, n);
+      add('render_mode', r.bucket, 'avg_coverage_pct', r.avg_cov, n);
+    }
+    const cov = await env.DB.prepare(
+      "SELECT CASE WHEN json_extract(coverage_json, '$.coveragePct') IS NULL THEN 'unknown' WHEN CAST(json_extract(coverage_json, '$.coveragePct') AS REAL) >= 99 THEN '99-100' WHEN CAST(json_extract(coverage_json, '$.coveragePct') AS REAL) >= 80 THEN '80-98' ELSE '0-79' END AS bucket, COUNT(*) AS n FROM site_scans WHERE created_at LIKE ? AND status IN ('done','partial') GROUP BY bucket"
+    ).bind(like).all();
+    for (const r of cov.results || []) add('coverage_band', r.bucket, 'site_scans', r.n, r.n);
+    const idx = await env.DB.prepare(
+      "SELECT COALESCE(index_status, 'not_checked') AS bucket, COUNT(*) AS n FROM gsc_url_cache WHERE checked_at LIKE ? GROUP BY COALESCE(index_status, 'not_checked')"
+    ).bind(like).all();
+    for (const r of idx.results || []) add('index_status', r.bucket, 'urls', r.n, r.n);
+    const conn = await env.DB.prepare("SELECT SUM(CASE WHEN status = 'connected' THEN 1 ELSE 0 END) AS c, COUNT(*) AS n FROM gsc_connections").first();
+    add('gsc_connected', 'connected', 'users', conn?.c || 0, conn?.n || 0);
+    add('gsc_connected', 'unconnected', 'users', Math.max(0, (conn?.n || 0) - (conn?.c || 0)), conn?.n || 0);
+  } catch (e) {}
+
   const stmts = rows.map((r) => env.DB.prepare(
     `INSERT INTO benchmarks_daily(day, dimension, bucket, metric, value, n, updated_at)
      VALUES(?,?,?,?,?,?,?)
@@ -2020,5 +2046,13 @@ export default {
       await rebuildDailyBenchmarks(env, yesterday);
       await rebuildDailyBenchmarks(env, today);
     })());
+  },
+  async queue(batch, env, ctx) {
+    try {
+      await web.handleQueueBatch(batch, env);
+    } catch (e) {
+      console.error('queue_batch_failed', e && e.stack || e);
+      for (const msg of (batch && batch.messages) || []) { try { msg.retry(); } catch (e2) {} }
+    }
   },
 };

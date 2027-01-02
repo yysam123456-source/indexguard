@@ -27,11 +27,16 @@ function mergeRuntimeMetrics(base, patch) {
   return out;
 }
 
+// P0（免费前提）：所有套餐统一 500 页/次硬上限；Pro/Team 不售卖，10k 仅压测候选。
+const P0_SITE_PAGE_CAP = 500;
+const RENDER_SERVER_ENABLED = false;
+const FREE_QUEUE_DAILY_OPS = 10000;
+const FREE_QUEUE_GUARD_RATIO = 0.8;
 const PLAN_LIMITS = {
-  free: { sitePages: 50, defaultSitePages: 50, monitors: 1, concurrentSite: 1, siteScansPerDay: 5, singlePerHour: 60, team: false, priceMonthly: 0, priceYearly: 0 },
-  pro: { sitePages: 50000, defaultSitePages: 10000, monitors: 25, concurrentSite: 3, siteScansPerDay: 50, singlePerHour: 600, team: false, priceMonthly: 900, priceYearly: 7900 },
-  team: { sitePages: 50000, defaultSitePages: 10000, monitors: 100, concurrentSite: 10, siteScansPerDay: 200, singlePerHour: 1200, team: true, priceMonthly: 2900, priceYearly: 29000 },
-  enterprise: { sitePages: 50000, defaultSitePages: 10000, monitors: 500, concurrentSite: 30, siteScansPerDay: 1000, singlePerHour: 3000, team: true, priceMonthly: null, priceYearly: null },
+  free: { sites: 1, sitePages: P0_SITE_PAGE_CAP, defaultSitePages: P0_SITE_PAGE_CAP, monitors: 1, concurrentSite: 1, siteScansPerDay: 5, singlePerHour: 60, team: false, priceMonthly: 0, priceYearly: 0 },
+  pro: { sites: 5, sitePages: P0_SITE_PAGE_CAP, defaultSitePages: P0_SITE_PAGE_CAP, monitors: 25, concurrentSite: 3, siteScansPerDay: 50, singlePerHour: 600, team: false, priceMonthly: 900, priceYearly: 7900 },
+  team: { sites: 50, sitePages: P0_SITE_PAGE_CAP, defaultSitePages: P0_SITE_PAGE_CAP, monitors: 100, concurrentSite: 10, siteScansPerDay: 200, singlePerHour: 1200, team: true, priceMonthly: 2900, priceYearly: 29000 },
+  enterprise: { sites: 1000, sitePages: P0_SITE_PAGE_CAP, defaultSitePages: P0_SITE_PAGE_CAP, monitors: 500, concurrentSite: 30, siteScansPerDay: 1000, singlePerHour: 3000, team: true, priceMonthly: null, priceYearly: null },
 };
 const FREQ_MS = { '6h': 21600000, daily: 86400000, weekly: 604800000 };
 const SITE_STATUS_ACTIVE = new Set(['queued', 'discovering', 'running']);
@@ -63,6 +68,16 @@ export function createWeb(ctx) {
 
   async function optionalAuth(request, env) { try { return await resolveAuth(request, env); } catch (e) { return null; } }
   function limitsForPlan(planId) { return PLAN_LIMITS[planId] || PLAN_LIMITS.free; }
+  async function siteLimitError(env, userId, host, limits) {
+    const existing = await env.DB.prepare('SELECT id FROM sites WHERE user_id = ? AND host = ? LIMIT 1').bind(userId, host).first();
+    if (existing) return null;
+    const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM sites WHERE user_id = ?').bind(userId).first();
+    const maxSites = Number(limits.sites) || 1;
+    if ((count?.n || 0) >= maxSites) {
+      return json({ ok: false, error: 'site_limit', message: `当前免费版最多保存 ${maxSites} 个站点；请复用已有站点，或删除旧站点后再添加。`, limit: maxSites, sites: count?.n || 0 }, 403);
+    }
+    return null;
+  }
   function dayStartIso() { return nowIso().slice(0, 10) + 'T00:00:00.000Z'; }
 
   async function insertEvent(env, userId, event, payload, expiresAt = null, extra = {}) {
@@ -90,7 +105,7 @@ export function createWeb(ctx) {
            score, grade, verdict, page_type, rules_version, script_version, issues_count, passed_count, unmeasured_count,
            severity_json, duration_ms, pages_count, pages_ok, pages_failed, pages_skipped, size_bucket, top_rules_json,
            error_category, has_sitemap, crawl_depth_max, started_at, finished_at, client_ts, created_at, expires_at, country, user_agent)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
       ).bind(
         opts.id || `scan_${crypto.randomUUID()}`, opts.userId || null, opts.installationId || null, opts.projectId || null, opts.siteId || null,
         opts.kind || 'single', opts.triggerSource || 'web', opts.url || null, opts.host || null, opts.status || 'done',
@@ -148,7 +163,12 @@ export function createWeb(ctx) {
       currentUrl: row.current_url || null, avgScore: row.avg_score, grade: row.grade || '', verdict: row.verdict || '',
       issuesTotal: row.issues_total || 0, isPublic: !!row.is_public, shareToken: row.is_public ? row.share_token : null,
       siteMeta: safeJson(row.site_meta_json, {}), error: row.error || null, monitorId: row.monitor_id || null,
+      coverage: safeJson(row.coverage_json, {}), renderMode: row.render_mode || 'static', renderSampleLimit: row.render_sample_limit || 0,
+      queueState: row.queue_state || null, estimatedMinutes: row.estimated_minutes ?? null,
+      eligibleCount: row.eligible_count || 0, renderedCount: row.rendered_count || 0, unrenderedCount: row.unrendered_count || 0,
+      topActions: safeJson(row.top_actions_json, []), templateGroups: safeJson(row.template_groups_json, []),
       createdAt: row.created_at, startedAt: row.started_at || null, finishedAt: row.finished_at || null, updatedAt: row.updated_at,
+      durationMs: (row.finished_at ? Math.max(0, Date.parse(row.finished_at) - Date.parse(row.started_at || row.created_at)) : null),
       expiresAt: row.expires_at || null,
     };
     if (includeSummary) out.summary = safeJson(row.summary_json, {});
@@ -617,6 +637,8 @@ export function createWeb(ctx) {
     const host = hostFromUrl(result && result.finalUrl || norm);
     const accessToken = `igv_${randomHex(24)}`;
     const accessHash = await sha256Hex(accessToken);
+    const runtimeKey = `igr_${randomHex(24)}`;
+    const runtimeKeyHash = await sha256Hex(runtimeKey);
     const id = `wscan_${crypto.randomUUID()}`;
     const expiresAt = addDays(nowIso(), retentionDaysForPlan(plan));
     const site = userId ? await ensureSiteForUser(env, userId, norm, host, nowIso()) : null;
@@ -655,27 +677,36 @@ export function createWeb(ctx) {
     report.rawScore = report.score;
     report.rawGrade = report.grade;
     report.diagnosis = diagnosis;
+    const renderInfo = result.extra && result.extra.render ? result.extra.render : { mode: 'static', spa: { likely: false, confidence: 0, signals: {} }, note: '静态检查，未执行 JS。' };
+    report.render = {
+      ...renderInfo,
+      alternatives: renderInfo.mode === 'unrendered'
+        ? ['安装 IndexGuard 油猴脚本在当前页补齐真实运行时指标（免费）', '需要完整 JS 渲染时用桌面端本地渲染（不强制下载）']
+        : [],
+    };
     report.score = diagnosis.score;
     report.grade = diagnosis.score == null ? '' : report.grade;
     const diagnostics = {
       title: result.extra.title, headers: result.extra.headers, redirectHistory: result.extra.redirectHistory,
       sitemapUrl: result.extra.sitemapUrl, htmlBytes: result.extra.htmlBytes, internalLinkCount: (result.extra.internalLinks || []).length,
       engine: editorRuntime ? 'server-static+browser-runtime' : 'server-static', rulesVersion: RULES_VERSION, deviceTier, metrics,
+      render: report.render,
       limitations: [
         'Runtime-only signals (WebGPU/WebGL, FPS, first frame, console errors, long tasks, touch) are not measured by the server static probe.',
         'TLS certificate expiry is not measured by the server probe.',
+        ...(renderInfo.mode === 'unrendered' ? ['页面疑似 SPA/客户端渲染空壳：本次只做静态检查，未执行 JS，不代表最终渲染结果。'] : []),
       ],
     };
     const severity = severityFromIssues(report.issues);
     const topRules = topRulesFromIssues(report.issues);
     await env.DB.prepare(
       `INSERT INTO web_scans(id, user_id, installation_id, url, final_url, host, page_type, status, score, grade, verdict,
-        issues_count, passed_count, unmeasured_count, coverage_pct, access_token_hash, report_json, diagnostics_json,
+        issues_count, passed_count, unmeasured_count, coverage_pct, access_token_hash, runtime_key_hash, report_json, diagnostics_json,
         duration_ms, ip_hash, trigger_source, created_at, expires_at, updated_at)
-       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
     ).bind(id, userId, installationId, norm, result.finalUrl, host, pageType, 'done', report.score, report.grade,
       report.admission ? report.admission.verdict : '', report.counts.failed, report.counts.passed, report.counts.notMeasured,
-      report.coveragePct, accessHash, jsonText(report, 300000), jsonText(diagnostics, 120000), durationMs, ipHash, 'web',
+      report.coveragePct, accessHash, runtimeKeyHash, jsonText(report, 300000), jsonText(diagnostics, 120000), durationMs, ipHash, 'web',
       nowIso(), expiresAt, nowIso()).run();
     await insertScanSummary(env, {
       id: `scan_${id}`, userId, installationId, projectId, siteId: site ? site.id : null, kind: 'single', triggerSource: 'web',
@@ -690,11 +721,13 @@ export function createWeb(ctx) {
       pageType, durationMs, engine: 'server-static', topRules: topRules.slice(0, 10),
     }, expiresAt, { plan, country: request.headers.get('cf-ipcountry') || null });
     return json({
-      ok: true, scanId: id, accessToken, report, diagnostics, metrics: result.metrics,
+      ok: true, scanId: id, accessToken, runtimeKey, report, diagnostics, metrics: result.metrics,
+      render: report.render,
       summary: {
         id, url: norm, finalUrl: result.finalUrl, host, pageType, score: report.score, grade: report.grade,
         verdict: report.admission?.verdict || '', issues: report.counts.failed, passed: report.counts.passed,
         notMeasured: report.counts.notMeasured, coveragePct: report.coveragePct, durationMs,
+        renderMode: report.render.mode, spa: report.render.spa,
         diagnosis: {
           verdict: diagnosis.verdict, blockers: diagnosis.counts.blockers, risks: diagnosis.counts.risks,
           advisories: diagnosis.counts.advisories, unmeasured: diagnosis.unmeasured.count,
@@ -704,6 +737,75 @@ export function createWeb(ctx) {
         },
       },
     }, 201);
+  }
+
+  async function handleWebScanRuntime(request, env, id) {
+    const row = await env.DB.prepare('SELECT * FROM web_scans WHERE id = ? LIMIT 1').bind(id).first();
+    if (!row) return json({ ok: false, error: 'scan_not_found' }, 404);
+    if (!row.runtime_key_hash) return json({ ok: false, error: 'runtime_not_supported' }, 400);
+    const { data, error } = await readJsonBody(request, 128 * 1024);
+    if (error) return error;
+    const key = request.headers.get('x-ig-runtime-key') || data.runtimeKey || '';
+    if (!key || !timingSafeEqualStr(await sha256Hex(key), row.runtime_key_hash)) {
+      return json({ ok: false, error: 'invalid_runtime_key' }, 403);
+    }
+    if (!data.runtime || typeof data.runtime !== 'object' || Array.isArray(data.runtime)) {
+      return json({ ok: false, error: 'runtime_payload_required' }, 400);
+    }
+    const installationId = cleanText(data.installationId || '', 100);
+    const canonical = `${row.id}:${installationId}:${JSON.stringify(data.runtime)}`;
+    const expected = await hmacHex(key, canonical);
+    if (!data.signature || !timingSafeEqualStr(String(data.signature).toLowerCase(), expected)) {
+      return json({ ok: false, error: 'invalid_runtime_signature' }, 403);
+    }
+    if (installationId && row.user_id) {
+      // If an installation id is provided for an owned scan, it must belong to the same user.
+      const owns = await ctx.userIdOwnsInstallation?.(env, row.user_id, installationId);
+      if (owns === false) return json({ ok: false, error: 'installation_not_owned' }, 403);
+    }
+    const report = safeJson(row.report_json, {}) || {};
+    const diagnostics = safeJson(row.diagnostics_json, {}) || {};
+    const baseMetrics = diagnostics.metrics || report.metrics || {};
+    const metrics = mergeRuntimeMetrics(baseMetrics, data.runtime);
+    metrics.meta = metrics.meta || {};
+    metrics.meta.runtimeMergedFrom = 'browser';
+    metrics.meta.renderMode = 'rendered';
+    let nextReport = evaluate(metrics, RULES_DOC, THRESHOLDS_DOC, { mode: 'single', deviceTier: 'T2', overrides: {} });
+    const diagnosis = buildDiagnosis(nextReport, RULES_DOC, {
+      status: (metrics.http && metrics.http.status) || 0,
+      title: diagnostics.title || '',
+    });
+    nextReport.rawScore = nextReport.score;
+    nextReport.rawGrade = nextReport.grade;
+    nextReport.diagnosis = diagnosis;
+    nextReport.render = { ...(report.render || {}), mode: 'rendered', runtimeMerged: true, note: '已合并浏览器运行时指标；静态覆盖范围仍以诊断说明为准。' };
+    nextReport.score = diagnosis.score;
+    nextReport.grade = diagnosis.score == null ? '' : nextReport.grade;
+    diagnostics.engine = 'server-static+browser-runtime';
+    diagnostics.deviceTier = 'T2';
+    diagnostics.metrics = metrics;
+    diagnostics.render = nextReport.render;
+    const severity = severityFromIssues(nextReport.issues);
+    const topRules = topRulesFromIssues(nextReport.issues);
+    const finished = nowIso();
+    await env.DB.prepare(
+      `UPDATE web_scans SET report_json = ?, diagnostics_json = ?, score = ?, grade = ?, verdict = ?,
+         issues_count = ?, passed_count = ?, unmeasured_count = ?, coverage_pct = ?, updated_at = ? WHERE id = ?`
+    ).bind(
+      jsonText(nextReport, 300000), jsonText(diagnostics, 120000), nextReport.score, nextReport.grade || '',
+      nextReport.admission?.verdict || '', nextReport.counts.failed, nextReport.counts.passed, nextReport.counts.notMeasured,
+      nextReport.coveragePct, finished, id
+    ).run();
+    await insertEvent(env, row.user_id, 'web.scan.runtime_merged', {
+      scanId: id, host: row.host, installationId: installationId || null, runtimeMerged: metrics.meta.runtimeMerged || 0,
+      score: nextReport.score, grade: nextReport.grade,
+    });
+    return json({
+      ok: true, scanId: id, renderMode: 'rendered', runtimeMerged: metrics.meta.runtimeMerged || 0,
+      score: nextReport.score, grade: nextReport.grade || '', verdict: nextReport.admission?.verdict || '',
+      counts: nextReport.counts, diagnosis: { verdict: diagnosis.verdict, score: diagnosis.score },
+      summary: { id, score: nextReport.score, grade: nextReport.grade, issues: nextReport.counts.failed, renderMode: 'rendered', severity, topRules: topRules.slice(0, 10) },
+    });
   }
 
   async function loadWebScan(request, env, id, url) {
@@ -741,7 +843,11 @@ export function createWeb(ctx) {
     const loaded = await loadWebScan(request, env, id, url);
     if (loaded.error) return loaded.error;
     const { row, auth } = loaded;
-    if (method === 'GET') return json({ ok: true, scan: publicWebScan(row, true) });
+    if (method === 'GET') {
+      const scan = publicWebScan(row, true);
+      if (row.user_id) scan.gsc = await gscSummaryForSingle(env, row);
+      return json({ ok: true, scan });
+    }
     if (method === 'DELETE') {
       const uid = authUserId(auth);
       if (!uid || row.user_id !== uid) return json({ ok: false, error: 'forbidden' }, 403);
@@ -779,7 +885,7 @@ export function createWeb(ctx) {
   // ---------- site scans ----------
   function siteConfigFromBody(data, limits) {
     const mode = ['auto', 'sitemap', 'crawl'].includes(data.mode) ? data.mode : 'auto';
-    let maxPages = data.maxPages == null ? limits.defaultSitePages : cleanInt(data.maxPages, 1, 50000);
+    let maxPages = data.maxPages == null ? limits.defaultSitePages : cleanInt(data.maxPages, 1, P0_SITE_PAGE_CAP);
     maxPages = Math.min(maxPages, limits.sitePages);
     return {
       mode, maxPages, maxDepth: data.maxDepth == null ? 3 : cleanInt(data.maxDepth, 0, 10),
@@ -830,7 +936,7 @@ export function createWeb(ctx) {
     // robots + sitemap (bounded)
     let robots = { groups: [], sitemaps: [], star: null, disallowAll: false }; let robotsStatus = 0;
     try { const r = await fetchDocument(startObj.origin + '/robots.txt', { timeoutMs: 10000 }); robotsStatus = r.status || 0; if (r.ok) robots = parseRobots(r.html || ''); } catch (e) {}
-    let sitemapStatus = 0, sitemapIsIndex = false, sitemapFiles = 0, sitemapTotal = 0, sitemapLastmod = 0, sitemapCrossHost = 0, sitemapDisallowed = 0;
+    let sitemapStatus = 0, sitemapIsIndex = false, sitemapFiles = 0, sitemapTotal = 0, sitemapLastmod = 0, sitemapCrossHost = 0, sitemapDisallowed = 0, sitemapNonHtml = 0;
     const entries = []; const seen = new Set();
     function add(u, depth, expanded) {
       const loc = siteAllowed(config, baseHost, u, scan.url);
@@ -843,7 +949,7 @@ export function createWeb(ctx) {
     let sitemapProvidedMany = false;
     if (config.mode !== 'crawl') {
       const candidates = [...(robots.sitemaps || []).map((s) => { try { return new URL(s, startObj.origin).href; } catch (e) { return ''; } }).filter(Boolean), startObj.origin + '/sitemap.xml'];
-      const visited = new Set(); const queue = candidates.map((loc) => ({ loc, depth: 0 }));
+      const visited = new Set(); const sitemapSeen = new Set([String(scan.url).split('#')[0]]); const queue = candidates.map((loc) => ({ loc, depth: 0 }));
       let sitemapCount = 0;
       while (queue.length && sitemapFiles < (config.sitemapFiles || 8) && sitemapTotal < config.maxPages) {
         const item = queue.shift(); if (!item || visited.has(item.loc) || item.depth > 2) continue; visited.add(item.loc);
@@ -863,8 +969,12 @@ export function createWeb(ctx) {
             sitemapCount += parsed.urls.length;
             for (const entry of parsed.urls) {
               let eu; try { eu = new URL(entry.loc, item.loc); } catch (e) { continue; }
+              eu.hash = '';
+              if (sitemapSeen.has(eu.href)) continue;
+              sitemapSeen.add(eu.href);
               sitemapTotal += 1; if (entry.lastmod) sitemapLastmod += 1;
-              if (eu.hostname !== baseHost) sitemapCrossHost += 1;
+              if (eu.hostname !== baseHost && !config.includeSubdomains) { sitemapCrossHost += 1; continue; }
+              if (/\.(?:jpg|jpeg|png|gif|svg|webp|ico|pdf|zip|rar|7z|mp4|mp3|avi|mov|css|js|json|xml|txt|woff2?|ttf|eot)$/i.test(eu.pathname)) { sitemapNonHtml += 1; continue; }
               if (isDisallowedByRobots(robots, eu.href)) { sitemapDisallowed += 1; continue; }
               add(eu.href, 1, config.mode === 'sitemap');
             }
@@ -881,7 +991,7 @@ export function createWeb(ctx) {
     if (sitemapEntriesOnly) finalEntries.forEach((e) => { e.expanded = true; });
     await insertSitePages(env, scan.id, finalEntries);
     const siteMeta = {
-      robotsStatus, sitemapStatus, robotsDisallowAll: robots.disallowAll, sitemapDisallowed,
+      robotsStatus, sitemapStatus, robotsDisallowAll: robots.disallowAll, sitemapDisallowed, sitemapNonHtml,
       sitemapIsIndex, sitemapExpanded: !sitemapIsIndex, sitemapCrossHost, sitemap3xx: 0, sitemapSampled: 0, sitemapDead: 0,
       sitemapUrlCount: sitemapTotal, sitemapLastmodCount: sitemapLastmod, robots,
     };
@@ -891,9 +1001,11 @@ export function createWeb(ctx) {
     const nextStatus = (unexpanded?.n || 0) > 0 ? 'discovering' : 'running';
     const beforeUpdate = await env.DB.prepare('SELECT status FROM site_scans WHERE id = ? LIMIT 1').bind(scan.id).first();
     if (beforeUpdate && beforeUpdate.status === 'cancelled') return { status: 'cancelled', total, siteMeta, config };
+    const skippedTotal = sitemapDisallowed + sitemapNonHtml + sitemapCrossHost;
+    const discovered = Math.max(total + skippedTotal, sitemapTotal);
     await env.DB.prepare(
-      'UPDATE site_scans SET status = ?, discovered_count = ?, pages_total = ?, site_meta_json = ?, updated_at = ? WHERE id = ? AND status != ?'
-    ).bind(nextStatus, total, total, jsonText(siteMeta, 60000), nowIso(), scan.id, 'cancelled').run();
+      'UPDATE site_scans SET status = ?, discovered_count = ?, pages_total = ?, eligible_count = ?, site_meta_json = ?, updated_at = ? WHERE id = ? AND status != ?'
+    ).bind(nextStatus, discovered, total, Math.min(discovered, config.maxPages), jsonText(siteMeta, 60000), nowIso(), scan.id, 'cancelled').run();
     return { status: nextStatus, total, siteMeta, config };
   }
 
@@ -944,8 +1056,11 @@ export function createWeb(ctx) {
     const counts = await env.DB.prepare(
       "SELECT COUNT(*) AS total, SUM(CASE WHEN expanded = 0 AND status = 'pending' THEN 1 ELSE 0 END) AS unexpanded FROM site_scan_pages WHERE scan_id = ?"
     ).bind(scan.id).first();
-    await env.DB.prepare('UPDATE site_scans SET discovered_count = ?, pages_total = ?, updated_at = ? WHERE id = ?')
-      .bind(counts?.total || 0, counts?.total || 0, nowIso(), scan.id).run();
+    const skipped = (siteMeta.sitemapDisallowed || 0) + (siteMeta.sitemapNonHtml || 0) + (siteMeta.sitemapCrossHost || 0);
+    const totalNow = counts?.total || 0;
+    const discovered = Math.max(totalNow + skipped, siteMeta.sitemapUrlCount || 0);
+    await env.DB.prepare('UPDATE site_scans SET discovered_count = ?, eligible_count = ?, pages_total = ?, updated_at = ? WHERE id = ?')
+      .bind(discovered, Math.min(discovered, config.maxPages), totalNow, nowIso(), scan.id).run();
     if (!(counts?.unexpanded || 0)) {
       await env.DB.prepare("UPDATE site_scans SET status = 'running', updated_at = ? WHERE id = ?").bind(nowIso(), scan.id).run();
       return { done: true, added: addedTotal, total: counts?.total || 0 };
@@ -979,12 +1094,15 @@ export function createWeb(ctx) {
         const issues = result.report.issues || [];
         const top = topRulesFromIssues(issues).slice(0, 8);
         issuesSum += issues.length;
+        const render = result.extra && result.extra.render ? result.extra.render : { mode: 'static', spa: { likely: false, confidence: 0 } };
         stmts.push(env.DB.prepare(
           `UPDATE site_scan_pages SET status = 'done', http_status = ?, score = ?, grade = ?, issues_count = ?, top_issues_json = ?,
-             title = ?, ttfb_ms = ?, words_cjk = ?, words_latin = ?, error = NULL, finished_at = ? WHERE id = ?`
+             title = ?, ttfb_ms = ?, words_cjk = ?, words_latin = ?, render_mode = ?, spa_likely = ?, spa_confidence = ?,
+             error = NULL, finished_at = ? WHERE id = ?`
         ).bind(result.status, result.report.score, result.report.grade, issues.length, jsonText(top, 4000),
           cleanText(result.extra.title || '', 300), result.metrics.http.ttfbMs, result.metrics.content.wordsCjk,
-          result.metrics.content.wordsLatin, finished, page.id));
+          result.metrics.content.wordsLatin, render.mode || 'static', render.spa?.likely ? 1 : 0, render.spa?.confidence || 0,
+          finished, page.id));
       } else {
         failed += 1;
         stmts.push(env.DB.prepare(
@@ -1011,6 +1129,9 @@ export function createWeb(ctx) {
     const agg = await env.DB.prepare(
       `SELECT COUNT(*) AS total, SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END) AS ok,
               SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed,
+              SUM(CASE WHEN status = 'done' AND render_mode = 'unrendered' THEN 1 ELSE 0 END) AS unrendered,
+              SUM(CASE WHEN status = 'done' AND render_mode = 'rendered' THEN 1 ELSE 0 END) AS rendered,
+              SUM(CASE WHEN status = 'done' AND spa_likely = 1 THEN 1 ELSE 0 END) AS spa_likely,
               AVG(CASE WHEN status = 'done' THEN score END) AS avg_score,
               SUM(issues_count) AS issues, MAX(depth) AS max_depth,
               SUM(CASE WHEN status = 'done' AND ((words_cjk > 0 AND words_cjk < 300) OR (words_cjk = 0 AND words_latin < 150)) THEN 1 ELSE 0 END) AS thin
@@ -1041,59 +1162,145 @@ export function createWeb(ctx) {
         ruleId: i.ruleId, name: i.name, severity: i.severity, impact: i.impact, layer: i.layer, evidence: i.evidence, verify: i.verify,
       }));
     } catch (e) { console.error('batch eval failed', e); }
-    // aggregate top issues from a sample of pages
+    // aggregate top issues from a sample of pages + sample URLs for Top 3 actions
     const sampled = await env.DB.prepare(
-      "SELECT top_issues_json FROM site_scan_pages WHERE scan_id = ? AND status = 'done' ORDER BY issues_count DESC LIMIT 500"
+      "SELECT url, top_issues_json FROM site_scan_pages WHERE scan_id = ? AND status = 'done' ORDER BY issues_count DESC LIMIT 500"
     ).bind(scan.id).all();
-    const topMap = new Map();
+    const topMap = new Map(); const sampleByRule = new Map();
     for (const r of sampled.results || []) {
       const arr = safeJson(r.top_issues_json, []) || [];
       for (const it of arr) {
         if (!it || !it.ruleId) continue;
         const cur = topMap.get(it.ruleId) || { ruleId: it.ruleId, severity: it.severity || 'other', count: 0 };
         cur.count += Number(it.count) || 1; topMap.set(it.ruleId, cur);
+        const urls = sampleByRule.get(it.ruleId) || [];
+        if (urls.length < 3 && !urls.includes(r.url)) urls.push(r.url);
+        sampleByRule.set(it.ruleId, urls);
       }
     }
     const topRules = [...topMap.values()].sort((a, b) => b.count - a.count).slice(0, 30);
+    const rulesById = new Map(((RULES_DOC && RULES_DOC.rules) || []).map((r) => [r.id, r]));
+    const topActions = topRules.map((it) => {
+      const def = rulesById.get(it.ruleId) || {};
+      const affectedPages = Number(it.count) || 0;
+      const impact = Number(def.impact) || 1;
+      const sevW = ({ P0: 4, P1: 3, P2: 2, P3: 1 })[def.severity || it.severity] || 1;
+      const fixLines = FIX_TEMPLATES[def.fixTemplateId] || [];
+      return {
+        ruleId: it.ruleId, title: def.name || it.ruleId, severity: def.severity || it.severity,
+        affectedPages, exampleUrls: sampleByRule.get(it.ruleId) || [],
+        fix: fixLines.slice(0, 2).join(' ') || def.verify || '按规则证据修复后重新扫描验证。',
+        verify: def.verify || '重新扫描确认该规则通过。',
+        impact,
+        expectedBenefit: `修复后可消除 ${affectedPages} 页上的该问题（规则权重 ${impact}/10）`,
+        _sort: affectedPages * impact * sevW,
+      };
+    }).sort((a, b) => b._sort - a._sort).slice(0, 3).map(({ _sort, ...rest }) => rest);
+    // template groups by first path segment (static URL patterns only, no extra network)
+    const allPages = await env.DB.prepare(
+      "SELECT url, status, score, issues_count, render_mode, ttfb_ms FROM site_scan_pages WHERE scan_id = ? ORDER BY id LIMIT 1000"
+    ).bind(scan.id).all();
+    const groupMap = new Map();
+    for (const p of allPages.results || []) {
+      let seg = '/';
+      try { const parts = new URL(p.url).pathname.split('/').filter(Boolean); seg = parts.length ? '/' + parts[0] + '/*' : '/'; } catch (e) {}
+      const g = groupMap.get(seg) || { pattern: seg, pages: 0, done: 0, failed: 0, avgScoreSum: 0, avgScoreN: 0, issues: 0, unrendered: 0 };
+      g.pages += 1; if (p.status === 'done') { g.done += 1; if (p.score != null) { g.avgScoreSum += Number(p.score); g.avgScoreN += 1; } } else if (p.status === 'failed') g.failed += 1;
+      g.issues += p.issues_count || 0; if (p.render_mode === 'unrendered') g.unrendered += 1;
+      groupMap.set(seg, g);
+    }
+    let groupList = [...groupMap.values()].map((g) => ({
+      pattern: g.pattern, pages: g.pages, done: g.done, failed: g.failed, issues: g.issues, unrendered: g.unrendered,
+      avgScore: g.avgScoreN ? Math.round((g.avgScoreSum / g.avgScoreN) * 10) / 10 : null, renderMode: g.unrendered > 0 ? 'unrendered' : 'static',
+      _sum: g.avgScoreSum, _n: g.avgScoreN,
+    })).sort((a, b) => b.pages - a.pages);
+    if (groupList.length > 40) {
+      const head = groupList.slice(0, 39); const tail = groupList.slice(39);
+      const merged = { pattern: '其他模板', pages: 0, done: 0, failed: 0, issues: 0, unrendered: 0, _sum: 0, _n: 0 };
+      for (const g of tail) { merged.pages += g.pages; merged.done += g.done; merged.failed += g.failed; merged.issues += g.issues; merged.unrendered += g.unrendered; merged._sum += g._sum; merged._n += g._n; }
+      merged.avgScore = merged._n ? Math.round((merged._sum / merged._n) * 10) / 10 : null; merged.renderMode = merged.unrendered > 0 ? 'unrendered' : 'static';
+      groupList = [...head, merged];
+    }
+    const templateGroups = groupList.map(({ _sum, _n, ...g }) => g);
+    const skippedByReason = { robots: siteMeta.sitemapDisallowed || 0, nonHtml: siteMeta.sitemapNonHtml || 0, crossHost: siteMeta.sitemapCrossHost || 0 };
+    const skipped = skippedByReason.robots + skippedByReason.nonHtml + skippedByReason.crossHost;
+    const discovered = Math.max(Number(scan.discovered_count) || 0, total + skipped, siteMeta.sitemapUrlCount || 0);
+    const cap = Number(config.maxPages) || P0_SITE_PAGE_CAP;
+    const eligible = Math.max(0, Math.min(discovered, cap) - skipped);
+    const scanned = ok + failed;
+    const notQueued = Math.max(0, discovered - skipped - eligible);
+    const coverage = {
+      discovered, eligible, queued: total, scanned, succeeded: ok, failed, skipped, skippedByReason, notQueued,
+      rendered: agg?.rendered || 0, unrendered: agg?.unrendered || 0, spa_likely: agg?.spa_likely || 0,
+      queueLimit: cap, renderAvailable: RENDER_SERVER_ENABLED,
+      coveragePct: eligible > 0 ? Math.min(100, Math.round((scanned / eligible) * 100)) : 100,
+    };
+    const renderedCount = agg?.rendered || 0; const unrenderedCount = agg?.unrendered || 0;
+    const renderMode = unrenderedCount > 0 ? 'unrendered' : 'static';
     const totalIssues = issuesTotal + batchIssues.length;
     const grade = avg == null ? '' : gradeFromScore(avg);
     const verdict = failed > 0 || totalIssues > 0 ? 'REVIEW' : 'ADMIT';
     const status = failed > 0 ? 'partial' : 'done';
     const finished = nowIso();
     const summary = {
-      batchIssues, topRules, avgScore: avg, grade, pagesSampleSize: Math.min(ok, 500),
+      batchIssues, topRules, topActions, templateGroups, coverage, renderMode, renderedCount, unrenderedCount,
+      avgScore: avg, grade, pagesSampleSize: Math.min(ok, 500),
       slowestPages: (await env.DB.prepare(
-        "SELECT url, ttfb_ms, score, grade, issues_count, http_status FROM site_scan_pages WHERE scan_id = ? AND status = 'done' ORDER BY COALESCE(ttfb_ms,0) DESC LIMIT 10"
+        "SELECT url, ttfb_ms, score, grade, issues_count, http_status, render_mode FROM site_scan_pages WHERE scan_id = ? AND status = 'done' ORDER BY COALESCE(ttfb_ms,0) DESC LIMIT 10"
       ).bind(scan.id).all()).results || [],
       severities: (() => {
         const out = {}; for (const r of topRules) { const s = r.severity || 'other'; out[s] = (out[s] || 0) + r.count; } return out;
       })(),
-      limitations: ['Site scans use the server static probe for each page; runtime-only checks (WebGPU/WebGL, FPS, first frame, console errors) are not measured.', 'Link-graph orphan share is not computed on the server (no page link table is stored); the corresponding batch rule is left unmeasured.'],
+      limitations: [
+        'P0 站点扫描为免费静态探测：不执行 JavaScript，不调用服务器端浏览器渲染。',
+        '疑似 SPA/客户端渲染页标记为 unrendered，只代表静态结果；可用油猴在当前页补齐运行时指标，或用桌面端本地渲染。',
+        'Runtime-only checks (WebGPU/WebGL, FPS, first frame, console errors) are not measured by the server static probe.',
+        'Link-graph orphan share is not computed on the server (no page link table is stored); the corresponding batch rule is left unmeasured.',
+      ],
     };
     await env.DB.prepare(
       `UPDATE site_scans SET status = ?, pages_total = ?, pages_done = ?, pages_ok = ?, pages_failed = ?, discovered_count = ?,
-         avg_score = ?, grade = ?, verdict = ?, issues_total = ?, summary_json = ?, finished_at = ?, updated_at = ? WHERE id = ?`
-    ).bind(status, total, ok + failed, ok, failed, total, avg, grade, verdict, totalIssues, jsonText(summary, 60000), finished, finished, scan.id).run();
+         eligible_count = ?, rendered_count = ?, unrendered_count = ?, render_mode = ?, render_sample_limit = 0,
+         avg_score = ?, grade = ?, verdict = ?, issues_total = ?, coverage_json = ?, top_actions_json = ?, template_groups_json = ?,
+         summary_json = ?, queue_state = 'done', lease_until = NULL, heartbeat_at = ?, finished_at = ?, updated_at = ? WHERE id = ?`
+    ).bind(status, total, scanned, ok, failed, discovered, eligible, renderedCount, unrenderedCount, renderMode,
+      avg, grade, verdict, totalIssues, jsonText(coverage, 8000), jsonText(topActions, 12000), jsonText(templateGroups, 20000),
+      jsonText(summary, 80000), finished, finished, finished, scan.id).run();
+    const plan = await getUserPlan(env, scan.user_id);
     await insertScanSummary(env, {
       id: `scan_${scan.id}`, userId: scan.user_id, projectId: scan.project_id, siteId: scan.site_id, kind: 'site', triggerSource: scan.monitor_id ? 'monitor' : 'web',
       url: scan.url, host: scan.host, status, score: avg, grade, verdict, pageType: config.pageType || 'website',
       issuesCount: totalIssues, passedCount: Math.max(0, ok * 20 - totalIssues), unmeasuredCount: ok * 10,
       severity: summary.severities, durationMs: scan.started_at ? Math.max(0, Date.now() - Date.parse(scan.started_at)) : 0,
-      pagesCount: total, pagesOk: ok, pagesFailed: failed, pagesSkipped: 0, sizeBucket: ctx.sizeBucketForPages ? ctx.sizeBucketForPages(total) : '1',
+      pagesCount: total, pagesOk: ok, pagesFailed: failed, pagesSkipped: skipped, sizeBucket: ctx.sizeBucketForPages ? ctx.sizeBucketForPages(total) : '1',
       topRules, hasSitemap: (siteMeta.sitemapUrlCount || 0) > 0, crawlDepthMax: agg?.max_depth || 0,
-      startedAt: scan.started_at || scan.created_at, finishedAt: finished, plan: await getUserPlan(env, scan.user_id),
+      startedAt: scan.started_at || scan.created_at, finishedAt: finished, plan,
     });
     await insertEvent(env, scan.user_id, 'web.site.completed', {
       siteScanId: scan.id, host: scan.host, status, pages: total, ok, failed, avgScore: avg, grade, issues: totalIssues,
-    }, addDays(finished, retentionDaysForPlan(await getUserPlan(env, scan.user_id))), { plan: await getUserPlan(env, scan.user_id) });
+      discovered, eligible, skipped, unrendered: unrenderedCount, topRuleIds: topActions.map((a) => a.ruleId),
+    }, addDays(finished, retentionDaysForPlan(plan)), { plan });
     if (scan.monitor_id) {
       try {
+        const monitor = await env.DB.prepare('SELECT * FROM monitors WHERE id = ? LIMIT 1').bind(scan.monitor_id).first();
+        const prevScore = monitor && monitor.last_score != null ? Number(monitor.last_score) : null;
+        const drop = prevScore != null && avg != null ? prevScore - avg : 0;
+        const thresholdDrop = Number(safeJson(monitor && monitor.config_json, {}).regressionDrop ?? 5);
+        const alert = failed > 0 || status !== 'done' || verdict !== 'ADMIT' || drop >= thresholdDrop;
+        let alertSent = false;
+        if (monitor && alert) {
+          alertSent = await sendWebhook(monitor, {
+            event: 'monitor.alert', kind: 'site', monitorId: monitor.id, name: monitor.name, url: scan.url, siteScanId: scan.id,
+            status, verdict, score: avg, grade, previousScore: prevScore, drop, issuesCount: totalIssues,
+            pages: total, pagesFailed: failed, checkedAt: finished,
+          });
+        }
         await env.DB.prepare(
           "UPDATE monitors SET last_run_at = ?, last_status = ?, last_score = ?, last_grade = ?, last_site_scan_id = ?, updated_at = ? WHERE id = ?"
         ).bind(finished, status === 'done' ? 'ok' : 'partial', avg, grade, scan.id, finished, scan.monitor_id).run();
         await env.DB.prepare(
-          "UPDATE monitor_runs SET status = ?, score = ?, grade = ?, issues_count = ?, created_at = COALESCE(created_at, ?) WHERE site_scan_id = ?"
-        ).bind(status === 'done' ? 'ok' : 'partial', avg, grade, totalIssues, finished, scan.id).run();
+          "UPDATE monitor_runs SET status = ?, score = ?, grade = ?, issues_count = ?, alert_sent = ?, created_at = COALESCE(created_at, ?) WHERE site_scan_id = ?"
+        ).bind(status === 'done' ? 'ok' : 'partial', avg, grade, totalIssues, alertSent ? 1 : 0, finished, scan.id).run();
       } catch (e) {}
     }
   }
@@ -1156,23 +1363,108 @@ export function createWeb(ctx) {
     }
   }
 
+  async function todayQueueOpsUsed(env) {
+    try {
+      const r = await env.DB.prepare('SELECT COALESCE(SUM(queue_ops_estimate), 0) AS n FROM site_scans WHERE created_at > ?').bind(dayStartIso()).first();
+      return Number(r?.n || 0);
+    } catch (e) { return 0; }
+  }
+
+  async function enqueueSiteScan(env, scanId, delaySeconds = 0) {
+    if (!env.SITE_SCAN_QUEUE || typeof env.SITE_SCAN_QUEUE.send !== 'function') return false;
+    try {
+      const opts = delaySeconds > 0 ? { delaySeconds } : undefined;
+      await env.SITE_SCAN_QUEUE.send({ scanId, kind: 'site-scan' }, opts);
+      return true;
+    } catch (e) {
+      console.error('enqueueSiteScan failed', e && e.message || e);
+      return false;
+    }
+  }
+
+  async function drainSiteScanFallback(env, scanId) {
+    const began = Date.now();
+    for (let i = 0; i < 5 && Date.now() - began < 26000; i += 1) {
+      const remaining = 26000 - (Date.now() - began);
+      const row = await processSiteScan(env, scanId, { timeBudgetMs: Math.min(6000, Math.max(2000, remaining)), maxSubrequests: 40 });
+      if (!row || ['done', 'partial', 'failed', 'cancelled'].includes(row.status)) return row;
+      try { await env.DB.prepare("UPDATE site_scans SET queue_state = 'queued', updated_at = ? WHERE id = ? AND status IN ('queued','discovering','running')").bind(nowIso(), scanId).run(); } catch (e) {}
+    }
+    return await env.DB.prepare('SELECT * FROM site_scans WHERE id = ?').bind(scanId).first();
+  }
+
+  async function handleSiteScanPreflight(request, env) {
+    const { auth, error } = await requireUserAuth(request, env);
+    if (error) return error;
+    const { data, error: bodyErr } = await readJsonBody(request, 32 * 1024);
+    if (bodyErr) return bodyErr;
+    const norm = normalizeHttpUrl(data.url || data.siteUrl || '');
+    if (!norm) return json({ ok: false, error: 'invalid_url' }, 400);
+    const pub = isPublicUrl(norm); if (!pub.ok) return json({ ok: false, error: pub.reason }, 400);
+    const plan = await getUserPlan(env, auth.user.id);
+    const limits = limitsForPlan(plan);
+    const rawMax = data.maxPages == null ? limits.defaultSitePages : Number(data.maxPages);
+    const requested = Number.isFinite(rawMax) ? Math.max(1, Math.floor(rawMax)) : limits.defaultSitePages;
+    const allowed = requested <= limits.sitePages;
+    const warnings = [];
+    let robotsStatus = 0; let sitemapStatus = 0; let sitemapCount = 0;
+    try {
+      const origin = new URL(norm).origin;
+      const rb = await fetchDocument(origin + '/robots.txt', { timeoutMs: 5000 });
+      robotsStatus = rb.status || 0;
+      const sm = await fetchDocument(origin + '/sitemap.xml', { timeoutMs: 5000 });
+      sitemapStatus = sm.status || 0;
+      if (sm.ok) { const parsed = parseSitemap(sm.html || ''); sitemapCount = parsed.isIndex ? parsed.sitemaps.length : parsed.urls.length; }
+    } catch (e) {}
+    if (!allowed) warnings.push(`P0 免费版单次站点扫描最多 ${limits.sitePages} 页；本次请求 ${requested} 页。10k/50k 页暂缓，请按 sitemap 或栏目分批扫描。`);
+    if (sitemapCount > limits.sitePages) warnings.push(`sitemap 约 ${sitemapCount} 个 URL，超过当前 ${limits.sitePages} 页上限；只会扫描上限内的页面。`);
+    const dayCount = await env.DB.prepare('SELECT COUNT(*) AS n FROM site_scans WHERE user_id = ? AND created_at > ?').bind(auth.user.id, dayStartIso()).first();
+    await insertEvent(env, auth.user.id, 'site.preflight', { host: hostFromUrl(norm), requestedPages: requested, allowed, sitemapCount, renderAvailable: RENDER_SERVER_ENABLED }, null, { plan });
+    return json({
+      ok: true, allowed, plan, limit: limits.sitePages, requestedPages: requested, sitemapCountEstimate: sitemapCount,
+      robotsStatus, sitemapStatus, renderAvailable: RENDER_SERVER_ENABLED,
+      estimatedMinutes: Math.max(1, Math.ceil(Math.min(requested, limits.sitePages) / 30)),
+      dailyUsed: dayCount?.n || 0, dailyLimit: limits.siteScansPerDay,
+      freeQueueOpsUsedToday: await todayQueueOpsUsed(env), freeQueueOpsDaily: FREE_QUEUE_DAILY_OPS,
+      warnings,
+    });
+  }
+
   async function createSiteScanForUser(env, userId, data, waitUntil, monitorId = null) {
     const plan = await getUserPlan(env, userId);
     const limits = limitsForPlan(plan);
     const norm = normalizeHttpUrl(data.url || data.siteUrl || '');
     if (!norm) return { error: json({ ok: false, error: 'invalid_url' }, 400) };
     const pub = isPublicUrl(norm); if (!pub.ok) return { error: json({ ok: false, error: pub.reason }, 400) };
-    const requestedPages = data.maxPages == null ? limits.defaultSitePages : cleanInt(data.maxPages, 1, 50000);
-    if (data.maxPages != null && requestedPages > limits.sitePages) {
-      return { error: json({ ok: false, error: 'plan_limit_pages', message: `Your ${plan} plan allows up to ${limits.sitePages} pages per site scan. Upgrade to Pro for 10,000+ pages (up to 50,000).`, plan, limit: limits.sitePages, requiredPlan: plan === 'free' ? 'pro' : 'team' }, 403) };
+    const rawRequested = data.maxPages == null ? limits.defaultSitePages : Number(data.maxPages);
+    const requestedPages = Number.isFinite(rawRequested) ? Math.max(1, Math.floor(rawRequested)) : limits.defaultSitePages;
+    if (requestedPages > limits.sitePages) {
+      return { error: json({
+        ok: false, error: 'plan_limit_pages',
+        message: `P0 免费版单次站点扫描最多 ${limits.sitePages} 页。10k/50k 页暂缓，不在免费 P0 承诺内；请缩小范围或按 sitemap/栏目分批扫描。`,
+        plan, limit: limits.sitePages, requestedPages, maxPagesAvailable: false,
+      }, 403) };
     }
     if (!monitorId) {
       const dayCount = await env.DB.prepare('SELECT COUNT(*) AS n FROM site_scans WHERE user_id = ? AND created_at > ?').bind(userId, dayStartIso()).first();
-      if ((dayCount?.n || 0) >= limits.siteScansPerDay) return { error: json({ ok: false, error: 'daily_site_scan_limit', limit: limits.siteScansPerDay, requiredPlan: plan === 'free' ? 'pro' : 'team' }, 429) };
+      if ((dayCount?.n || 0) >= limits.siteScansPerDay) return { error: json({ ok: false, error: 'daily_site_scan_limit', limit: limits.siteScansPerDay }, 429) };
       const active = await env.DB.prepare("SELECT COUNT(*) AS n FROM site_scans WHERE user_id = ? AND status IN ('queued','discovering','running')").bind(userId).first();
-      if ((active?.n || 0) >= limits.concurrentSite) return { error: json({ ok: false, error: 'concurrent_site_scan_limit', limit: limits.concurrentSite, active: active?.n || 0, message: 'Wait for the active site scan to finish or upgrade for more concurrency.' }, 429) };
+      if ((active?.n || 0) >= limits.concurrentSite) return { error: json({ ok: false, error: 'concurrent_site_scan_limit', limit: limits.concurrentSite, active: active?.n || 0, message: 'Wait for the active site scan to finish.' }, 429) };
     }
+    const hostForLimit = hostFromUrl(norm);
+    const siteErr = await siteLimitError(env, userId, hostForLimit, limits);
+    if (siteErr) return { error: siteErr };
     const config = siteConfigFromBody(data, limits);
+    const estimateOps = Math.ceil(config.maxPages / 2) * 3;
+    const usedOps = await todayQueueOpsUsed(env);
+    if (usedOps + estimateOps > Math.floor(FREE_QUEUE_DAILY_OPS * FREE_QUEUE_GUARD_RATIO)) {
+      await insertEvent(env, userId, 'free_quota.paused', { kind: 'site_scan', usedOps, estimateOps, limit: FREE_QUEUE_DAILY_OPS });
+      return { error: json({
+        ok: false, error: 'free_quota_paused',
+        message: '今日免费队列额度接近上限，站点扫描已暂停；明日自动恢复，或使用免费本地/桌面端扫描。',
+        usedOps, estimateOps, dailyOps: FREE_QUEUE_DAILY_OPS,
+      }, 429) };
+    }
     const host = hostFromUrl(norm);
     const now = nowIso();
     const site = await ensureSiteForUser(env, userId, norm, host, now);
@@ -1180,13 +1472,22 @@ export function createWeb(ctx) {
     const id = `sscan_${crypto.randomUUID()}`;
     const name = cleanText(data.name || site?.name || host, 160) || host;
     const expiresAt = addDays(now, retentionDaysForPlan(plan));
+    const estimatedMinutes = Math.max(1, Math.ceil(config.maxPages / 30));
     await env.DB.prepare(
-      `INSERT INTO site_scans(id, user_id, project_id, site_id, name, url, host, mode, status, config_json, monitor_id, created_at, updated_at, expires_at)
-       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
-    ).bind(id, userId, project.id, site ? site.id : null, name, norm, host, config.mode, 'queued', jsonText(config, 8000), monitorId || null, now, now, expiresAt).run();
+      `INSERT INTO site_scans(id, user_id, project_id, site_id, name, url, host, mode, status, config_json, monitor_id,
+         render_mode, render_sample_limit, queue_state, estimated_minutes, queue_ops_estimate, created_at, updated_at, expires_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+    ).bind(id, userId, project.id, site ? site.id : null, name, norm, host, config.mode, 'queued', jsonText(config, 8000), monitorId || null,
+      'static', 0, 'queued', estimatedMinutes, estimateOps, now, now, expiresAt).run();
     await insertEvent(env, userId, 'web.site.started', { siteScanId: id, host, mode: config.mode, maxPages: config.maxPages, plan }, expiresAt, { plan });
-    const task = processSiteScan(env, id, { timeBudgetMs: 20000 }).catch((e) => console.error('bg site scan failed', e));
-    if (typeof waitUntil === 'function') waitUntil(task); else task;
+    await insertEvent(env, userId, 'site.scan.queued', { siteScanId: id, host, maxPages: config.maxPages, estimateOps, renderMode: 'static' }, expiresAt, { plan });
+    const queued = await enqueueSiteScan(env, id);
+    if (queued) {
+      await env.DB.prepare("UPDATE site_scans SET queue_state = 'queued', updated_at = ? WHERE id = ?").bind(nowIso(), id).run();
+    } else {
+      const task = drainSiteScanFallback(env, id).catch((e) => console.error('bg site scan failed', e));
+      if (typeof waitUntil === 'function') waitUntil(task); else task;
+    }
     return { id, row: await env.DB.prepare('SELECT * FROM site_scans WHERE id = ?').bind(id).first() };
   }
 
@@ -1197,7 +1498,7 @@ export function createWeb(ctx) {
     if (bodyErr) return bodyErr;
     const created = await createSiteScanForUser(env, auth.user.id, data, waitUntil, null);
     if (created.error) return created.error;
-    return json({ ok: true, siteScan: publicSiteScan(created.row, false) }, 201);
+    return json({ ok: true, siteScan: publicSiteScan(created.row, false), queueMode: env.SITE_SCAN_QUEUE ? 'queue' : 'fallback' }, 201);
   }
 
   async function handleListSiteScans(request, env, url) {
@@ -1225,18 +1526,47 @@ export function createWeb(ctx) {
       return json({ ok: true, siteScan: publicSiteScan(row) });
     }
     if (action === 'cancel' && method === 'POST') {
-      await env.DB.prepare("UPDATE site_scans SET status = 'cancelled', finished_at = ?, updated_at = ? WHERE id = ? AND status IN ('queued','discovering','running')").bind(nowIso(), nowIso(), id).run();
+      await env.DB.prepare("UPDATE site_scans SET status = 'cancelled', queue_state = 'cancelled', lease_until = NULL, finished_at = ?, updated_at = ? WHERE id = ? AND status IN ('queued','discovering','running')").bind(nowIso(), nowIso(), id).run();
       row = await env.DB.prepare('SELECT * FROM site_scans WHERE id = ?').bind(id).first();
       await insertEvent(env, own.auth.user.id, 'web.site.cancelled', { siteScanId: id });
+      await insertEvent(env, own.auth.user.id, 'site.scan.cancelled', { siteScanId: id });
       return json({ ok: true, siteScan: publicSiteScan(row, false) });
+    }
+    if (action === 'resume' && method === 'POST') {
+      if (['queued','discovering','running'].includes(row.status)) return json({ ok: true, siteScan: publicSiteScan(row, false), alreadyActive: true });
+      if (!['cancelled','failed','partial'].includes(row.status)) return json({ ok: false, error: 'not_resumable', status: row.status }, 409);
+      await env.DB.prepare("UPDATE site_scan_pages SET status = 'pending', error = NULL, finished_at = NULL WHERE scan_id = ? AND status = 'running'").bind(id).run();
+      const nextStatus = ((row.discovered_count || 0) > 0 || (row.pages_total || 0) > 0) ? 'running' : 'queued';
+      await env.DB.prepare("UPDATE site_scans SET status = ?, queue_state = 'queued', error = NULL, finished_at = NULL, lease_until = NULL, updated_at = ? WHERE id = ?").bind(nextStatus, nowIso(), id).run();
+      await insertEvent(env, own.auth.user.id, 'site.scan.resumed', { siteScanId: id, reason: 'resume', previousStatus: row.status });
+      const queued = await enqueueSiteScan(env, id);
+      if (!queued) {
+        const task = drainSiteScanFallback(env, id).catch(() => {});
+        if (typeof waitUntil === 'function') waitUntil(task); else task;
+      }
+      row = await env.DB.prepare('SELECT * FROM site_scans WHERE id = ?').bind(id).first();
+      return json({ ok: true, siteScan: publicSiteScan(row, false), queueMode: queued ? 'queue' : 'fallback' });
+    }
+    if (action === 'track' && method === 'POST') {
+      const { data, error: bodyErr } = await readJsonBody(request, 8 * 1024);
+      if (bodyErr) return bodyErr;
+      const kind = cleanText(data.event || '', 40);
+      const map = { top3_clicked: 'site.report.top3_clicked', export_clicked: 'site.export.clicked' };
+      if (!map[kind]) return json({ ok: false, error: 'invalid_event' }, 400);
+      await insertEvent(env, own.auth.user.id, map[kind], { siteScanId: id, ruleId: cleanText(data.ruleId || '', 60), format: cleanText(data.format || 'print', 20) });
+      return json({ ok: true, recorded: map[kind] });
     }
     if (action === 'retry-failed' && method === 'POST') {
       await env.DB.prepare("UPDATE site_scan_pages SET status = 'pending', error = NULL, http_status = NULL, score = NULL, grade = '', issues_count = 0, finished_at = NULL WHERE scan_id = ? AND status = 'failed'").bind(id).run();
-      await env.DB.prepare("UPDATE site_scans SET status = 'running', error = NULL, finished_at = NULL, updated_at = ? WHERE id = ?").bind(nowIso(), id).run();
-      const task = processSiteScan(env, id, { timeBudgetMs: 20000 }).catch(() => {});
-      if (typeof waitUntil === 'function') waitUntil(task); else task;
+      await env.DB.prepare("UPDATE site_scans SET status = 'running', error = NULL, finished_at = NULL, queue_state = 'queued', lease_until = NULL, updated_at = ? WHERE id = ?").bind(nowIso(), id).run();
+      await insertEvent(env, own.auth.user.id, 'site.scan.resumed', { siteScanId: id, reason: 'retry_failed' });
+      const queued = await enqueueSiteScan(env, id);
+      if (!queued) {
+        const task = drainSiteScanFallback(env, id).catch(() => {});
+        if (typeof waitUntil === 'function') waitUntil(task); else task;
+      }
       row = await env.DB.prepare('SELECT * FROM site_scans WHERE id = ?').bind(id).first();
-      return json({ ok: true, siteScan: publicSiteScan(row, false) });
+      return json({ ok: true, siteScan: publicSiteScan(row, false), queueMode: queued ? 'queue' : 'fallback' });
     }
     if (action === 'share') {
       if (method === 'POST') {
@@ -1254,15 +1584,18 @@ export function createWeb(ctx) {
       const offset = Math.max(Number(url.searchParams.get('offset')) || 0, 0);
       const status = cleanText(url.searchParams.get('status') || '', 20);
       let rows;
-      if (status) rows = await env.DB.prepare('SELECT id, url, depth, status, http_status, score, grade, issues_count, top_issues_json, title, ttfb_ms, error, finished_at FROM site_scan_pages WHERE scan_id = ? AND status = ? ORDER BY issues_count DESC, id ASC LIMIT ? OFFSET ?').bind(id, status, limit, offset).all();
-      else rows = await env.DB.prepare('SELECT id, url, depth, status, http_status, score, grade, issues_count, top_issues_json, title, ttfb_ms, error, finished_at FROM site_scan_pages WHERE scan_id = ? ORDER BY issues_count DESC, id ASC LIMIT ? OFFSET ?').bind(id, limit, offset).all();
+      if (status) rows = await env.DB.prepare('SELECT id, url, depth, status, http_status, score, grade, issues_count, top_issues_json, title, ttfb_ms, error, finished_at, render_mode, spa_likely FROM site_scan_pages WHERE scan_id = ? AND status = ? ORDER BY issues_count DESC, id ASC LIMIT ? OFFSET ?').bind(id, status, limit, offset).all();
+      else rows = await env.DB.prepare('SELECT id, url, depth, status, http_status, score, grade, issues_count, top_issues_json, title, ttfb_ms, error, finished_at, render_mode, spa_likely FROM site_scan_pages WHERE scan_id = ? ORDER BY issues_count DESC, id ASC LIMIT ? OFFSET ?').bind(id, limit, offset).all();
       return json({ ok: true, pages: (rows.results || []).map((p) => ({ ...p, topIssues: safeJson(p.top_issues_json, []) || [] })) });
     }
     if (method === 'GET') {
       const pages = await env.DB.prepare(
-        "SELECT url, depth, status, http_status, score, grade, issues_count, top_issues_json, title, ttfb_ms FROM site_scan_pages WHERE scan_id = ? ORDER BY issues_count DESC, id ASC LIMIT 50"
+        "SELECT url, depth, status, http_status, score, grade, issues_count, top_issues_json, title, ttfb_ms, render_mode, spa_likely FROM site_scan_pages WHERE scan_id = ? ORDER BY issues_count DESC, id ASC LIMIT 50"
       ).bind(id).all();
-      return json({ ok: true, siteScan: publicSiteScan(row), topPages: (pages.results || []).map((p) => ({ ...p, topIssues: safeJson(p.top_issues_json, []) || [] })) });
+      const topPages = (pages.results || []).map((p) => ({ ...p, topIssues: safeJson(p.top_issues_json, []) || [] }));
+      const scan = publicSiteScan(row);
+      if (row.user_id) scan.gsc = await gscSummaryForSite(env, row, [row.url, ...topPages.map((p) => p.url)]);
+      return json({ ok: true, siteScan: scan, topPages });
     }
     if (method === 'DELETE') {
       await env.DB.batch([env.DB.prepare('DELETE FROM site_scan_pages WHERE scan_id = ?').bind(id), env.DB.prepare('DELETE FROM site_scans WHERE id = ?').bind(id)]);
@@ -1405,6 +1738,8 @@ export function createWeb(ctx) {
     if (data.webhookUrl) { const w = normalizeHttpUrl(data.webhookUrl); const wp = w ? isPublicUrl(w) : { ok: false }; if (!wp.ok) return json({ ok: false, error: 'invalid_webhook_url' }, 400); webhookUrl = w; }
     const config = { ...(data.config && typeof data.config === 'object' ? data.config : {}) };
     if (kind === 'site') {
+      const siteErr = await siteLimitError(env, auth.user.id, hostFromUrl(norm), limits);
+      if (siteErr) return siteErr;
       const c = siteConfigFromBody({ ...config, url: norm }, limits);
       Object.assign(config, c);
     }
@@ -1582,6 +1917,330 @@ export function createWeb(ctx) {
     return json({ ok: true, totals: { webScans: scans?.n || 0, siteScans: sites?.n || 0, monitors: monitors?.n || 0 }, benchmarks: benchmarks.results || [] });
   }
 
+  // ---------- GSC (Google Search Console) free API integration ----------
+  function b64uBytes(bytes) {
+    let bin = ''; for (const b of new Uint8Array(bytes)) bin += String.fromCharCode(b);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  }
+  function b64uStr(str) { return b64uBytes(new TextEncoder().encode(str)); }
+  function b64uDecode(str) {
+    const pad = '='.repeat((4 - (String(str).length % 4)) % 4);
+    const bin = atob(String(str).replace(/-/g, '+').replace(/_/g, '/') + pad);
+    return new Uint8Array([...bin].map((c) => c.charCodeAt(0)));
+  }
+  function b64uToStr(str) { return new TextDecoder().decode(b64uDecode(str)); }
+  function gscSecret(env) { return env.TOKEN_ENCRYPTION_KEY || env.GSC_STATE_SECRET || ''; }
+  function gscConfigured(env) { return !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && gscSecret(env)); }
+  async function gscAesKey(env) {
+    const secret = gscSecret(env); if (!secret) return null;
+    const raw = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
+    return crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+  }
+  async function gscEncrypt(env, plain) {
+    const key = await gscAesKey(env); if (!key || !plain) return '';
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(String(plain)));
+    return 'v1.' + b64uBytes(iv) + '.' + b64uBytes(ct);
+  }
+  async function gscDecrypt(env, enc) {
+    if (!enc || !String(enc).startsWith('v1.')) return '';
+    try {
+      const key = await gscAesKey(env); if (!key) return '';
+      const parts = String(enc).split('.');
+      const iv = b64uDecode(parts[1]); const ct = b64uDecode(parts[2]);
+      const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct);
+      return new TextDecoder().decode(pt);
+    } catch (e) { return ''; }
+  }
+  function gscRedirectUri(env, request) {
+    if (env.GSC_REDIRECT_URI) return env.GSC_REDIRECT_URI;
+    try { return new URL(request.url).origin + '/v1/integrations/gsc/callback'; } catch (e) { return 'https://indexguard.craftisle.com/v1/integrations/gsc/callback'; }
+  }
+  async function gscMakeState(env, userId) {
+    const payload = b64uStr(JSON.stringify({ uid: userId, exp: Date.now() + 10 * 60 * 1000, n: randomHex(8) }));
+    const sig = await hmacHex(gscSecret(env), payload);
+    return payload + '.' + sig;
+  }
+  async function gscVerifyState(env, state) {
+    const parts = String(state || '').split('.');
+    if (parts.length !== 2) return null;
+    const expected = await hmacHex(gscSecret(env), parts[0]);
+    if (!timingSafeEqualStr(parts[1], expected)) return null;
+    try { const obj = JSON.parse(b64uToStr(parts[0])); if (!obj.uid || !obj.exp || obj.exp < Date.now()) return null; return obj; } catch (e) { return null; }
+  }
+  function gscApiBase(env) { return String(env.GSC_API_BASE || 'https://www.googleapis.com').replace(/\/+$/, ''); }
+  function gscAuthBase(env) { return String(env.GSC_AUTH_BASE || 'https://accounts.google.com/o/oauth2/v2/auth').replace(/\/+$/, ''); }
+  function gscTokenUrl(env) { return env.GSC_TOKEN_URL || 'https://oauth2.googleapis.com/token'; }
+  async function gscExchangeCode(env, request, code) {
+    const body = new URLSearchParams({ code, client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, redirect_uri: gscRedirectUri(env, request), grant_type: 'authorization_code' });
+    const res = await fetch(gscTokenUrl(env), { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error('gsc_token_exchange_failed:' + (data.error || res.status));
+    return data;
+  }
+  async function gscRefreshToken(env, conn) {
+    const refresh = await gscDecrypt(env, conn.refresh_token_enc);
+    if (!refresh) throw new Error('gsc_refresh_token_missing');
+    const body = new URLSearchParams({ refresh_token: refresh, client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, grant_type: 'refresh_token' });
+    const res = await fetch(gscTokenUrl(env), { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.access_token) throw new Error('gsc_refresh_failed:' + (data.error || res.status));
+    const expiresAt = new Date(Date.now() + (Number(data.expires_in) || 3600) * 1000).toISOString();
+    const enc = await gscEncrypt(env, data.access_token);
+    await env.DB.prepare('UPDATE gsc_connections SET access_token_enc = ?, access_expires_at = ?, updated_at = ? WHERE id = ?').bind(enc, expiresAt, nowIso(), conn.id).run();
+    return data.access_token;
+  }
+  async function gscAccessToken(env, conn) {
+    const exp = conn.access_expires_at ? Date.parse(conn.access_expires_at) : 0;
+    if (conn.access_token_enc && exp > Date.now() + 60000) {
+      const tok = await gscDecrypt(env, conn.access_token_enc);
+      if (tok) return tok;
+    }
+    return await gscRefreshToken(env, conn);
+  }
+  async function gscApiFetch(env, token, path, opts = {}) {
+    const res = await fetch(gscApiBase(env) + path, {
+      method: opts.method || 'GET',
+      headers: { authorization: 'Bearer ' + token, accept: 'application/json', ...(opts.body ? { 'content-type': 'application/json' } : {}) },
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+    });
+    let data = {}; try { data = await res.json(); } catch (e) {}
+    return { res, data };
+  }
+  function gscNormalizeTokenResponse(data) {
+    return { accessToken: data.access_token || '', expiresIn: Number(data.expires_in) || 3600, refreshToken: data.refresh_token || '', scope: data.scope || '' };
+  }
+  function gscPickSite(sites, host) {
+    const list = Array.isArray(sites) ? sites : [];
+    const h = String(host || '').toLowerCase();
+    const urls = list.map((s) => String(s.siteUrl || s.site_url || s || ''));
+    return urls.find((u) => u === 'sc-domain:' + h) || urls.find((u) => { try { return new URL(u).hostname.toLowerCase() === h; } catch (e) { return false; } }) || urls[0] || '';
+  }
+  async function gscLoadConnection(env, userId) {
+    return await env.DB.prepare('SELECT * FROM gsc_connections WHERE user_id = ? LIMIT 1').bind(userId).first();
+  }
+  async function gscQuotaUsedToday(env, userId, siteUrl) {
+    const r = await env.DB.prepare('SELECT COUNT(*) AS n FROM gsc_url_cache WHERE user_id = ? AND site_url = ? AND checked_at > ?').bind(userId, siteUrl, dayStartIso()).first();
+    return Number(r?.n || 0);
+  }
+  async function gscStatusPayload(env, userId) {
+    const configured = gscConfigured(env);
+    const conn = await gscLoadConnection(env, userId);
+    const usedToday = conn ? await gscQuotaUsedToday(env, userId, gscPickSite(safeJson(conn.sites_json, []), '')) : 0;
+    return {
+      ok: true, configured, connected: !!conn && conn.status === 'connected',
+      status: conn ? conn.status : 'disconnected', sites: conn ? safeJson(conn.sites_json, []) : [],
+      lastSyncAt: conn ? conn.last_sync_at || null : null, lastError: conn ? conn.last_error || null : null,
+      quota: { perSitePerDay: 2000, perMinute: 600, perScan: 50, usedToday }, requires: configured ? [] : ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'TOKEN_ENCRYPTION_KEY'],
+    };
+  }
+  async function handleGscStatus(request, env) {
+    const { auth, error } = await requireUserAuth(request, env); if (error) return error;
+    const payload = await gscStatusPayload(env, auth.user.id);
+    const site = request.url ? new URL(request.url).searchParams.get('siteUrl') : '';
+    if (site) payload.quota.usedToday = await gscQuotaUsedToday(env, auth.user.id, site);
+    return json(payload);
+  }
+  async function handleGscConnect(request, env) {
+    const { auth, error } = await requireUserAuth(request, env); if (error) return error;
+    if (!gscConfigured(env)) return json({ ok: false, error: 'gsc_not_configured', message: 'GSC OAuth is not configured yet (needs GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, TOKEN_ENCRYPTION_KEY).', missing: ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'TOKEN_ENCRYPTION_KEY'] }, 503);
+    const state = await gscMakeState(env, auth.user.id);
+    const redirectUri = gscRedirectUri(env, request);
+    const q = new URLSearchParams({
+      client_id: env.GOOGLE_CLIENT_ID, redirect_uri: redirectUri, response_type: 'code',
+      scope: 'https://www.googleapis.com/auth/webmasters.readonly', access_type: 'offline', include_granted_scopes: 'true', prompt: 'consent', state,
+    });
+    const authUrl = gscAuthBase(env) + '?' + q.toString();
+    const url = new URL(request.url);
+    if (url.searchParams.get('redirect') === '1') return Response.redirect(authUrl, 302);
+    return json({ ok: true, url: authUrl, configured: true });
+  }
+  async function handleGscCallback(request, env) {
+    const url = new URL(request.url);
+    const stateRaw = url.searchParams.get('state') || '';
+    const code = url.searchParams.get('code') || '';
+    const err = url.searchParams.get('error') || '';
+    const state = await gscVerifyState(env, stateRaw);
+    if (!state) return Response.redirect(new URL('/account?gsc=error&reason=invalid_state', url.origin).toString(), 302);
+    if (err || !code) return Response.redirect(new URL('/account?gsc=error&reason=' + encodeURIComponent(err || 'missing_code'), url.origin).toString(), 302);
+    try {
+      const tok = gscNormalizeTokenResponse(await gscExchangeCode(env, request, code));
+      if (!tok.accessToken) throw new Error('gsc_no_access_token');
+      const sitesRes = await gscApiFetch(env, tok.accessToken, '/webmasters/v3/sites');
+      const sites = (sitesRes.data && sitesRes.data.siteEntry) || [];
+      const now = nowIso();
+      const encRefresh = await gscEncrypt(env, tok.refreshToken);
+      if (!encRefresh) throw new Error('gsc_encrypt_failed');
+      const encAccess = await gscEncrypt(env, tok.accessToken);
+      const expiresAt = new Date(Date.now() + tok.expiresIn * 1000).toISOString();
+      const existing = await gscLoadConnection(env, state.uid);
+      if (existing) {
+        await env.DB.prepare(
+          `UPDATE gsc_connections SET status = 'connected', refresh_token_enc = CASE WHEN ? != '' THEN ? ELSE refresh_token_enc END,
+             access_token_enc = ?, access_expires_at = ?, sites_json = ?, last_error = NULL, updated_at = ? WHERE user_id = ?`
+        ).bind(encRefresh, encRefresh, encAccess, expiresAt, jsonText(sites.map((s) => ({ siteUrl: s.siteUrl, permissionLevel: s.permissionLevel || '' })), 32000), now, state.uid).run();
+      } else {
+        await env.DB.prepare(
+          `INSERT INTO gsc_connections(id, user_id, scope, refresh_token_enc, access_token_enc, access_expires_at, sites_json, status, created_at, updated_at)
+           VALUES(?,?,?,?,?,?,?,'connected',?,?)`
+        ).bind('gsc_' + crypto.randomUUID(), state.uid, tok.scope || 'https://www.googleapis.com/auth/webmasters.readonly', encRefresh, encAccess, expiresAt, jsonText(sites.map((s) => ({ siteUrl: s.siteUrl, permissionLevel: s.permissionLevel || '' })), 32000), now, now).run();
+      }
+      await insertEvent(env, state.uid, 'site.gsc.connected', { siteCount: sites.length, scope: tok.scope || '' });
+      return Response.redirect(new URL('/account?gsc=connected', url.origin).toString(), 302);
+    } catch (e) {
+      try { await env.DB.prepare('UPDATE gsc_connections SET last_error = ?, updated_at = ? WHERE user_id = ?').bind(cleanText(String(e && e.message || e), 300), nowIso(), state.uid).run(); } catch (e2) {}
+      return Response.redirect(new URL('/account?gsc=error&reason=' + encodeURIComponent('callback_failed'), url.origin).toString(), 302);
+    }
+  }
+  async function handleGscDisconnect(request, env) {
+    const { auth, error } = await requireUserAuth(request, env); if (error) return error;
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM gsc_connections WHERE user_id = ?').bind(auth.user.id),
+      env.DB.prepare('DELETE FROM gsc_url_cache WHERE user_id = ?').bind(auth.user.id),
+    ]);
+    await insertEvent(env, auth.user.id, 'site.gsc.disconnected', {});
+    return json({ ok: true, connected: false, tokenDeleted: true });
+  }
+  function mapGscInspection(url, siteUrl, data) {
+    const ir = (data && data.inspectionResult) || {};
+    const idx = ir.indexStatusResult || {};
+    const verdict = String(idx.verdict || '');
+    let status = 'unknown';
+    if (verdict === 'PASS') status = 'indexed';
+    else if (verdict === 'FAIL' || verdict === 'PARTIAL') status = 'not_indexed';
+    return {
+      url, siteUrl, status, verdict,
+      coverageState: idx.coverageState || '', robotsTxtState: idx.robotsTxtState || '', indexingState: idx.indexingState || '',
+      pageFetchState: idx.pageFetchState || '', lastCrawlTime: idx.lastCrawlTime || null,
+      googleCanonical: idx.googleCanonical || '', userCanonical: idx.userCanonical || '',
+      checkedAt: nowIso(),
+    };
+  }
+  async function gscInspectOne(env, token, siteUrl, url) {
+    const { res, data } = await gscApiFetch(env, token, '/v1/urlInspection/index:inspect', {
+      method: 'POST', body: { inspectionUrl: url, siteUrl, languageCode: 'en-US' },
+    });
+    if (res.status === 429) return { error: 'quota_exhausted', status: 429 };
+    if (res.status === 401 || res.status === 403) return { error: 'gsc_auth_failed', status: res.status, detail: (data && data.error && data.error.message) || '' };
+    if (!res.ok) return { error: 'gsc_api_error', status: res.status, detail: (data && data.error && data.error.message) || '' };
+    return { result: mapGscInspection(url, siteUrl, data) };
+  }
+  async function handleGscSync(request, env) {
+    const { auth, error } = await requireUserAuth(request, env); if (error) return error;
+    if (!gscConfigured(env)) return json({ ok: false, error: 'gsc_not_configured' }, 503);
+    const conn = await gscLoadConnection(env, auth.user.id);
+    if (!conn || conn.status !== 'connected') return json({ ok: false, error: 'gsc_not_connected' }, 409);
+    const { data, error: bodyErr } = await readJsonBody(request, 64 * 1024);
+    if (bodyErr) return bodyErr;
+    let token;
+    try { token = await gscAccessToken(env, conn); } catch (e) {
+      await env.DB.prepare("UPDATE gsc_connections SET status = 'token_invalid', last_error = ?, updated_at = ? WHERE id = ?").bind(cleanText(String(e && e.message || e), 300), nowIso(), conn.id).run();
+      return json({ ok: false, error: 'gsc_token_invalid', message: 'Reconnect Google Search Console.' }, 401);
+    }
+    // refresh site list + pick site
+    let sites = safeJson(conn.sites_json, []);
+    try {
+      const sr = await gscApiFetch(env, token, '/webmasters/v3/sites');
+      if (sr.res.ok && sr.data && Array.isArray(sr.data.siteEntry)) sites = sr.data.siteEntry.map((s) => ({ siteUrl: s.siteUrl, permissionLevel: s.permissionLevel || '' }));
+    } catch (e) {}
+    const targetUrl = normalizeHttpUrl(data.url || data.pageUrl || '');
+    let siteUrl = cleanText(data.siteUrl || '', 300) || gscPickSite(sites, targetUrl ? hostFromUrl(targetUrl) : hostFromUrl(data.siteUrl || ''));
+    if (!siteUrl) return json({ ok: false, error: 'gsc_site_not_found', sites }, 409);
+    // Build URL sample (max 50): explicit urls, single scan, site scan, or sitemap/home.
+    let urls = [];
+    if (Array.isArray(data.urls)) urls = data.urls.map(normalizeHttpUrl).filter(Boolean);
+    else if (targetUrl) urls = [targetUrl];
+    else if (data.scanId) {
+      const r = await env.DB.prepare('SELECT url FROM web_scans WHERE id = ? AND user_id = ? LIMIT 1').bind(cleanText(data.scanId, 100), auth.user.id).first();
+      if (r) urls = [r.url];
+    } else if (data.siteScanId) {
+      const r = await env.DB.prepare('SELECT id, url FROM site_scans WHERE id = ? AND user_id = ? LIMIT 1').bind(cleanText(data.siteScanId, 100), auth.user.id).first();
+      if (r) {
+        const pages = await env.DB.prepare(
+          "SELECT url FROM site_scan_pages WHERE scan_id = ? AND status = 'done' ORDER BY CASE WHEN url = ? THEN 0 ELSE 1 END, issues_count DESC, id ASC LIMIT 1000"
+        ).bind(r.id, r.url).all();
+        urls = (pages.results || []).map((p) => p.url);
+        if (r.url && !urls.includes(r.url)) urls.unshift(r.url);
+      }
+    }
+    if (!urls.length) {
+      const origin = new URL(siteUrl.startsWith('sc-domain:') ? 'https://' + siteUrl.slice(10) : siteUrl).origin;
+      urls = [origin + '/'];
+      try {
+        const sm = await fetchDocument(origin + '/sitemap.xml', { timeoutMs: 5000 });
+        if (sm.ok) { const parsed = parseSitemap(sm.html || ''); const list = (parsed.urls || []).map((e) => normalizeHttpUrl(e.loc)).filter(Boolean); urls = [...new Set([...urls, ...list])].slice(0, 50); }
+      } catch (e) {}
+    }
+    const candidateTotal = [...new Set(urls)].length;
+    urls = [...new Set(urls)].slice(0, 50);
+    const usedToday = await gscQuotaUsedToday(env, auth.user.id, siteUrl);
+    const maxDaily = 2000;
+    const quotaLeft = Math.max(0, maxDaily - usedToday);
+    if (quotaLeft <= 0) return json({ ok: true, quotaExhausted: true, siteUrl, checked: 0, indexed: 0, notIndexed: 0, unknown: 0, notChecked: candidateTotal, pagesAvailable: candidateTotal, sampled: urls.length, sampleLimit: 50, message: '今日该站点 URL Inspection 配额（2,000）已用完，明日自动恢复；其余页面标为未验证。', results: [] }, 200);
+    const results = []; let checked = 0; let indexed = 0; let notIndexed = 0; let unknown = 0; let cached = 0; let skipped = 0; let quotaExhausted = false;
+    const now = nowIso(); const expires = addDays(now, 1);
+    for (const pageUrl of urls) {
+      if (checked + skipped >= 50) break;
+      if (checked >= quotaLeft) { skipped += 1; quotaExhausted = true; continue; }
+      const hit = await env.DB.prepare('SELECT * FROM gsc_url_cache WHERE user_id = ? AND site_url = ? AND page_url = ? AND expires_at > ? LIMIT 1').bind(auth.user.id, siteUrl, pageUrl, now).first();
+      let item;
+      if (hit) { cached += 1; item = { url: hit.page_url, siteUrl: hit.site_url, status: hit.index_status, verdict: hit.verdict, coverageState: hit.coverage_state, robotsTxtState: hit.robots_txt_state, indexingState: hit.indexing_state, pageFetchState: hit.page_fetch_state, lastCrawlTime: hit.last_crawl_time, googleCanonical: hit.google_canonical, userCanonical: hit.user_canonical, checkedAt: hit.checked_at, cached: true }; }
+      else {
+        const r = await gscInspectOne(env, token, siteUrl, pageUrl);
+        if (r.error === 'quota_exhausted') { quotaExhausted = true; skipped += 1; continue; }
+        if (r.error === 'gsc_auth_failed') {
+          await env.DB.prepare("UPDATE gsc_connections SET status = 'token_invalid', last_error = ?, updated_at = ? WHERE id = ?").bind(cleanText(r.detail || r.error, 300), nowIso(), conn.id).run();
+          return json({ ok: false, error: 'gsc_token_invalid', detail: r.detail || '' }, 401);
+        }
+        if (r.error) { skipped += 1; results.push({ url: pageUrl, siteUrl, status: 'unknown', error: r.error, detail: r.detail || '', checkedAt: now }); continue; }
+        item = r.result; checked += 1;
+        await env.DB.prepare(
+          `INSERT INTO gsc_url_cache(id, user_id, site_url, page_url, checked_at, index_status, coverage_state, robots_txt_state, last_crawl_time,
+             google_canonical, user_canonical, verdict, page_fetch_state, indexing_state, expires_at, created_at)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+           ON CONFLICT(user_id, site_url, page_url) DO UPDATE SET checked_at = excluded.checked_at, index_status = excluded.index_status,
+             coverage_state = excluded.coverage_state, robots_txt_state = excluded.robots_txt_state, last_crawl_time = excluded.last_crawl_time,
+             google_canonical = excluded.google_canonical, user_canonical = excluded.user_canonical, verdict = excluded.verdict,
+             page_fetch_state = excluded.page_fetch_state, indexing_state = excluded.indexing_state, expires_at = excluded.expires_at`
+        ).bind('gid_' + crypto.randomUUID(), auth.user.id, siteUrl, pageUrl, item.checkedAt, item.status, item.coverageState || '', item.robotsTxtState || '',
+          item.lastCrawlTime || null, item.googleCanonical || '', item.userCanonical || '', item.verdict || '', item.pageFetchState || '', item.indexingState || '', expires, now).run();
+      }
+      if (item.status === 'indexed') indexed += 1; else if (item.status === 'not_indexed') notIndexed += 1; else unknown += 1;
+      results.push(item);
+    }
+    const syncAt = nowIso();
+    await env.DB.prepare('UPDATE gsc_connections SET sites_json = ?, last_sync_at = ?, last_error = NULL, updated_at = ? WHERE id = ?')
+      .bind(jsonText(sites, 32000), syncAt, syncAt, conn.id).run();
+    const summary = { checked, indexed, notIndexed, unknown, cached, notChecked: Math.max(0, candidateTotal - results.length), pagesAvailable: candidateTotal, sampled: urls.length, sampleLimit: 50, quotaExhausted, quotaUsedToday: await gscQuotaUsedToday(env, auth.user.id, siteUrl), quotaPerDay: maxDaily };
+    await insertEvent(env, auth.user.id, 'site.gsc.synced', { siteUrl, ...summary });
+    return json({ ok: true, siteUrl, sites, ...summary, results });
+  }
+  async function gscSummaryForSingle(env, row) {
+    if (!row || !row.user_id) return { connected: false };
+    try {
+      const conn = await gscLoadConnection(env, row.user_id);
+      if (!conn || conn.status !== 'connected') return { connected: false };
+      const hit = await env.DB.prepare('SELECT * FROM gsc_url_cache WHERE user_id = ? AND page_url = ? ORDER BY checked_at DESC LIMIT 1').bind(row.user_id, row.url).first();
+      if (!hit) return { connected: true, status: 'not_checked', message: '已连接 GSC；点击同步后用 URL Inspection 验证该页收录状态。' };
+      return { connected: true, status: hit.index_status, verdict: hit.verdict, coverageState: hit.coverage_state, robotsTxtState: hit.robots_txt_state, checkedAt: hit.checked_at, lastCrawlTime: hit.last_crawl_time, googleCanonical: hit.google_canonical, userCanonical: hit.user_canonical, source: 'gsc_url_inspection' };
+    } catch (e) { return { connected: false, error: 'gsc_unavailable' }; }
+  }
+  async function gscSummaryForSite(env, row, urls) {
+    if (!row || !row.user_id) return { connected: false };
+    try {
+      const conn = await gscLoadConnection(env, row.user_id);
+      if (!conn || conn.status !== 'connected') return { connected: false };
+      const list = [...new Set(urls || [])].slice(0, 50);
+      if (!list.length) return { connected: true, checked: 0, indexed: 0, notIndexed: 0, unknown: 0, notChecked: 0 };
+      const marks = list.map(() => '?').join(',');
+      const rows = await env.DB.prepare(`SELECT page_url, index_status FROM gsc_url_cache WHERE user_id = ? AND page_url IN (${marks})`).bind(row.user_id, ...list).all();
+      const map = new Map((rows.results || []).map((r) => [r.page_url, r.index_status]));
+      let indexed = 0, notIndexed = 0, unknown = 0;
+      for (const u of list) { const st = map.get(u); if (st === 'indexed') indexed += 1; else if (st === 'not_indexed') notIndexed += 1; else if (st) unknown += 1; }
+      return { connected: true, checked: map.size, indexed, notIndexed, unknown, notChecked: Math.max(0, (row.pages_done || row.pages_total || 0) - map.size), totalPages: row.pages_total || 0, pagesDone: row.pages_done || 0, sampledPages: list.length };
+    } catch (e) { return { connected: false, error: 'gsc_unavailable' }; }
+  }
+
   // ---------- scheduled / cleanup ----------
   async function cleanupExpiredWeb(env) {
     const now = nowIso();
@@ -1593,17 +2252,59 @@ export function createWeb(ctx) {
       ]);
     } catch (e) { console.error('cleanupExpiredWeb', e); }
   }
+  async function handleQueueBatch(batch, env) {
+    const messages = (batch && batch.messages) || [];
+    for (const msg of messages) {
+      const scanId = msg && msg.body && msg.body.scanId;
+      if (!scanId) { try { msg.ack(); } catch (e) {} continue; }
+      try {
+        const row = await env.DB.prepare('SELECT status FROM site_scans WHERE id = ? LIMIT 1').bind(scanId).first();
+        if (!row || ['done', 'partial', 'failed', 'cancelled'].includes(row.status)) { try { msg.ack(); } catch (e) {} continue; }
+        const now = nowIso();
+        const leaseUntil = new Date(Date.now() + 30000).toISOString();
+        const acq = await env.DB.prepare(
+          `UPDATE site_scans SET lease_until = ?, heartbeat_at = ?, queue_state = 'processing', updated_at = ?
+           WHERE id = ? AND status IN ('queued','discovering','running') AND (lease_until IS NULL OR lease_until < ?)`
+        ).bind(leaseUntil, now, now, scanId, now).run();
+        if (!acq.meta || !acq.meta.changes) { try { msg.ack(); } catch (e) {} continue; }
+        await processSiteScan(env, scanId, { timeBudgetMs: 15000, maxSubrequests: 30 });
+        const cur = await env.DB.prepare('SELECT status FROM site_scans WHERE id = ? LIMIT 1').bind(scanId).first();
+        const active = cur && ['queued', 'discovering', 'running'].includes(cur.status);
+        await env.DB.prepare('UPDATE site_scans SET lease_until = NULL, queue_state = ?, heartbeat_at = ?, updated_at = ? WHERE id = ?')
+          .bind(active ? 'queued' : (cur ? cur.status : 'unknown'), nowIso(), nowIso(), scanId).run();
+        if (active) await enqueueSiteScan(env, scanId, 1);
+        try { msg.ack(); } catch (e) {}
+      } catch (e) {
+        console.error('site scan queue message failed', e && e.message || e);
+        try { await env.DB.prepare('UPDATE site_scans SET lease_until = NULL, queue_state = ?, updated_at = ? WHERE id = ?').bind('retry', nowIso(), scanId).run(); } catch (e2) {}
+        try { msg.retry(); } catch (e2) {}
+      }
+    }
+  }
+
   async function onScheduled(env, ctx) {
     await cleanupExpiredWeb(env);
     const results = await runDueMonitors(env, ctx && ctx.waitUntil ? (p) => ctx.waitUntil(p) : null);
-    // resume site jobs that were interrupted / left active (chunked; max 5 per cron tick)
+    // Recover stale leases and resume active site scans. With Queues, enqueue; without, process in-place (bounded).
     try {
-      const active = await env.DB.prepare("SELECT id FROM site_scans WHERE status IN ('queued','discovering','running') ORDER BY updated_at ASC LIMIT 5").all();
+      const now = nowIso();
+      await env.DB.prepare("UPDATE site_scans SET lease_until = NULL WHERE lease_until IS NOT NULL AND lease_until < ?").bind(now).run();
+      const active = await env.DB.prepare(
+        "SELECT id FROM site_scans WHERE status IN ('queued','discovering','running') AND (lease_until IS NULL) ORDER BY updated_at ASC LIMIT 50"
+      ).all();
+      const useQueue = !!(env.SITE_SCAN_QUEUE && typeof env.SITE_SCAN_QUEUE.send === 'function');
+      let processed = 0;
       for (const r of active.results || []) {
-        const p = processSiteScan(env, r.id, { timeBudgetMs: 15000 }).catch(() => {});
+        if (useQueue) {
+          const ok = await enqueueSiteScan(env, r.id, 0);
+          if (ok) continue;
+        }
+        if (processed >= 5) continue;
+        processed += 1;
+        const p = processSiteScan(env, r.id, { timeBudgetMs: 15000, maxSubrequests: 30 }).catch(() => {});
         if (ctx && ctx.waitUntil) ctx.waitUntil(p); else await p;
       }
-    } catch (e) {}
+    } catch (e) { console.error('onScheduled site recovery', e); }
     return { monitors: results };
   }
 
@@ -1632,19 +2333,28 @@ export function createWeb(ctx) {
     if (path === '/v1/web/scans' && method === 'GET') return await handleListWebScans(request, env, url);
     let m = path.match(/^\/v1\/web\/scans\/([^/]+)$/);
     if (m) return await handleWebScanItem(request, env, decodeURIComponent(m[1]), method, url);
+    m = path.match(/^\/v1\/web\/scans\/([^/]+)\/runtime$/);
+    if (m && method === 'POST') return await handleWebScanRuntime(request, env, decodeURIComponent(m[1]));
     m = path.match(/^\/v1\/web\/scans\/([^/]+)\/share$/);
     if (m) return await handleWebScanShare(request, env, decodeURIComponent(m[1]), method, url);
     m = path.match(/^\/v1\/web\/public\/scan\/([^/]+)$/);
     if (m && method === 'GET') return await handlePublicScan(request, env, decodeURIComponent(m[1]));
     // site scans
+    if (path === '/v1/web/site-scans/preflight' && method === 'POST') return await handleSiteScanPreflight(request, env);
     if (path === '/v1/web/site-scans' && method === 'POST') return await handleCreateSiteScan(request, env, waitUntil);
     if (path === '/v1/web/site-scans' && method === 'GET') return await handleListSiteScans(request, env, url);
     m = path.match(/^\/v1\/web\/site-scans\/([^/]+)$/);
     if (m) return await handleSiteScanItem(request, env, decodeURIComponent(m[1]), method, url, waitUntil, '');
-    m = path.match(/^\/v1\/web\/site-scans\/([^/]+)\/(step|cancel|retry-failed|share|pages)$/);
+    m = path.match(/^\/v1\/web\/site-scans\/([^/]+)\/(step|cancel|resume|retry-failed|share|pages|track)$/);
     if (m) return await handleSiteScanItem(request, env, decodeURIComponent(m[1]), method, url, waitUntil, m[2]);
     m = path.match(/^\/v1\/web\/public\/site\/([^/]+)$/);
     if (m && method === 'GET') return await handlePublicSiteScan(request, env, decodeURIComponent(m[1]));
+    // GSC integration
+    if (path === '/v1/integrations/gsc/status' && method === 'GET') return await handleGscStatus(request, env);
+    if (path === '/v1/integrations/gsc/connect' && method === 'GET') return await handleGscConnect(request, env);
+    if (path === '/v1/integrations/gsc/callback' && method === 'GET') return await handleGscCallback(request, env);
+    if (path === '/v1/integrations/gsc/sync' && method === 'POST') return await handleGscSync(request, env);
+    if (path === '/v1/integrations/gsc/disconnect' && (method === 'DELETE' || method === 'POST')) return await handleGscDisconnect(request, env);
     // monitors
     if (path === '/v1/web/monitors' && method === 'POST') return await handleCreateMonitor(request, env, waitUntil);
     if (path === '/v1/web/monitors' && method === 'GET') return await handleListMonitors(request, env);
@@ -1670,7 +2380,7 @@ export function createWeb(ctx) {
   }
 
   return {
-    handle, processSiteScan, runDueMonitors, runMonitor, onScheduled, cleanupExpiredWeb,
+    handle, processSiteScan, runDueMonitors, runMonitor, onScheduled, cleanupExpiredWeb, handleQueueBatch,
     handlePublicScan, handlePublicSiteScan, publicPlanInfo,
   };
 }

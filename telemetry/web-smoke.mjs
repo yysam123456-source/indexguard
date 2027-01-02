@@ -106,7 +106,7 @@ async function main() {
   const owner = await register('web-owner');
   const viewer = await register('web-viewer');
   r = await api('/v1/web/overview', { token: owner.token });
-  assert(r.data.ok && r.data.plan === 'free' && r.data.limits.sitePages === 50 && r.data.limits.team === false, 'new user overview exposes free limits');
+  assert(r.data.ok && r.data.plan === 'free' && r.data.limits.sitePages === 500 && r.data.limits.team === false, 'new user overview exposes free limits');
 
   // ---------- Installation claim ----------
   r = await api('/v1/installations/register', { method: 'POST', body: { client: { type: 'userscript', version: '1.8.12', rulesVersion: '1.1.0' } } });
@@ -169,7 +169,7 @@ async function main() {
 
   // ---------- Billing basics ----------
   r = await api('/v1/billing/plans');
-  assert(r.data.ok && r.data.plans.length === 4 && r.data.plans.some((p) => p.id === 'pro' && p.web && p.web.sitePages === 50000), 'billing plans expose web limits');
+  assert(r.data.ok && r.data.plans.length === 4 && r.data.plans.some((p) => p.id === 'pro' && p.web && p.web.sitePages === 500), 'billing plans expose web limits');
   r = await api('/v1/billing/me', { token: owner.token });
   assert(r.data.ok && r.data.plan === 'free', 'billing/me returns current plan');
   r = await api('/v1/billing/redeem', { method: 'POST', token: owner.token, body: { licenseKey: 'bad-key' } });
