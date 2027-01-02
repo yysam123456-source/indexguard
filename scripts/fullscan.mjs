@@ -209,8 +209,13 @@ async function collectRuntime(browser, url) {
       } catch (e) {}
       const bodyText = (document.body && document.body.innerText || '').trim();
       const firstFrameMs = fcp ? Math.round(fcp.startTime) : undefined;
+      // 压缩观测：浏览器侧能拿到解码后字节与传输字节，transferSize 明显小于 decodedBodySize 即说明线上启用了压缩
+      let assetsCompressed;
+      try {
+        if (nav && nav.decodedBodySize > 0 && nav.transferSize > 0) assetsCompressed = nav.transferSize < nav.decodedBodySize * 0.95;
+      } catch (e) {}
       return {
-        firstFrameMs, firstFrameBlank: !fcp || (bodyText.length === 0 && !canvasVisible), fpsDesktop: fps,
+        firstFrameMs, firstFrameBlank: !fcp || (bodyText.length === 0 && !canvasVisible), fpsDesktop: fps, assetsCompressed,
         canvasCount: canvases.length, canvasVisible, canvasRatio: Math.round(Math.min(1, maxRatio) * 1000) / 1000,
         webgl2Available, webgpuAvailable, audioContextSuspended, longTasks, hasDowngradePath,
         interactiveMs: Math.round(nav.domInteractive || 0), loadingPreheat: !!hasLoader,
@@ -245,6 +250,7 @@ async function collectRuntime(browser, url) {
     },
     perf: {
       fpsDesktop: probe.fpsDesktop,
+      assetsCompressed: probe.assetsCompressed,
       fpsLowTier: low.fpsLowTier,
       longTasks: probe.longTasks,
       hasDowngradePath: probe.hasDowngradePath,

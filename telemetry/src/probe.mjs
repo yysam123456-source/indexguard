@@ -277,7 +277,12 @@ export async function probeUrl(rawUrl, options = {}) {
   const headers = doc.headers || {};
   const cache = parseCacheControl(headers['cache-control'] || '');
   const sMaxAge = Number(cache['s-maxage'] ?? cache['max-age'] ?? 0) || 0;
-  const compressed = /gzip|br|deflate|zstd/i.test(headers['content-encoding'] || '');
+  // 压缩判定：Cloudflare Workers 的 fetch 会自动解压并移除 content-encoding 头，此时观测不到编码方式，
+  // 不能默认判为「未压缩」（否则几乎所有站点都会误报 R-PERF-006）。只在确有证据时给 true/false，其余留 undefined（未测）。
+  const ceHeader = String(headers['content-encoding'] || '').toLowerCase();
+  let compressed;
+  if (ceHeader) compressed = /gzip|br|deflate|zstd/.test(ceHeader);
+  else if (headers['content-length'] && doc.bytes > 0) compressed = doc.bytes < Number(headers['content-length']) * 0.95;
   const xRobots = String(headers['x-robots-tag'] || '').toLowerCase();
   const noindex = /noindex/.test(htmlInfo.robots) || /noindex/.test(xRobots);
 
